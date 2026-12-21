@@ -27,6 +27,14 @@ test("unknown API routes do not expose implementation details", async () => {
   assert.equal(response.headers.get("referrer-policy"), "no-referrer");
 });
 
+test("customer authentication routes remain unavailable until reviewed implementation exists", async () => {
+  for (const path of ["/api/auth/register", "/api/auth/login", "/api/auth/reset"]) {
+    const response = await worker.fetch(new Request(`https://example.test${path}`), env);
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), { error: "Not found" });
+  }
+});
+
 test("non-read methods are rejected before route handling", async () => {
   const response = await worker.fetch(new Request("https://example.test/api/health", { method: "POST" }), env);
   assert.equal(response.status, 405);
