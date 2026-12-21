@@ -20,9 +20,9 @@ const input = {
 
 test("creates explainable campaign, lead and overdue-task recommendations", () => {
   const result = buildGrowthRecommendations(input);
-  assert.equal(result.count, 3);
+  assert.equal(result.count, 4);
   assert.deepEqual(result.recommendations.map((item) => item.id), [
-    "campaign-reply-c-low", "lead-review-l1", "task-overdue-t1"
+    "campaign-reply-c-low", "campaign-conversion-c-convert", "lead-review-l1", "task-overdue-t1"
   ]);
   assert.equal(result.recommendations[0].priority, "high");
   assert.equal(result.sendAuthorized, false);
