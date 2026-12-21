@@ -17,6 +17,10 @@ Migration `0003_organizations.sql` adds three new tables without altering existi
 - Invitation creation and acceptance must be idempotent under concurrent requests.
 - Do not grant organization access from an invitation's email field alone.
 
+## Server-side membership lookup
+
+`src/organization-store.js` provides a fail-closed D1 lookup that joins the requested organization membership to its organization, requires active status, and returns a trusted membership object for the existing authorization layer. The user ID must come from verified server-side identity; the helper is not wired to public routes and cannot work until migration 0003 is separately reviewed and applied.
+
 ## Deliberate limitations
 
 This migration does not add organization IDs to `leads`, `campaigns`, `activities`, `tasks`, or `lead_notes`. Existing records remain user-owned until a separately reviewed migration defines tenant ownership, conflict handling, backfill, rollback, and cross-tenant tests.
