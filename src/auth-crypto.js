@@ -1,7 +1,7 @@
 const encoder = new TextEncoder();
 const USER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{16,128}$/;
-const PASSWORD_ITERATIONS = 310_000;
+const PASSWORD_ITERATIONS = 600_000;
 const MIN_PASSWORD_LENGTH = 12;
 const MAX_PASSWORD_LENGTH = 1024;
 const MAX_SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
