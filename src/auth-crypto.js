@@ -25,14 +25,24 @@ function requireCrypto() {
   }
 }
 
+// Cloudflare Workers WebCrypto rejects a single PBKDF2 call above 100,000
+// iterations, so the total work is split into sequential platform-safe rounds.
+const MAX_DERIVE_ITERATIONS = 100_000;
+
 async function derivePasswordBits(password, salt, iterations) {
   requireCrypto();
-  const material = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
-  return new Uint8Array(await crypto.subtle.deriveBits(
-    { name: "PBKDF2", hash: "SHA-256", salt, iterations },
-    material,
-    256
-  ));
+  const rounds = Math.max(1, Math.ceil(iterations / MAX_DERIVE_ITERATIONS));
+  const perRound = Math.floor(iterations / rounds);
+  let block = encoder.encode(password);
+  for (let round = 0; round < rounds; round += 1) {
+    const material = await crypto.subtle.importKey("raw", block, "PBKDF2", false, ["deriveBits"]);
+    block = new Uint8Array(await crypto.subtle.deriveBits(
+      { name: "PBKDF2", hash: "SHA-256", salt, iterations: perRound },
+      material,
+      256
+    ));
+  }
+  return block;
 }
 
 /** Hash a password with PBKDF2-SHA-256 and a fresh 128-bit salt. */

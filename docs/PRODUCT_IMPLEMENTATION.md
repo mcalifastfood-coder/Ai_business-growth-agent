@@ -83,7 +83,7 @@ Billing is not configured: the API reports `billing.configured = false`, `liveCh
 - Cookies: `__Host-sid` (HttpOnly, Secure, SameSite=Lax), `__Host-csrf` (Secure, SameSite=Strict).
 - CSRF: Origin check + double-submit token on all unsafe customer routes.
 - SQL: parameterized queries throughout; LIKE input escaped.
-- Passwords: PBKDF2-SHA-256 (600,000 iterations) with per-user salt; login uses a dummy hash to equalize timing.
+- Passwords: PBKDF2-SHA-256 (600,000 iterations, executed as six chained 100,000-iteration rounds because Workers WebCrypto caps a single call at 100,000) with per-user salt; login uses a dummy hash to equalize timing.
 - Tokens (invitations, password reset, email verification): random values shown or emailed once; only SHA-256 hashes stored.
 - Audit: security-relevant actions recorded; admin key and signing key never returned in responses.
 

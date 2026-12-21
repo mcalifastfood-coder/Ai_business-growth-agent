@@ -58,7 +58,7 @@ export async function handleApi(request, env, url) {
     if (error instanceof ApiError) {
       response = errorJson(error.status, error.code, error.message);
     } else {
-      console.error("api_error", error?.name ?? "Error");
+      console.error("api_error", error?.name ?? "Error", String(error?.message ?? "").slice(0, 200));
       response = errorJson(500, "internal_error", "Something went wrong. Try again.");
     }
     return method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
