@@ -34,3 +34,9 @@ test("schema and authentication prerequisites remain explicit before customer ac
   assert.match(auth, /CSRF/i);
   assert.match(auth, /rate limit/i);
 });
+
+test("live D1 audit records ownership index and relationship gaps", () => {
+  assert.match(hardening, /\`activities\` has only its primary-key index/i);
+  assert.match(hardening, /No declared foreign keys were found/i);
+  assert.match(hardening, /zero-row orphan audit does not replace constraints/i);
+});
