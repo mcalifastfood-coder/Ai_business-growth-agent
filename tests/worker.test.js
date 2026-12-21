@@ -59,3 +59,29 @@ test("HEAD requests return headers without a response body", async () => {
   assert.ok((response.headers.get("content-type") ?? "").includes("text/html"));
   assert.equal(await response.text(), "");
 });
+
+test("customer data and billing APIs remain closed until authentication and ownership checks ship", async () => {
+  for (const path of [
+    "/api/leads",
+    "/api/campaigns",
+    "/api/activities",
+    "/api/tasks",
+    "/api/integrations",
+    "/api/usage",
+    "/api/subscriptions",
+    "/api/billing/checkout",
+    "/api/billing/webhook"
+  ]) {
+    const response = await worker.fetch(new Request(`https://example.test${path}`), env);
+    assert.equal(response.status, 404, path);
+    assert.deepEqual(await response.json(), { error: "Not found" }, path);
+  }
+});
+
+test("unsupported write methods cannot mutate customer or billing resources", async () => {
+  for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+    const response = await worker.fetch(new Request("https://example.test/api/leads", { method }), env);
+    assert.equal(response.status, 405, method);
+    assert.equal(response.headers.get("allow"), "GET, HEAD");
+  }
+});
