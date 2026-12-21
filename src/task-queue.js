@@ -80,13 +80,17 @@ export function evaluateTaskTransition(task, { to, now, leaseToken, leaseUntil, 
   if (task.status === "running" && (typeof leaseToken !== "string" || leaseToken !== task.leaseToken)) {
     return { ok: false, error: "lease_mismatch" };
   }
-  if (to === "running" && (typeof leaseToken !== "string" || leaseToken.length < 16 || !validDate(leaseUntil) || Date.parse(leaseUntil) <= Date.parse(now))) {\n    return { ok: false, error: "valid_lease_required" };\n  }\n  if (to === "queued" && task.status === "running" && !validDate(retryAt)) {
+  if (to === "running" && (typeof leaseToken !== "string" || leaseToken.length < 16 || !validDate(leaseUntil) || Date.parse(leaseUntil) <= Date.parse(now))) {
+    return { ok: false, error: "valid_lease_required" };
+  }
+  if (to === "queued" && task.status === "running" && !validDate(retryAt)) {
     return { ok: false, error: "retry_schedule_required" };
   }
 
   const next = { ...task, status: to, updatedAt: now };
   if (to === "running") {
-    return { ok: false, error: "lease_fields_required" };
+    next.leaseToken = leaseToken;
+    next.leaseUntil = leaseUntil;
   }
   if (task.status === "running") {
     delete next.leaseToken;
