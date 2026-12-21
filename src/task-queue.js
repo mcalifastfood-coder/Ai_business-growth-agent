@@ -63,7 +63,7 @@ export function selectDueTasks(tasks, { now, tenantId, limit = 20 } = {}) {
 /**
  * Evaluates a state transition; callers must persist it atomically.
  */
-export function evaluateTaskTransition(task, { to, now, leaseToken, retryAt } = {}) {
+export function evaluateTaskTransition(task, { to, now, leaseToken, leaseUntil, retryAt } = {}) {
   const error = validateTask(task);
   if (error) return { ok: false, error };
   if (!validDate(now) || !STATUSES.has(to)) return { ok: false, error: "invalid_transition_input" };
@@ -80,7 +80,7 @@ export function evaluateTaskTransition(task, { to, now, leaseToken, retryAt } = 
   if (task.status === "running" && (typeof leaseToken !== "string" || leaseToken !== task.leaseToken)) {
     return { ok: false, error: "lease_mismatch" };
   }
-  if (to === "queued" && task.status === "running" && !validDate(retryAt)) {
+  if (to === "running" && (typeof leaseToken !== "string" || leaseToken.length < 16 || !validDate(leaseUntil) || Date.parse(leaseUntil) <= Date.parse(now))) {\n    return { ok: false, error: "valid_lease_required" };\n  }\n  if (to === "queued" && task.status === "running" && !validDate(retryAt)) {
     return { ok: false, error: "retry_schedule_required" };
   }
 
