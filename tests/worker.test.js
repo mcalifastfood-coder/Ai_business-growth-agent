@@ -36,3 +36,10 @@ test("landing page is served as HTML with basic security headers", async () => {
   assert.equal(response.headers.get("x-content-type-options"), "nosniff");
   assert.match(await response.text(), /Find better leads\. Grow your business\./);
 });
+
+test("HEAD requests return headers without a response body", async () => {
+  const response = await worker.fetch(new Request("https://example.test/", { method: "HEAD" }), env);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type") ?? "", /text\\/html/);
+  assert.equal(await response.text(), "");
+});
