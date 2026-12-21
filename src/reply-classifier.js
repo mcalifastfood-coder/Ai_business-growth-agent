@@ -6,19 +6,18 @@ const INTENTS = Object.freeze([
       /\bremove me\b/i,
       /\bopt\s*out\b/i,
       /\bstop (?:emailing|contacting|messaging) me\b/i,
-      /\bdo not (?:email|contact|message) me\b/i,
-      /\bdon't (?:email|contact|message) me\b/i,
+      /\bdo not (?:email|contact|message)(?: me| us)?\b/i,
+      /\bdon't (?:email|contact|message)(?: me| us)?\b/i,
       /\bno more (?:emails|messages|contact)\b/i
     ]
   },
   {
-    intent: "interested",
+    intent: "not_interested",
     patterns: [
-      /\binterested\b/i,
-      /\btell me more\b/i,
-      /\bsend (?:me )?(?:more )?(?:details|information|info)\b/i,
-      /\bbook (?:a )?(?:call|meeting|demo)\b/i,
-      /\blet's talk\b/i
+      /\bnot interested\b/i,
+      /\bno thanks\b/i,
+      /\bnot relevant\b/i,
+      /\bplease don't follow up\b/i
     ]
   },
   {
@@ -33,12 +32,13 @@ const INTENTS = Object.freeze([
     ]
   },
   {
-    intent: "not_interested",
+    intent: "interested",
     patterns: [
-      /\bnot interested\b/i,
-      /\bno thanks\b/i,
-      /\bnot relevant\b/i,
-      /\bplease don't follow up\b/i
+      /\binterested\b/i,
+      /\btell me more\b/i,
+      /\bsend (?:me )?(?:more )?(?:details|information|info)\b/i,
+      /\bbook (?:a )?(?:call|meeting|demo)\b/i,
+      /\blet's talk\b/i
     ]
   }
 ]);
@@ -69,7 +69,7 @@ export function classifyReply(replyText) {
     matchedBy: match ? "keyword_rules" : null,
     requiresHumanReview: true,
     suppressContact: isOptOut,
-    followUpAllowed: !isOptOut,
+    followUpAllowed: !isOptOut && intent !== "not_interested",
     recommendedAction: isOptOut
       ? "Add contact to suppression list and stop outreach"
       : isInterested
@@ -77,7 +77,7 @@ export function classifyReply(replyText) {
         : intent === "objection"
           ? "Human review: assess the objection; do not automate a response"
           : intent === "not_interested"
-            ? "Human review: close or suppress according to the contact's request"
+            ? "Human review: stop follow-up and close or suppress as appropriate"
             : "Human review: determine the meaning before taking action",
     replyLength: reply.length,
     sendAuthorized: false
