@@ -24,7 +24,7 @@ The public landing page and health endpoint are deployed. The health endpoint cu
 
 ## Engineering release criteria
 
-See [MVP acceptance criteria](docs/MVP_ACCEPTANCE_CRITERIA.md) for the customer journey and the identity, data integrity, product, billing, and operations gates required before launch.
+See [MVP acceptance criteria](docs/MVP_ACCEPTANCE_CRITERIA.md) for the customer journey and the identity, data integrity, product, billing, and operations gates required before launch. See [application UX specification](docs/APP_UX_SPECIFICATION.md) for the workspace navigation, screens, workflow rules, and API ownership requirements.
 
 ## Local development
 
