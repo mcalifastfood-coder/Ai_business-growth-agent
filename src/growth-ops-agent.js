@@ -93,6 +93,46 @@ export class GrowthOpsAgent extends Agent {
   }
 
   /**
+   * Internal tenant-scoped status reader. The caller must authorize the
+   * authenticated principal for tenantId before invoking this method.
+   */
+  listInternalTasks({ tenantId, limit = 50, before = null } = {}) {
+    if (typeof tenantId !== "string" || !ID_PATTERN.test(tenantId)) {
+      throw new Error("invalid_tenant_id");
+    }
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      throw new Error("invalid_limit");
+    }
+    if (before !== null && (typeof before !== "string" || !Number.isFinite(Date.parse(before)))) {
+      throw new Error("invalid_cursor");
+    }
+
+    const rows = before
+      ? this.sql`
+          SELECT task_id, task_type, status, created_at, completed_at, error_code
+          FROM growth_task_runs
+          WHERE tenant_id = ${tenantId} AND created_at < ${before}
+          ORDER BY created_at DESC, task_id DESC
+          LIMIT ${limit}
+        `
+      : this.sql`
+          SELECT task_id, task_type, status, created_at, completed_at, error_code
+          FROM growth_task_runs
+          WHERE tenant_id = ${tenantId}
+          ORDER BY created_at DESC, task_id DESC
+          LIMIT ${limit}
+        `;
+
+    return {
+      tenantId,
+      tasks: rows,
+      count: rows.length,
+      persistencePerformed: false,
+      externalSideEffectsPerformed: false
+    };
+  }
+
+  /**
    * Built-in Agents SDK FIFO queue callback.
    * This records that the task reached the worker; business execution is
    * intentionally not enabled until tenant-scoped handlers are authorized.
