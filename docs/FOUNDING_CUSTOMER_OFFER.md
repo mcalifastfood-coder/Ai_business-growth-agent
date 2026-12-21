@@ -44,6 +44,6 @@ PayPal.Me is a fixed-amount request link, not a verified webhook integration for
 
 ## D1 ledger implementation (branch-only)
 
-An additive migration `0004_founding_offer_payments.sql` and a D1 store helper define the persistence contract. The store helper accepts only a server-verified completed PayPal transaction, validates the exact USD 149 offer, and assigns the lowest free seat from 1–100 in one INSERT statement. Unique provider transaction and seat constraints defend against duplicate writes. Availability is derived from completed verified ledger rows.
+An additive migration `0004_founding_offer_payments.sql` and a D1 store helper define the persistence contract. The store helper accepts only a server-verified completed PayPal transaction, validates the exact USD 149 offer, and assigns the lowest free seat from 1–100 in one INSERT statement. Unique provider transaction IDs and a partial unique index on currently completed seat assignments defend against duplicate writes. A verified refund/reversal can release a seat for resale while the historical payment row retains its original seat number for audit. Availability is derived from completed verified ledger rows.
 
 **Not production-connected:** this helper is not called by an HTTP route, does not verify PayPal credentials/events itself, and has not been applied to the live D1 database. A trusted PayPal reconciliation/webhook or authorized manual verification workflow, authenticated customer identity, route authorization, real D1 integration tests, and explicit deployment approval remain required.
