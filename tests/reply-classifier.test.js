@@ -19,7 +19,9 @@ test("recognizes positive interest as a review task, not permission to send", ()
 
 test("recognizes common objections and declines", () => {
   assert.equal(classifyReply("This is too expensive for our budget.").intent, "objection");
-  assert.equal(classifyReply("No thanks, not interested.").intent, "not_interested");
+  const decline = classifyReply("No thanks, not interested.");
+  assert.equal(decline.intent, "not_interested");
+  assert.equal(decline.followUpAllowed, false);
 });
 
 test("unknown wording remains neutral and requires human review", () => {
