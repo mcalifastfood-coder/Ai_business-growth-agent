@@ -62,3 +62,25 @@ test("rejects invalid and repeated status transitions", () => {
     actor: owner, target: member, action: "unknown"
   }).reason, "unsupported_action");
 });
+
+test("only the owner can change a non-owner member role", () => {
+  const changed = evaluateMembershipChange({
+    actor: owner, target: member, action: "change_role", newRole: "viewer"
+  });
+  assert.equal(changed.allowed, true);
+  assert.equal(changed.membership.role, "viewer");
+  assert.equal(changed.auditEvent.previousRole, "member");
+  assert.equal(changed.auditEvent.newRole, "viewer");
+  assert.equal(evaluateMembershipChange({
+    actor: admin, target: member, action: "change_role", newRole: "viewer"
+  }).reason, "role_change_denied");
+});
+
+test("role changes cannot create another owner or change oneself", () => {
+  assert.equal(evaluateMembershipChange({
+    actor: owner, target: member, action: "change_role", newRole: "owner"
+  }).reason, "role_change_denied");
+  assert.equal(evaluateMembershipChange({
+    actor: owner, target: owner, action: "change_role", newRole: "admin"
+  }).reason, "role_change_denied");
+});
