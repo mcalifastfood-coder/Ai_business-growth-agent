@@ -1,0 +1,13 @@
+name = "ai-business-growth-agent"
+main = "src/index.js"
+compatibility_date = "2026-12-21"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ai-business-growth-agent"
+database_id = "4798d53b-185c-4810-bf4f-a454139c95e4"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "1d0ac1e5a158496e9d19e348a3a75b26"
