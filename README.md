@@ -22,6 +22,10 @@ The public landing page and health endpoint are deployed. The health endpoint cu
 4. Add compliant email sending, unsubscribe handling, suppression lists, and rate limits before any outreach.
 5. Keep secrets in Cloudflare Worker secrets; never commit credentials or customer data.
 
+## Engineering release criteria
+
+See [MVP acceptance criteria](docs/MVP_ACCEPTANCE_CRITERIA.md) for the customer journey and the identity, data integrity, product, billing, and operations gates required before launch.
+
 ## Local development
 
 Install dependencies with `npm install`, then run `npm run dev`. Deploy only after reviewing and testing changes.
