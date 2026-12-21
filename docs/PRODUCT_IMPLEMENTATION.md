@@ -26,7 +26,7 @@ This document describes the implemented multi-tenant SaaS application and separa
 | Account export and deletion | Implemented | Owner delete requires sole active member; workspace data cascade-deleted; audit rows kept without user id. Accounts with payment records cannot self-delete (financial retention) and receive a clear 409 message. |
 | Outbound email sending (outreach) | Not enabled (gated) | No send path exists; approved campaigns remain unsent drafts. |
 | Monthly self-serve billing | Not enabled | Monthly plan prices are reference limits; only Founding 100 with manual verification is purchasable. |
-| Automated PayPal API verification / webhooks | Not implemented | PayPal.Me has no webhook integration for this app; documented manual merchant verification is the safe path. |
+| Automated PayPal API verification / webhooks | Implemented (endpoint) | `POST /api/webhooks/paypal` verifies PayPal signatures via the official PayPal API, deduplicates events, and handles `PAYMENT.CAPTURE.COMPLETED`, `PAYMENT.CAPTURE.DENIED`, and `PAYMENT.CAPTURE.REFUNDED`. It activates 365-day access only after a verified capture. Requires `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, and `PAYPAL_WEBHOOK_ID` secrets; not enabled for live customer payments until owner verification is complete. |
 | Automated prospect scraping/discovery | Not implemented | Discovery agent produces lawful manual research queries only; no fabricated contacts. Prospects enter only through validated manual creation or import with provenance. |
 | Provider webhooks / unsubscribe links | Not implemented | Required before any real sending is enabled. |
 

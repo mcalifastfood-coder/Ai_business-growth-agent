@@ -35,7 +35,7 @@ A multi-tenant SaaS application built on Cloudflare Workers, D1, KV, Durable Obj
 
 - **Outbound outreach sending**: no sending path exists. Approved campaigns remain unsent drafts. The `EMAIL_PROVIDER=capture` option is a test-only hook; account emails report `not_configured` unless a provider (`EMAIL_PROVIDER=resend` with `EMAIL_API_KEY` and `EMAIL_FROM`) is configured by the owner.
 - **Monthly self-serve billing**: the monthly Starter/Pro/Agency prices are reference limits. The only purchase path is the Founding 100 offer with manual merchant verification.
-- **Automated PayPal verification**: PayPal.Me does not provide payment webhooks for this app. Verification is a documented manual merchant workflow; a browser redirect or submitted claim never grants access.
+- **Automated PayPal verification**: A verified PayPal webhook endpoint is implemented at `/api/webhooks/paypal` (signature verification via PayPal API, idempotent event handling, capture completed/denied/refunded). It requires `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, and `PAYPAL_WEBHOOK_ID` secrets and is not enabled for live customer payments until verification is complete. PayPal.Me manual verification remains the documented safe path.
 - **Live Workers AI calls in local tests**: unit and integration tests use a deterministic fake AI binding. A real Workers AI call requires the deployed Worker with the `AI` binding (see docs for the live verification checklist).
 - **Automated prospect scraping/discovery/enrichment**: not implemented. Discovery produces lawful manual research queries; prospects enter only through validated creation or import with provenance.
 - **Provider webhooks and unsubscribe-link endpoints**: not implemented; required before any future sending path.

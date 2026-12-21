@@ -7,6 +7,7 @@ import * as campaignHandlers from "./handlers/campaigns.js";
 import * as adminHandlers from "./handlers/admin.js";
 import * as aiHandlers from "./handlers/ai.js";
 import * as paymentHandlers from "./handlers/payments.js";
+import * as paypalWebhookHandlers from "./handlers/paypal-webhook.js";
 
 function decodeSegment(value) {
   try {
@@ -40,7 +41,8 @@ export async function handleApi(request, env, url) {
       return new Response(null, { status: 204, headers: { allow: "GET, HEAD, POST, PATCH, DELETE, OPTIONS", "cache-control": "no-store" } });
     }
     const isAdminPath = path === "/api/admin" || path.startsWith("/api/admin/");
-    if (!isAdminPath && !["GET", "HEAD"].includes(method)) {
+    const isWebhookPath = path === "/api/webhooks/paypal" || path.startsWith("/api/webhooks/");
+    if (!isAdminPath && !isWebhookPath && !["GET", "HEAD"].includes(method)) {
       const csrf = validateCsrfRequest({
         method,
         origin: request.headers.get("origin"),
@@ -118,6 +120,10 @@ async function route(request, env, url, method, path) {
   if (method === "GET" && path === "/api/billing/offer") return paymentHandlers.handleFoundingOffer(request, env);
   if (method === "GET" && path === "/api/billing") return paymentHandlers.handleBillingSummary(request, env);
   if (method === "POST" && path === "/api/billing/payments/claim") return paymentHandlers.handlePaymentClaim(request, env);
+
+  // ---- PayPal webhooks (signature verified against PayPal API; no session/CSRF) ----
+  if (method === "POST" && path === "/api/webhooks/paypal") return paypalWebhookHandlers.handlePayPalWebhook(request, env);
+  if (method === "POST" && path === "/api/admin/paypal/webhook") return paypalWebhookHandlers.handlePayPalWebhookRegister(request, env);
 
   // ---- Prospects ----
   if (method === "GET" && path === "/api/leads") return prospectHandlers.handleProspectsList(request, env, url);

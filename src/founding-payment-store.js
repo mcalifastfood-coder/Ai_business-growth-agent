@@ -20,13 +20,16 @@ function iso(value, name) {
 export async function assignVerifiedFoundingSeat(db, input = {}) {
   if (!db || typeof db.prepare !== "function") throw new Error("invalid_payment_database");
   const {
-    id, userId, provider = "paypal", providerTransactionId, offerCode = OFFER_CODE,
+    id, userId, organizationId = null, provider = "paypal", providerTransactionId, offerCode = OFFER_CODE,
     amountMinor = AMOUNT_MINOR, currency = "USD", status, verified,
     verifiedAt, paidAt
   } = input;
 
   if (typeof id !== "string" || !ID_RE.test(id)) throw new Error("invalid_payment_id");
   if (typeof userId !== "string" || !ID_RE.test(userId)) throw new Error("invalid_user_id");
+  if (organizationId !== null && (typeof organizationId !== "string" || !ID_RE.test(organizationId))) {
+    throw new Error("invalid_organization_id");
+  }
   if (provider !== "paypal") throw new Error("unsupported_payment_provider");
   if (typeof providerTransactionId !== "string" || !TX_RE.test(providerTransactionId)) {
     throw new Error("invalid_provider_transaction_id");
@@ -42,11 +45,11 @@ export async function assignVerifiedFoundingSeat(db, input = {}) {
 
   const result = await db.prepare(`
     INSERT INTO founding_offer_payments (
-      id, provider, provider_transaction_id, offer_code, user_id,
+      id, provider, provider_transaction_id, offer_code, user_id, organization_id,
       amount_minor, currency, status, verified_at, paid_at,
       access_starts_at, access_expires_at, seat_number, created_at, updated_at
     )
-    SELECT ?, 'paypal', ?, 'FOUNDING_100_ANNUAL', ?, 14900, 'USD',
+    SELECT ?, 'paypal', ?, 'FOUNDING_100_ANNUAL', ?, ?, 14900, 'USD',
       'completed', ?, ?, ?, ?,
       (
         WITH RECURSIVE seats(n) AS (
@@ -67,7 +70,7 @@ export async function assignVerifiedFoundingSeat(db, input = {}) {
         WHERE provider = 'paypal' AND provider_transaction_id = ?
       )
   `).bind(
-    id, providerTransactionId, userId, verifiedTime, paidTime,
+    id, providerTransactionId, userId, organizationId, verifiedTime, paidTime,
     paidTime, expiresTime, createdTime, createdTime, providerTransactionId
   ).run();
 
@@ -85,7 +88,7 @@ export async function assignVerifiedFoundingSeat(db, input = {}) {
   }
 
   const row = await db.prepare(
-    "SELECT id, provider_transaction_id, user_id, seat_number, access_starts_at, access_expires_at FROM founding_offer_payments WHERE id = ? LIMIT 1"
+    "SELECT id, provider_transaction_id, user_id, organization_id, seat_number, access_starts_at, access_expires_at FROM founding_offer_payments WHERE id = ? LIMIT 1"
   ).bind(id).first();
   if (!row) throw new Error("founding_payment_read_after_write_failed");
   return { assigned: true, payment: row };
