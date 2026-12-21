@@ -47,7 +47,7 @@ test("rejects missing facts instead of generating unsupported claims", () => {
     observedNeed: "Need",
     valueProposition: "Offer",
     callToAction: "CTA"
-  }), /prospect.company must be non-empty/);
+  }), /prospect.company must be a string/);
 });
 
 test("draft generation never authorizes or sends outreach", () => {
