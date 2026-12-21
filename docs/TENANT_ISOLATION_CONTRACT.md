@@ -45,4 +45,4 @@ This document is a release gate for every customer-facing API route. It is desig
 
 ## Current known limitation
 
-The existing D1 baseline allows nullable `user_id` on `leads`, `campaigns`, `activities`, and `tasks`. This document does not fix that schema. Keep customer access disabled until the ownership migration, authentication boundary, and cross-tenant tests are implemented and reviewed.
+The live D1 schema was inspected read-only on 2026-12-21: `leads.user_id`, `campaigns.user_id`, and `activities.user_id` are nullable; `tasks.user_id` is NOT NULL in the live database (although the repository baseline migration differs). This document does not change the schema. Keep customer access disabled until ownership constraints, the authentication boundary, and cross-tenant tests are implemented and reviewed.
