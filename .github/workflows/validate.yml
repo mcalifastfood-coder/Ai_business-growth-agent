@@ -17,6 +17,12 @@ jobs:
         run: node --check src/index.js
       - name: Validate package metadata
         run: node -e "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8'))"
+      - name: Reject placeholder contact addresses
+        run: |
+          if grep -RInE '@[A-Za-z0-9.-]+\\.example([[:space:]?]|$)' src docs; then
+            echo "Placeholder contact address found"
+            exit 1
+          fi
       - name: Ensure secrets are not committed
         run: |
           if grep -RInE '(ADMIN_API_KEY|AUTH_SECRET|PAYPAL_CLIENT_SECRET|GMAIL_CLIENT_SECRET)[[:space:]]*=[[:space:]]*[^$]' --exclude-dir=.git .; then
