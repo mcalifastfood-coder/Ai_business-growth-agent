@@ -2,22 +2,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { assignVerifiedFoundingSeat, getFoundingOfferAvailability } from "../src/founding-payment-store.js";
 
-function fakeDb({ changes = 1, row = { id: "pay-1", seat_number: 1 }, count = 1 } = {}) {
+function fakeDb({ changes = 1, row = { id: "pay-1", seat_number: 1, access_starts_at: "2026-12-21T11:59:00.000Z", access_expires_at: "2027-12-21T11:59:00.000Z" }, count = 1 } = {}) {
   const calls = [];
   return {
     calls,
     prepare(sql) {
+      const first = async () => {
+        if (sql.includes("COUNT(*) AS total")) return { total: count };
+        if (sql.includes("AS confirmed")) return { confirmed: count };
+        if (sql.includes("provider_transaction_id = ?")) return null;
+        return row;
+      };
       return {
+        async first,
         bind(...args) {
           calls.push({ sql, args });
           return {
             async run() { return { success: true, meta: { changes } }; },
-            async first() {
-              if (sql.includes("COUNT(*) AS total")) return { total: count };
-              if (sql.includes("AS confirmed")) return { confirmed: count };
-              if (sql.includes("provider_transaction_id = ?")) return null;
-              return row;
-            }
+            async first
           };
         }
       };
@@ -57,7 +59,8 @@ test("writes seat assignment with bounded recursive seat selection and duplicate
   assert.match(db.calls[0].sql, /COUNT\(\*\).*< 100/s);
   assert.match(db.calls[0].sql, /provider_transaction_id = \?/);
   assert.equal(db.calls[0].args.at(-1), valid.providerTransactionId);
-  assert.equal(result.payment.access_expires_at, undefined);
+  assert.equal(result.payment.seat_number, 1);
+  assert.equal(result.payment.access_expires_at, "2027-12-21T11:59:00.000Z");
 });
 
 test("does not assign a second seat when database reports no inserted row", async () => {
