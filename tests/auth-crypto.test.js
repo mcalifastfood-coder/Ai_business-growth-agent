@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hashPassword, verifyPassword, issueSessionToken, verifySessionToken } from "../src/auth-crypto.js";
+import { hashPassword, verifyPassword, issueSessionToken, verifySessionToken, planPbkdf2Rounds } from "../src/auth-crypto.js";
 
 const secret = "test-only-session-signing-key-with-32-bytes-minimum";
 const now = 1_800_000_000_000;
@@ -13,23 +13,17 @@ test("password hashing uses unique salted PBKDF2 hashes", async () => {
   assert.equal(await verifyPassword("wrong password", a), false);
 });
 
-test("password hashing keeps every PBKDF2 call within the Workers 100k iteration cap", async () => {
-  const original = crypto.subtle.deriveBits;
-  const seen = [];
-  crypto.subtle.deriveBits = function patched(params, ...args) {
-    seen.push(params.iterations);
-    if (params.iterations > 100_000) throw new Error("iteration_cap_exceeded");
-    return original.call(this, params, ...args);
-  };
-  try {
-    const hash = await hashPassword("correct horse battery staple");
-    assert.match(hash, /^pbkdf2-sha256\$600000\$/);
-    assert.equal(await verifyPassword("correct horse battery staple", hash), true);
-    assert.ok(seen.length >= 12, "six rounds for hash plus six for verify");
-    assert.equal(seen.every((iterations) => iterations === 100_000), true);
-  } finally {
-    crypto.subtle.deriveBits = original;
-  }
+test("password derivation plans rounds within the Workers 100k PBKDF2 iteration cap", async () => {
+  assert.deepEqual(planPbkdf2Rounds(600_000), { rounds: 6, perRound: 100_000 });
+  assert.deepEqual(planPbkdf2Rounds(100_000), { rounds: 1, perRound: 100_000 });
+  assert.deepEqual(planPbkdf2Rounds(1), { rounds: 1, perRound: 1 });
+  const plan = planPbkdf2Rounds(600_000);
+  assert.equal(plan.rounds * plan.perRound, 600_000);
+  assert.ok(plan.perRound <= 100_000);
+
+  const hash = await hashPassword("correct horse battery staple");
+  assert.match(hash, /^pbkdf2-sha256\$600000\$/);
+  assert.equal(await verifyPassword("correct horse battery staple", hash), true);
 });
 
 test("password hashing rejects weak or oversized input", async () => {

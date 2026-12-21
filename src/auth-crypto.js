@@ -29,10 +29,15 @@ function requireCrypto() {
 // iterations, so the total work is split into sequential platform-safe rounds.
 const MAX_DERIVE_ITERATIONS = 100_000;
 
+/** Split a total PBKDF2 work factor into platform-safe rounds. */
+export function planPbkdf2Rounds(totalIterations) {
+  const rounds = Math.max(1, Math.ceil(totalIterations / MAX_DERIVE_ITERATIONS));
+  return { rounds, perRound: Math.floor(totalIterations / rounds) };
+}
+
 async function derivePasswordBits(password, salt, iterations) {
   requireCrypto();
-  const rounds = Math.max(1, Math.ceil(iterations / MAX_DERIVE_ITERATIONS));
-  const perRound = Math.floor(iterations / rounds);
+  const { rounds, perRound } = planPbkdf2Rounds(iterations);
   let block = encoder.encode(password);
   for (let round = 0; round < rounds; round += 1) {
     const material = await crypto.subtle.importKey("raw", block, "PBKDF2", false, ["deriveBits"]);
