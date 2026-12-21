@@ -22,6 +22,10 @@ The public landing page and health endpoint are deployed. The health endpoint cu
 4. Add compliant email sending, unsubscribe handling, suppression lists, and rate limits before any outreach.
 5. Keep secrets in Cloudflare Worker secrets; never commit credentials or customer data.
 
+## Workspace interface preview
+
+A static, isolated UI concept is available at [prototypes/workspace-preview.html](prototypes/workspace-preview.html). It uses fictional sample content only and is not served by the Worker or connected to customer data.
+
 ## Engineering release criteria
 
 See [MVP acceptance criteria](docs/MVP_ACCEPTANCE_CRITERIA.md) for the customer journey and the identity, data integrity, product, billing, and operations gates required before launch. See [application UX specification](docs/APP_UX_SPECIFICATION.md) for the workspace navigation, screens, workflow rules, and API ownership requirements.
