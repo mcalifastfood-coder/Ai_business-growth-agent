@@ -15,7 +15,7 @@ const html = `<!doctype html>
     <p class="fine">A smarter workflow for business growth</p>
     <h1>Find better leads. Grow your business.</h1>
     <p>Discover potential customers, understand what they need, and prepare relevant conversations with one focused growth workspace.</p>
-    <div class="actions"><a class="button" href="mailto:hello@ai-business-growth-agent.example?subject=Early%20access">Request early access</a><a class="button muted" href="#how-it-works">How it works</a></div>
+    <div class="actions"><a class="button" href="#how-it-works">Explore the workflow</a><a class="button muted" href="https://github.com/mcalifastfood-coder/Ai_business-growth-agent">View project</a></div>
   </section>
   <section id="how-it-works" class="grid">
     <article class="card"><h2>01 · Discover</h2><p>Organize potential customers and the businesses they represent.</p></article>
