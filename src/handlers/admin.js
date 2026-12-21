@@ -261,6 +261,7 @@ export { requireSession };
  */
 export async function handleAdminEmailTest(request, env) {
   await requireAdmin(request, env);
+  await enforceRateLimit(env, { bucket: "admin_email_test", key: clientIp(request), limit: 1, windowSeconds: 3600 });
   const status = emailDeliveryStatus(env);
   if (!status.configured || status.provider !== "resend") {
     throw new ApiError(503, "email_not_configured", "Resend email is not configured.");
