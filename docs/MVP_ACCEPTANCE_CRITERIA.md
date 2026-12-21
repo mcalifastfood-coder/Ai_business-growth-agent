@@ -17,8 +17,10 @@ Status: planning artifact only. Nothing in this document enables registration, d
 
 ### Gate A — Identity and tenant boundaries
 - [ ] Password storage uses a reviewed password-specific KDF available in the Workers runtime, with measured parameters.
+- [ ] `src/authenticated-context.js` is only a post-verification context adapter; it does not authenticate requests or verify sessions.
 - [ ] Email verification and single-use password reset are implemented and tested.
 - [ ] Sessions are opaque, high entropy, server-revocable, expiring, and stored as hashes.
+- [ ] A dedicated session-signing or opaque-token verification design is implemented; `ADMIN_API_KEY` is never reused for customer sessions.
 - [ ] Cookies are Secure, HttpOnly, SameSite, host-only; CSRF defenses protect state-changing requests.
 - [ ] Every protected handler resolves the owner from the validated session, never from request JSON or query parameters.
 - [ ] Two-user negative tests cover every read, write, update, delete, count, export, and background operation.
@@ -60,6 +62,6 @@ These are hypotheses, not active offers or guaranteed revenue. Do not display a 
 
 - Public landing page and health endpoint exist.
 - D1 and KV bindings are configured.
-- Customer authentication and tenant-scoped APIs are not implemented.
+- Customer authentication and tenant-scoped APIs are not implemented. The new authenticated-context helper only validates the shape/consistency of identity and membership already verified by trusted middleware.
 - AI, email delivery, and payments are not configured.
 - This repository branch is not deployed to production.
