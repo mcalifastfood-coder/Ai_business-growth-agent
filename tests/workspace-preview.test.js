@@ -32,3 +32,18 @@ test("preview contains no live forms, network scripts, or enabled mutation contr
   assert.doesNotMatch(html, /https?:\/\//i);
   assert.match(html, /disabled aria-disabled="true"/);
 });
+
+test("workspace preview explains review, inbox, reporting, and account controls", () => {
+  for (const phrase of [
+    "Human approval required",
+    "Mailbox not connected",
+    "Performance overview",
+    "Opt-outs",
+    "revoke controls",
+    "data export",
+    "account deletion"
+  ]) {
+    assert.ok(html.toLowerCase().includes(phrase.toLowerCase()), `Missing workspace detail: ${phrase}`);
+  }
+  assert.match(html, /No checkout or payment method is active/i);
+});
