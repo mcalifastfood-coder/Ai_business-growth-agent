@@ -17,8 +17,12 @@ jobs:
         run: node --check src/index.js
       - name: Validate package metadata
         run: node -e "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8'))"
+      - name: Install project dependencies
+        run: npm install
       - name: Run Worker route tests
         run: npm test
+      - name: Validate Cloudflare Worker bundle
+        run: npx wrangler deploy --dry-run
       - name: Reject placeholder contact addresses
         run: |
           if grep -RInE '@[A-Za-z0-9.-]+\\.example([[:space:]?]|$)' src docs; then
