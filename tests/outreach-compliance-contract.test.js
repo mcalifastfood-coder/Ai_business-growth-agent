@@ -23,5 +23,6 @@ test("outreach compliance must be reviewed for each market and channel", () => {
 });
 
 test("compliance document does not claim sending features are implemented", () => {
-  assert.match(compliance, /does not currently implement prospect collection, customer accounts, campaign sending/i);
+  assert.match(compliance, /outbound email sending is disabled, no email provider is activated, and no provider webhooks or unsubscribe-link endpoints exist yet/i);
+  assert.match(compliance, /Automated prospect discovery\/collection and third-party enrichment are not implemented/i);
 });

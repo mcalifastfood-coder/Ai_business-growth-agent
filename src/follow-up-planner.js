@@ -1,4 +1,4 @@
-const VALID_STATUSES = new Set(["open", "in_progress", "completed", "cancelled"]);
+const VALID_STATUSES = new Set(["open", "in_progress", "paused", "completed", "cancelled"]);
 const VALID_PRIORITIES = new Set(["low", "normal", "high"]);
 
 function parseTimestamp(value, field) {
@@ -54,7 +54,7 @@ export function planFollowUps(tasks, { now, suppressedEmails = [] } = {}) {
       (email !== null && suppressed.has(email));
     const permissionMissing = task.contactPermitted !== true;
     const provenanceMissing = !hasValidProvenance(task);
-    const inactive = task.status === "completed" || task.status === "cancelled";
+    const inactive = task.status === "completed" || task.status === "cancelled" || task.status === "paused";
     const blockReasons = [];
     if (isSuppressed) blockReasons.push("contact opted out or is suppressed");
     if (permissionMissing) blockReasons.push("explicit contact permission is missing");
@@ -62,7 +62,9 @@ export function planFollowUps(tasks, { now, suppressedEmails = [] } = {}) {
 
     const actionable = !inactive && blockReasons.length === 0;
     const overdue = actionable && dueAt < nowMs;
-    const nextAction = inactive
+    const nextAction = task.status === "paused"
+      ? "Paused — resume to continue"
+      : inactive
       ? "No action required"
       : blockReasons.length
         ? `Blocked: ${blockReasons.join("; ")}`

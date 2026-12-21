@@ -59,4 +59,4 @@ The initial commercial target is the United States, but the product may be acces
 
 ## Current implementation status
 
-The Worker does not currently implement prospect collection, customer accounts, campaign sending, unsubscribe processing, suppression checks, or provider webhooks. These are launch gates, not existing capabilities.
+The Worker implements tenant-scoped prospect storage with mandatory provenance fields, suppression records applied to imports, campaign draft generation, campaign approval and follow-up planning, and reply classification that records opt-out requests as suppression. Every campaign approval path is server-side blocked for suppressed, unpermitted, or non-draft recipients, and campaign approval never sends: outbound email sending is disabled, no email provider is activated, and no provider webhooks or unsubscribe-link endpoints exist yet. Automated prospect discovery/collection and third-party enrichment are not implemented. Real sending remains a launch gate that requires the owner's explicit approval and a configured provider.

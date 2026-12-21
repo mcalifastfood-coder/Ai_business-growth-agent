@@ -1,0 +1,498 @@
+import { htmlResponse, withSetCookies, redirect } from "../http.js";
+import { csrfCookieIfMissing } from "../session-guard.js";
+import { PLAN_CATALOG, billingStatus } from "../plan-catalog.js";
+
+const SUPPORT_URL = "https://github.com/mcalifastfood-coder/Ai_business-growth-agent/issues";
+
+function publicHeader() {
+  return `<header class="site-header"><div class="container nav-wrap">
+  <a class="brand" href="/">AI Business Growth Agent</a>
+  <nav class="nav" aria-label="Main navigation">
+    <a href="/#features">Features</a>
+    <a href="/#workflow">Workflow</a>
+    <a href="/pricing">Pricing</a>
+    <a href="/faq">FAQ</a>
+    <a href="/contact">Contact</a>
+  </nav>
+  <div class="nav-actions">
+    <a class="btn btn-ghost" href="/login">Sign in</a>
+    <a class="btn" href="/signup">Start free</a>
+  </div>
+</div></header>`;
+}
+
+function publicFooter() {
+  return `<footer class="site-footer"><div class="container">
+  <div class="footer-links">
+    <a href="/#features">Features</a>
+    <a href="/pricing">Pricing</a>
+    <a href="/faq">FAQ</a>
+    <a href="/privacy">Privacy policy</a>
+    <a href="/terms">Terms of service</a>
+    <a href="/contact">Contact &amp; support</a>
+    <a href="/login">Sign in</a>
+  </div>
+  <p>AI Business Growth Agent helps teams find better leads, understand their needs, and turn qualified conversations into growth. It does not promise or guarantee leads, sales, or revenue. AI, email delivery, and payment integrations are not configured yet, and no outreach is sent.</p>
+  <p>&copy; 2026 AI Business Growth Agent. All rights reserved.</p>
+</div></footer>`;
+}
+
+function publicPage({ title, description, body }) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="${description}">
+<title>${title} — AI Business Growth Agent</title>
+<link rel="stylesheet" href="/assets/site.css">
+<script src="/assets/app.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+${publicHeader()}
+<main id="main">${body}</main>
+${publicFooter()}
+</body>
+</html>`;
+}
+
+function planCards() {
+  return Object.values(PLAN_CATALOG).map((plan) => `<article class="card price-card">
+    <div class="row-between"><h3>${plan.name}</h3><span class="badge">Billing setup required</span></div>
+    <div class="price">$${plan.priceMonthlyUsd}<small>/month</small></div>
+    <p class="muted small">Configurable default price. No payment is collected while billing is not configured.</p>
+    <ul class="plan-list">
+      <li>${plan.quotas.prospects.toLocaleString("en-US")} prospects / month</li>
+      <li>${plan.quotas.campaignDrafts.toLocaleString("en-US")} outreach drafts / month</li>
+      <li>${plan.quotas.reports.toLocaleString("en-US")} reports / month</li>
+      <li>Workspace roles, invitations, and audit history</li>
+    </ul>
+    <a class="btn btn-secondary" href="/signup">Start free trial</a>
+  </article>`).join("");
+}
+
+function landingBody() {
+  return `
+<section class="hero"><div class="container">
+  <p class="eyebrow">AI Business Growth Agent</p>
+  <h1>Find better leads. Grow your business.</h1>
+  <p class="lead">Find better leads, understand their needs, and turn qualified conversations into growth. Organize prospects with full source provenance, draft human-reviewed outreach, suppress opt-outs instantly, and see honest funnel reporting.</p>
+  <div class="actions">
+    <a class="btn" href="/signup">Create a free account</a>
+    <a class="btn btn-secondary" href="#workflow">See how it works</a>
+  </div>
+  <p class="muted small" style="margin-top:18px">No guaranteed leads, sales, or revenue. Sending, paid AI, and billing are not enabled. Nothing is sent to your prospects without your review.</p>
+</div></section>
+
+<section class="section" id="features"><div class="container">
+  <div class="section-head"><h2>Everything you need to run a compliant prospecting workflow</h2><p class="muted">Built for teams that care about evidence, permission, and control.</p></div>
+  <div class="grid grid-3">
+    <article class="card"><h3>Prospects with provenance</h3><p>Store each prospect with source, source URL, collection time, lawful basis, and explicit contact permission. Deduplicate imports and keep research separate from outreach.</p></article>
+    <article class="card"><h3>Transparent lead scoring</h3><p>Score fit only from explicit evidence signals. Every score shows which signals are present and which evidence is missing. No black-box guesses.</p></article>
+    <article class="card"><h3>Draft-only campaigns</h3><p>Generate outreach drafts from your own value proposition and observed facts. A human must submit and approve each campaign. Sending is disabled.</p></article>
+    <article class="card"><h3>Instant opt-out suppression</h3><p>Log replies and classify intent with transparent keyword rules. Any opt-out immediately suppresses the contact across drafts, follow-ups, and re-imports.</p></article>
+    <article class="card"><h3>Follow-up queue</h3><p>See which follow-ups are due, paused, or blocked, with the exact reason. Missing permission or provenance blocks a follow-up instead of silently failing.</p></article>
+    <article class="card"><h3>Honest reporting</h3><p>Track imported, qualified, replied, interested, converted, suppressed, and excluded records from your own workspace rows. No fabricated analytics or attribution.</p></article>
+    <article class="card"><h3>Multi-tenant workspaces</h3><p>Each workspace has its own data boundary. Roles (owner, admin, member, viewer) and secure single-use invitations control access.</p></article>
+    <article class="card"><h3>Usage and plan limits</h3><p>Monthly usage is metered server-side per workspace so you always see limits, usage, and reset dates before you hit them.</p></article>
+    <article class="card"><h3>Privacy controls</h3><p>Export your data, delete your account, and keep audit records of sensitive actions. Secrets are never shown in the app or logs.</p></article>
+  </div>
+</div></section>
+
+<section class="section" id="workflow"><div class="container">
+  <div class="section-head"><h2>How the workflow fits together</h2><p class="muted">Research, review, and authorization are separate steps by design.</p></div>
+  <div class="grid grid-2">
+    <article class="card"><h3>01 &middot; Add or import prospects</h3><p>Add prospects manually or import a JSON list from your own lawful sources. Every record keeps its source, source URL, collection time, lawful basis, and contact permission status.</p></article>
+    <article class="card"><h3>02 &middot; Understand and score needs</h3><p>Summarize observed business needs and score fit from explicit signals. The product distinguishes observed facts from inferences and shows missing evidence.</p></article>
+    <article class="card"><h3>03 &middot; Draft and approve outreach</h3><p>Select permitted prospects and generate deterministic drafts. Submit for review, then approve as an owner or admin. Sending is not configured, so approved drafts remain unsent.</p></article>
+    <article class="card"><h3>04 &middot; Handle replies and follow up</h3><p>Log replies manually, classify them, and suppress opt-outs immediately. Plan follow-ups with clear next actions and blocking reasons; pause automation at any time.</p></article>
+  </div>
+</div></section>
+
+<section class="section" id="pricing"><div class="container">
+  <div class="section-head"><h2>Simple plans</h2><p class="muted">${billingStatus().message}</p></div>
+  <div class="grid grid-3">${planCards()}</div>
+  <p class="muted small" style="margin-top:16px">Prices are configurable defaults, not an active billing offer. New workspaces start on Starter trial limits. See <a href="/pricing">pricing details</a>.</p>
+</div></section>
+
+<section class="section" id="faq"><div class="container">
+  <div class="section-head"><h2>Frequently asked questions</h2></div>
+  <div class="prose">
+    <details open><summary>Does the product send emails or messages to prospects?</summary><p>No. Outreach is draft-only. Sending is disabled and no email provider is configured for outreach. Approved campaigns stay unsent until a reviewed sending integration is enabled by the operator.</p></details>
+    <details><summary>Where does prospect data come from?</summary><p>Only from what you add or import from lawful sources you choose. The product does not scrape websites, bypass access controls, or buy contact lists. Every prospect keeps its source, source URL, collection time, lawful basis, and permission status.</p></details>
+    <details><summary>Does AI invent facts about prospects?</summary><p>No external AI provider is configured. Summaries, scores, draft templates, reply classification, and recommendations are produced by transparent deterministic rules using only the facts you supplied.</p></details>
+    <details><summary>Can I stop all outreach or background work?</summary><p>Yes. Workspace owners and admins can pause workspace automation and campaign actions. The platform operator can pause outreach and background jobs for the whole service.</p></details>
+    <details><summary>Can I export or delete my data?</summary><p>Yes. Workspace owners and admins can export workspace data as JSON, prospects as CSV, and delete their account from Workspace settings. Account deletion requires your password and a typed confirmation.</p></details>
+    <details><summary>Is billing active?</summary><p>No. Billing is not configured, no payment method is collected, and paid plans are not active. Plan prices shown are configurable defaults.</p></details>
+    <details><summary>Do you guarantee leads, sales, or revenue?</summary><p>No. The product helps you organize and review prospecting work. It does not promise or guarantee any business result.</p></details>
+  </div>
+</div></section>`;
+}
+
+function pricingBody() {
+  return `<section class="hero"><div class="container">
+    <p class="eyebrow">Pricing</p>
+    <h1>Plans that scale with your workspace</h1>
+    <p class="lead">${billingStatus().message}</p>
+  </div></section>
+  <section class="section"><div class="container">
+    <div class="grid grid-3">${planCards()}</div>
+    <div class="card" style="margin-top:24px">
+      <h3>What every plan includes</h3>
+      <ul class="plan-list">
+        <li>Multi-tenant workspace with owner, admin, member, and viewer roles</li>
+        <li>Prospect provenance, deduplication, suppression, and CSV export</li>
+        <li>Deterministic scoring, draft-only campaigns, and human approval</li>
+        <li>Reply logging, opt-out suppression, follow-up queue, and funnel reports</li>
+        <li>Server-side monthly usage metering with a visible reset date</li>
+      </ul>
+    </div>
+    <h2 style="margin-top:32px">Billing questions</h2>
+    <div class="prose">
+      <details open><summary>When will payments be enabled?</summary><p>Only after the operator approves a payment provider, verifies checkout, and validates signed webhooks in sandbox mode. Until then, no payment is collected and no plan upgrade is active.</p></details>
+      <details><summary>What happens when I reach a plan limit?</summary><p>New prospect imports, outreach drafts, and report generation are blocked with a clear message when the monthly limit is reached. Existing data stays readable and exportable.</p></details>
+      <details><summary>Can I cancel or get a refund?</summary><p>No subscription is active yet, so there is nothing to cancel. Cancellation and refund terms will be published before billing is enabled.</p></details>
+    </div>
+  </div></section>`;
+}
+
+function faqBody() {
+  return `<section class="hero"><div class="container">
+    <p class="eyebrow">FAQ</p><h1>Questions and clear answers</h1>
+    <p class="lead">How the product works today, what is not enabled yet, and how your data is handled.</p>
+  </div></section>
+  <section class="section"><div class="container prose">
+    <details open><summary>Is the product ready for paying customers?</summary><p>The workspace, authentication, multi-tenant isolation, prospects, draft campaigns, reply suppression, follow-ups, reporting, and admin controls are implemented. Billing, outbound email sending, and external AI are not configured and stay disabled until the owner approves and configures them.</p></details>
+    <details><summary>How is my workspace data isolated?</summary><p>Every customer query resolves your identity from a signed session cookie plus an active membership record, then filters SQL by your workspace ID. Requests for other workspaces return a generic not-found response.</p></details>
+    <details><summary>What happens when a prospect opts out?</summary><p>Any reply with opt-out language suppresses the contact immediately. Suppression overrides every draft, follow-up, and future import for that workspace, and suppressed contacts cannot be re-added.</p></details>
+    <details><summary>What data do you collect?</summary><p>Your account email, a salted password hash, workspace records you create, usage counters, and security audit records. See the <a href="/privacy">privacy policy</a> for details.</p></details>
+    <details><summary>How do I contact support?</summary><p>Use the <a href="/contact">contact page</a> to open a support request.</p></details>
+  </div></section>`;
+}
+
+function privacyBody() {
+  return `<section class="hero"><div class="container">
+    <p class="eyebrow">Legal</p><h1>Privacy policy</h1>
+    <p class="lead">Last updated: 21 December 2026</p>
+  </div></section>
+  <section class="section"><div class="container prose">
+    <h2>What we collect</h2>
+    <ul>
+      <li><strong>Account data:</strong> your email address, a salted password hash (never the plain password), and account verification status.</li>
+      <li><strong>Workspace data:</strong> organization name, settings, memberships, invitations, prospects and their provenance, notes, tasks, campaigns, drafts, replies, and suppression records that you or your workspace members create.</li>
+      <li><strong>Usage and audit data:</strong> monthly usage counters and audit records of authentication, membership, invitation, export, outreach, and administration actions.</li>
+      <li><strong>Technical data:</strong> session records stored server-side as hashes and rate-limit counters. We do not use advertising trackers or third-party analytics scripts.</li>
+    </ul>
+    <h2>How we use it</h2>
+    <p>We use this data only to provide the service: authenticate you, isolate your workspace, meter plan usage, keep security audit records, and comply with legal obligations. We do not sell personal data.</p>
+    <h2>Third parties</h2>
+    <p>The service is hosted on Cloudflare Workers, D1, and KV. No external AI provider, email delivery provider, or payment processor is configured. If the operator enables one in the future, this policy will be updated first and only the minimum necessary data will be shared.</p>
+    <h2>Cookies</h2>
+    <p>We use two strictly necessary cookies: <code>__Host-sid</code> (HttpOnly session cookie) and <code>__Host-csrf</code> (cross-site request forgery protection token). Both are Secure and host-only. We do not use marketing or analytics cookies.</p>
+    <h2>Your choices</h2>
+    <p>Workspace owners and admins can export workspace data from Workspace settings. Any user can export their account data and delete their account. Deleting an account removes your personal data and owned workspace data, except minimal security audit records retained without your user identifier.</p>
+    <h2>Prospect data</h2>
+    <p>Customers are responsible for having a lawful basis to store and use prospect data. The product requires source, source URL, collection time, lawful basis, and contact permission status for every imported prospect, and provides suppression and deletion controls.</p>
+    <h2>Contact</h2>
+    <p>For privacy requests, use the <a href="/contact">contact page</a>.</p>
+  </div></section>`;
+}
+
+function termsBody() {
+  return `<section class="hero"><div class="container">
+    <p class="eyebrow">Legal</p><h1>Terms of service</h1>
+    <p class="lead">Last updated: 21 December 2026</p>
+  </div></section>
+  <section class="section"><div class="container prose">
+    <h2>1. Service</h2>
+    <p>AI Business Growth Agent provides a workspace to organize business prospects, assess fit from explicit evidence, draft human-reviewed outreach, handle replies and opt-outs, plan follow-ups, and review funnel reports.</p>
+    <h2>2. No guaranteed results</h2>
+    <p>The service helps you organize and review prospecting work. It does not promise or guarantee leads, sales, revenue, or replies. Scores and recommendations are advisory prioritization only.</p>
+    <h2>3. Acceptable use</h2>
+    <ul>
+      <li>You must have a lawful basis for storing and using prospect data in your jurisdiction.</li>
+      <li>Do not scrape sources that prohibit it, bypass logins, paywalls, rate limits, or access controls, or import purchased or unlawfully collected contact lists.</li>
+      <li>Do not send unsolicited bulk messages or ignore opt-out and suppression requests.</li>
+      <li>Do not attempt to access another workspace's data or probe the service for vulnerabilities outside responsible disclosure.</li>
+    </ul>
+    <h2>4. Accounts and security</h2>
+    <p>You are responsible for keeping your password and session secure and for the actions of members you invite. Workspace owners and admins manage roles, invitations, and workspace settings.</p>
+    <h2>5. Billing</h2>
+    <p>Billing is not active. No payment is collected and paid plans are not enabled. Published prices are configurable defaults. Terms for payment, cancellation, and refunds will be published before billing is enabled.</p>
+    <h2>6. Availability and changes</h2>
+    <p>The service is provided as available without warranties of uninterrupted operation. We may update these terms and will change the date above when we do.</p>
+    <h2>7. Limitation of liability</h2>
+    <p>To the extent permitted by law, the service is not liable for indirect or consequential losses, lost profits, or business results arising from use of the service.</p>
+    <h2>8. Contact</h2>
+    <p>Questions about these terms can be sent through the <a href="/contact">contact page</a>.</p>
+  </div></section>`;
+}
+
+function contactBody() {
+  return `<section class="hero"><div class="container">
+    <p class="eyebrow">Support</p><h1>Contact and support</h1>
+    <p class="lead">We answer product questions, bug reports, privacy requests, and security reports through the project issue tracker.</p>
+    <div class="actions"><a class="btn" href="${SUPPORT_URL}" rel="noopener noreferrer">Open a support request</a></div>
+  </div></section>
+  <section class="section"><div class="container prose">
+    <h2>Support hours and response</h2>
+    <p>Support is handled through the issue tracker. Include your workspace name and a clear description of the problem. Never include passwords, session tokens, API keys, or prospect personal data in a support request.</p>
+    <h2>Privacy requests</h2>
+    <p>You can export or delete your account directly from Workspace settings. For any other privacy request, open a support request with the subject "Privacy request".</p>
+    <h2>Security reports</h2>
+    <p>If you find a vulnerability, open a minimal issue asking for a private contact channel. Do not test against other customers' workspaces or data.</p>
+    <h2>Status of integrations</h2>
+    <p>AI assistance, outbound email sending, and payment billing are not configured yet. Account email delivery (verification and password reset) depends on an operator-approved provider. No support email address is configured.</p>
+  </div></section>`;
+}
+
+function authPage({ title, description, body }) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="description" content="${description}">
+<title>${title} — AI Business Growth Agent</title>
+<link rel="stylesheet" href="/assets/site.css">
+<script src="/assets/app.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+${publicHeader()}
+<main id="main" class="auth-wrap">${body}</main>
+${publicFooter()}
+</body>
+</html>`;
+}
+
+function loginPage() {
+  return authPage({
+    title: "Sign in",
+    description: "Sign in to your AI Business Growth Agent workspace.",
+    body: `<div class="card auth-card" data-page="login">
+      <h1 style="font-size:26px">Sign in</h1>
+      <p class="muted">Access your workspace.</p>
+      <div id="form-message" role="status" aria-live="polite"></div>
+      <form id="login-form" class="form-grid" novalidate>
+        <div class="field"><label for="login-email">Email</label><input id="login-email" name="email" type="email" autocomplete="email" required><span class="error" data-error-for="email"></span></div>
+        <div class="field"><label for="login-password">Password</label><input id="login-password" name="password" type="password" autocomplete="current-password" required><span class="error" data-error-for="password"></span></div>
+        <button class="btn" type="submit">Sign in</button>
+      </form>
+      <p class="muted small" style="margin-top:14px"><a href="/forgot-password">Forgot your password?</a> &middot; <a href="/signup">Create an account</a></p>
+    </div>`
+  });
+}
+
+function signupPage() {
+  return authPage({
+    title: "Create account",
+    description: "Create an AI Business Growth Agent workspace.",
+    body: `<div class="card auth-card" data-page="signup">
+      <h1 style="font-size:26px">Create your workspace</h1>
+      <p class="muted">Start with a free trial on Starter limits. Billing is not configured and no payment is collected.</p>
+      <div id="form-message" role="status" aria-live="polite"></div>
+      <form id="signup-form" class="form-grid" novalidate>
+        <div class="field"><label for="signup-org">Workspace name</label><input id="signup-org" name="organizationName" type="text" maxlength="160" autocomplete="organization" placeholder="My workspace"></div>
+        <div class="field"><label for="signup-email">Email</label><input id="signup-email" name="email" type="email" autocomplete="email" required><span class="error" data-error-for="email"></span></div>
+        <div class="field"><label for="signup-password">Password</label><input id="signup-password" name="password" type="password" autocomplete="new-password" minlength="12" required><span class="hint">At least 12 characters.</span><span class="error" data-error-for="password"></span></div>
+        <button class="btn" type="submit">Create account</button>
+      </form>
+      <p class="muted small" style="margin-top:14px">By creating an account you agree to the <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>. Already registered? <a href="/login">Sign in</a>.</p>
+    </div>`
+  });
+}
+
+function forgotPage() {
+  return authPage({
+    title: "Reset password",
+    description: "Request a password reset link.",
+    body: `<div class="card auth-card" data-page="forgot">
+      <h1 style="font-size:26px">Reset your password</h1>
+      <p class="muted">Enter your account email. If the account exists and email delivery is configured, a single-use link will be sent.</p>
+      <div id="form-message" role="status" aria-live="polite"></div>
+      <form id="forgot-form" class="form-grid" novalidate>
+        <div class="field"><label for="forgot-email">Email</label><input id="forgot-email" name="email" type="email" autocomplete="email" required></div>
+        <button class="btn" type="submit">Send reset link</button>
+      </form>
+      <p class="muted small" style="margin-top:14px"><a href="/login">Back to sign in</a></p>
+    </div>`
+  });
+}
+
+function resetPage() {
+  return authPage({
+    title: "Choose a new password",
+    description: "Set a new password using a reset link.",
+    body: `<div class="card auth-card" data-page="reset">
+      <h1 style="font-size:26px">Choose a new password</h1>
+      <p class="muted">Reset links are single-use and expire after 30 minutes.</p>
+      <div id="form-message" role="status" aria-live="polite"></div>
+      <form id="reset-form" class="form-grid" novalidate>
+        <div class="field"><label for="reset-password">New password</label><input id="reset-password" name="password" type="password" autocomplete="new-password" minlength="12" required><span class="hint">At least 12 characters.</span></div>
+        <button class="btn" type="submit">Update password</button>
+      </form>
+      <p class="muted small" style="margin-top:14px"><a href="/login">Back to sign in</a></p>
+    </div>`
+  });
+}
+
+function verifyPage() {
+  return authPage({
+    title: "Verify email",
+    description: "Verify your account email address.",
+    body: `<div class="card auth-card" data-page="verify">
+      <h1 style="font-size:26px">Verify your email</h1>
+      <div id="form-message" role="status" aria-live="polite"></div>
+      <form id="verify-form" class="form-grid">
+        <button class="btn" type="submit">Confirm email address</button>
+      </form>
+      <p class="muted small" style="margin-top:14px"><a href="/app">Go to workspace</a></p>
+    </div>`
+  });
+}
+
+function invitePage() {
+  return authPage({
+    title: "Workspace invitation",
+    description: "Accept a workspace invitation.",
+    body: `<div class="card auth-card" data-page="invite">
+      <h1 style="font-size:26px">Workspace invitation</h1>
+      <div id="invite-preview" class="muted">Checking invitation…</div>
+      <div id="form-message" role="status" aria-live="polite"></div>
+      <div id="invite-actions" class="stack" style="margin-top:12px"></div>
+    </div>`
+  });
+}
+
+function appPage() {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Workspace — AI Business Growth Agent</title>
+<link rel="stylesheet" href="/assets/site.css">
+<script src="/assets/app.js" defer></script>
+</head>
+<body data-page="app">
+<a class="skip-link" href="#view">Skip to content</a>
+<div class="app-shell" id="app">
+  <header class="topbar">
+    <a class="brand" href="#/overview">AI Business Growth Agent</a>
+    <span class="badge" id="org-badge">Workspace</span>
+    <span class="spacer"></span>
+    <div class="who" id="who">&nbsp;</div>
+    <button class="btn btn-secondary btn-small" id="logout-btn" type="button">Sign out</button>
+  </header>
+  <div id="global-banner"></div>
+  <div class="app-layout">
+    <nav class="sidebar" aria-label="Workspace navigation">
+      <a href="#/overview" data-route="overview">Overview</a>
+      <a href="#/prospects" data-route="prospects">Prospects</a>
+      <a href="#/campaigns" data-route="campaigns">Campaigns</a>
+      <a href="#/inbox" data-route="inbox">Inbox</a>
+      <a href="#/tasks" data-route="tasks">Tasks</a>
+      <a href="#/reports" data-route="reports">Reports</a>
+      <a href="#/integrations" data-route="integrations">Integrations</a>
+      <a href="#/billing" data-route="billing">Usage &amp; billing</a>
+      <a href="#/settings" data-route="settings">Workspace settings</a>
+    </nav>
+    <main class="main" id="view" tabindex="-1"><p class="muted">Loading workspace…</p></main>
+  </div>
+</div>
+</body>
+</html>`;
+}
+
+function adminPage() {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Platform administration — AI Business Growth Agent</title>
+<link rel="stylesheet" href="/assets/site.css">
+<script src="/assets/admin.js" defer></script>
+</head>
+<body data-page="admin">
+<a class="skip-link" href="#admin-main">Skip to content</a>
+<header class="topbar">
+  <span class="brand">AI Business Growth Agent &middot; Administration</span>
+  <span class="spacer"></span>
+  <a class="btn btn-ghost btn-small" href="/">Public site</a>
+</header>
+<main class="main" id="admin-main" style="max-width:1120px;margin:0 auto">
+  <h1>Platform administration</h1>
+  <p class="muted">Owner-only controls. Enter the platform admin key. It is kept only in this browser tab's session storage and is sent in the request header, never in a URL.</p>
+  <div id="admin-message" role="status" aria-live="polite"></div>
+  <div class="panel" style="margin-bottom:16px">
+    <form id="admin-key-form" class="inline-form" novalidate>
+      <div class="field"><label for="admin-key">Admin API key</label><input id="admin-key" type="password" autocomplete="off" required></div>
+      <button class="btn" type="submit">Connect</button>
+      <button class="btn btn-secondary" id="admin-disconnect" type="button">Disconnect</button>
+    </form>
+  </div>
+  <div class="tabs" id="admin-tabs" role="tablist">
+    <button type="button" data-tab="overview" class="active">Overview</button>
+    <button type="button" data-tab="organizations">Organizations</button>
+    <button type="button" data-tab="users">Users</button>
+    <button type="button" data-tab="audit">Audit</button>
+    <button type="button" data-tab="controls">Controls</button>
+  </div>
+  <section id="admin-content" aria-live="polite"><p class="muted">Connect with the admin key to view platform data.</p></section>
+</main>
+</body>
+</html>`;
+}
+
+const PUBLIC_ROUTES = {
+  "/": { title: "Find better leads", description: "Find better leads, understand their needs, and turn qualified conversations into growth.", body: landingBody },
+  "/pricing": { title: "Pricing", description: "Configurable default plans for AI Business Growth Agent. Billing is not configured yet.", body: pricingBody },
+  "/faq": { title: "FAQ", description: "Frequently asked questions about AI Business Growth Agent.", body: faqBody },
+  "/privacy": { title: "Privacy policy", description: "How AI Business Growth Agent handles your data.", body: privacyBody },
+  "/terms": { title: "Terms of service", description: "Terms of service for AI Business Growth Agent.", body: termsBody },
+  "/contact": { title: "Contact and support", description: "Contact and support for AI Business Growth Agent.", body: contactBody }
+};
+
+const AUTH_ROUTES = {
+  "/login": loginPage,
+  "/signup": signupPage,
+  "/forgot-password": forgotPage,
+  "/reset": resetPage,
+  "/verify": verifyPage,
+  "/invite": invitePage
+};
+
+/** Render a GET/HEAD page route. Returns null when the path is not a page. */
+export function handlePage(request, env, url) {
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
+  const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
+
+  if (Object.hasOwn(PUBLIC_ROUTES, path)) {
+    const route = PUBLIC_ROUTES[path];
+    const html = publicPage({ title: route.title, description: route.description, body: route.body() });
+    return htmlResponse(request, html, 200, { "cache-control": path === "/" ? "public, max-age=300" : "no-store" });
+  }
+  if (Object.hasOwn(AUTH_ROUTES, path)) {
+    const response = htmlResponse(request, AUTH_ROUTES[path](), 200);
+    const csrf = csrfCookieIfMissing(request);
+    return csrf ? withSetCookies(response, [csrf]) : response;
+  }
+  if (path === "/app") {
+    // Redirect before rendering when no session cookie is present; the SPA re-checks via /api/me.
+    const hasSession = typeof request.headers.get("cookie") === "string" && request.headers.get("cookie").includes("__Host-sid=");
+    if (!hasSession) return redirect("/login");
+    const response = htmlResponse(request, appPage(), 200, { "x-robots-tag": "noindex" });
+    const csrf = csrfCookieIfMissing(request);
+    return csrf ? withSetCookies(response, [csrf]) : response;
+  }
+  if (path === "/admin") {
+    return htmlResponse(request, adminPage(), 200, { "x-robots-tag": "noindex" });
+  }
+  return null;
+}
