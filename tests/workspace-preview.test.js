@@ -31,8 +31,8 @@ test("preview interactions are local-only and do not enable production mutations
   assert.match(html, /data-prospect-row/);
   assert.match(html, /aria-live="polite"/);
   assert.match(html, /Preview-only interaction/i);
-  assert.doesNotMatch(html, /\\b(fetch|XMLHttpRequest|WebSocket|EventSource)\\s*\\(/i);
-  assert.doesNotMatch(html, /https?:\\/\\//i);
+  assert.doesNotMatch(html, /\b(fetch|XMLHttpRequest|WebSocket|EventSource)\s*\(/i);
+  assert.doesNotMatch(html, /https?:\/\//i);
   assert.match(html, /disabled aria-disabled="true"/);
 });
 
