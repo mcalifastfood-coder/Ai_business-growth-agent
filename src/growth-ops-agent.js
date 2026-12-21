@@ -143,22 +143,31 @@ export class GrowthOpsAgent extends Agent {
       throw new Error("invalid_queued_payload");
     }
     const rows = this.sql`
-      SELECT task_id FROM growth_task_runs
+      SELECT task_id, status FROM growth_task_runs
       WHERE task_id = ${payload.taskId}
         AND tenant_id = ${payload.tenantId}
         AND task_type = ${payload.type}
-        AND status = 'queued'
       LIMIT 1
     `;
     if (!rows.length) throw new Error("queued_task_record_missing");
+
+    // Queue callbacks may be retried. Treat an already-recorded task as a
+    // successful replay instead of turning a completed task into a failure.
+    if (rows[0].status === "recorded") {
+      return { recorded: true, duplicate: true, queueItemId: queueItem?.id ?? null };
+    }
+    if (rows[0].status !== "queued") throw new Error("queued_task_invalid_state");
 
     const completedAt = new Date().toISOString();
     this.sql`
       UPDATE growth_task_runs
       SET status = 'recorded', completed_at = ${completedAt}, error_code = NULL
-      WHERE task_id = ${payload.taskId} AND tenant_id = ${payload.tenantId}
+      WHERE task_id = ${payload.taskId}
+        AND tenant_id = ${payload.tenantId}
+        AND task_type = ${payload.type}
+        AND status = 'queued'
     `;
-    return { recorded: true, queueItemId: queueItem?.id ?? null };
+    return { recorded: true, duplicate: false, queueItemId: queueItem?.id ?? null };
   }
 
   async onRequest(request) {
