@@ -43,10 +43,10 @@ export default {
       }, { headers: { "cache-control": "no-store" } });
     }
     if (url.pathname.startsWith("/api/")) {
-      return Response.json({ error: "Not found" }, { status: 404, headers: { "cache-control": "no-store" } });
+      return Response.json({ error: "Not found" }, { status: 404, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
     }
     return new Response(request.method === "HEAD" ? null : html, {
-      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" }
+      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin", "x-frame-options": "DENY", "permissions-policy": "camera=(), microphone=(), geolocation=()", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; upgrade-insecure-requests" }
     });
   }
 };
