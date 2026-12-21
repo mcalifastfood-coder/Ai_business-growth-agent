@@ -1,7 +1,7 @@
 export const APP_JS = String.raw`
 (function () {
   "use strict";
-  var page = document.body.getAttribute("data-page") || "";
+  var page = document.body.getAttribute("data-page") || (document.querySelector("[data-page]") ? document.querySelector("[data-page]").getAttribute("data-page") : "") || "";
 
   function byId(id) { return document.getElementById(id); }
   function esc(value) {
@@ -236,38 +236,233 @@ export const APP_JS = String.raw`
 
   var views = {};
 
+  var SF_COLORS = ["#3f7bff", "#8b5cf6", "#22c7c7", "#35d07f", "#ff8a3d"];
+  var SF_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var SF_ICONS = {
+    users: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='9' cy='8' r='3.2'/><path d='M2.8 20c.6-3.4 3-5.2 6.2-5.2s5.6 1.8 6.2 5.2'/><path d='M16.3 5.2a3.1 3.1 0 0 1 0 6'/><path d='M17.8 14.7c2 .5 3.3 2.1 3.8 4.5'/></svg>",
+    chat: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M4 5.5h16v11H10l-4.5 3.5v-3.5H4z'/></svg>",
+    funnel: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M3.5 5h17l-6.5 7.5v5.5l-4 2v-7.5z'/></svg>",
+    calendar: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3.5' y='5' width='17' height='15.5' rx='2.5'/><path d='M3.5 9.5h17'/><path d='M8 3v4M16 3v4'/><path d='m9 14.5 2.2 2.2 4-4.2'/></svg>",
+    chart: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M4 4v16h16'/><path d='M8 16v-5M12 16V8M16 16v-8M20 16V6'/></svg>",
+    check: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='8.5'/><path d='m8.2 12.2 2.6 2.6 5-5.2'/></svg>",
+    trophy: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M8 4h8v5a4 4 0 0 1-8 0z'/><path d='M8 5.5H5.2v1.6A3.2 3.2 0 0 0 8.4 10.3'/><path d='M16 5.5h2.8v1.6a3.2 3.2 0 0 1-3.2 3.2'/><path d='M12 13v3.5'/><path d='M8.5 20.5h7M10 16.5h4v4h-4z'/></svg>"
+  };
+
+  function fmtNum(value) {
+    return Number(value || 0).toLocaleString("en-US");
+  }
+  function shortDay(key) {
+    var parts = String(key || "").split("-");
+    if (parts.length !== 3) return String(key || "");
+    return SF_MONTHS[Number(parts[1]) - 1] + " " + Number(parts[2]);
+  }
+  function deltaHtml(deltaPct) {
+    if (deltaPct === null || deltaPct === undefined) return '<span class="sf-delta sf-up">&#8593; New</span>';
+    if (deltaPct > 0) return '<span class="sf-delta sf-up">&#8593; ' + deltaPct + "%</span>";
+    if (deltaPct < 0) return '<span class="sf-delta sf-down">&#8595; ' + Math.abs(deltaPct) + "%</span>";
+    return '<span class="sf-delta sf-flat">0%</span>';
+  }
+  function sparklineSvg(values, color, width, height, idSuffix) {
+    var w = width || 220;
+    var h = height || 44;
+    var pad = 4;
+    var pts = values && values.length ? values.map(function (v) { return Number(v || 0); }) : [0];
+    var max = Math.max.apply(null, pts);
+    var min = Math.min.apply(null, pts);
+    if (max === min) { max = max + 1; min = min > 0 ? min - 1 : 0; }
+    var step = pts.length > 1 ? (w - pad * 2) / (pts.length - 1) : 0;
+    var coords = pts.map(function (v, i) {
+      var x = pts.length > 1 ? pad + i * step : w / 2;
+      var y = h - pad - ((v - min) / (max - min)) * (h - pad * 2);
+      return [x, y];
+    });
+    var line = coords.map(function (c) { return c[0].toFixed(1) + "," + c[1].toFixed(1); }).join(" ");
+    var area = "M" + coords[0][0].toFixed(1) + "," + (h - 1) + " " + coords.map(function (c) { return "L" + c[0].toFixed(1) + "," + c[1].toFixed(1); }).join(" ") + " L" + coords[coords.length - 1][0].toFixed(1) + "," + (h - 1) + " Z";
+    var gid = "sfsp" + idSuffix;
+    return '<svg viewBox="0 0 ' + w + " " + h + '" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="' + color + '" stop-opacity="0.3"/><stop offset="100%" stop-color="' + color + '" stop-opacity="0"/></linearGradient></defs><path d="' + area + '" fill="url(#' + gid + ')"/><polyline points="' + line + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+  function aggregateSeries(labels, values, gran) {
+    if (gran === "daily" || !labels.length) return { labels: labels.slice(), values: values.slice() };
+    var outLabels = [];
+    var outValues = [];
+    var i;
+    if (gran === "weekly") {
+      for (var end = labels.length; end > 0; end -= 7) {
+        var start = Math.max(0, end - 7);
+        outLabels.unshift(labels[end - 1]);
+        outValues.unshift(values[end - 1]);
+        if (start === 0) break;
+      }
+      return { labels: outLabels, values: outValues };
+    }
+    var buckets = [];
+    for (i = 0; i < labels.length; i++) {
+      var key = labels[i].slice(0, 7);
+      if (buckets.length && buckets[buckets.length - 1].key === key) {
+        buckets[buckets.length - 1].label = labels[i];
+        buckets[buckets.length - 1].value = values[i];
+      } else {
+        buckets.push({ key: key, label: labels[i], value: values[i] });
+      }
+    }
+    return { labels: buckets.map(function (b) { return b.label; }), values: buckets.map(function (b) { return b.value; }) };
+  }
+  function chartHtml(chart, gran) {
+    var agg = aggregateSeries(chart.labels || [], chart.cumulativeProspects || [], gran);
+    var labels = agg.labels;
+    var values = agg.values;
+    var W = 760, H = 250, left = 44, right = 66, top = 20, bottom = 30;
+    var plotW = W - left - right;
+    var plotH = H - top - bottom;
+    var maxVal = Math.max.apply(null, values.concat([1]));
+    var rawStep = maxVal / 4;
+    var mag = Math.pow(10, Math.floor(Math.log10(Math.max(rawStep, 1))));
+    var step = Math.max(1, Math.ceil(rawStep / mag) * mag);
+    var niceMax = step * 4;
+    var n = values.length;
+    var coords = values.map(function (v, i) {
+      var x = left + (n > 1 ? (i / (n - 1)) * plotW : plotW / 2);
+      var y = top + plotH - (v / niceMax) * plotH;
+      return [x, y];
+    });
+    var grid = "";
+    for (var t = 0; t <= 4; t++) {
+      var gy = top + plotH - (t / 4) * plotH;
+      grid += '<line x1="' + left + '" y1="' + gy.toFixed(1) + '" x2="' + (W - right) + '" y2="' + gy.toFixed(1) + '" stroke="#1a2438" stroke-width="1"/>';
+      grid += '<text x="' + (left - 8) + '" y="' + (gy + 4).toFixed(1) + '" text-anchor="end" fill="#7f8cac" font-size="11">' + fmtNum(t * step) + "</text>";
+    }
+    var linePath = "M" + coords[0][0].toFixed(1) + "," + coords[0][1].toFixed(1);
+    for (var j = 1; j < coords.length; j++) {
+      var prev = coords[j - 1], cur = coords[j];
+      var midX = (prev[0] + cur[0]) / 2;
+      linePath += " C" + midX.toFixed(1) + "," + prev[1].toFixed(1) + " " + midX.toFixed(1) + "," + cur[1].toFixed(1) + " " + cur[0].toFixed(1) + "," + cur[1].toFixed(1);
+    }
+    var areaPath = linePath + " L" + coords[n - 1][0].toFixed(1) + "," + (top + plotH) + " L" + coords[0][0].toFixed(1) + "," + (top + plotH) + " Z";
+    var dots = "";
+    if (n <= 31) {
+      for (var d = 0; d < n; d++) dots += '<circle cx="' + coords[d][0].toFixed(1) + '" cy="' + coords[d][1].toFixed(1) + '" r="2.6" fill="#4f8cff"/>';
+    }
+    var last = coords[n - 1];
+    var lastValue = values[n - 1];
+    var badgeW = 70, badgeH = 22;
+    var bx = Math.min(Math.max(last[0] - badgeW / 2, left), W - right - badgeW + 8);
+    var by = Math.max(2, last[1] - badgeH - 12);
+    var badge = '<rect x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + badgeW + '" height="' + badgeH + '" rx="7" fill="#2f6bff"/><text x="' + (bx + badgeW / 2).toFixed(1) + '" y="' + (by + 15).toFixed(1) + '" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">' + fmtNum(lastValue) + "</text>";
+    var highlight = '<circle cx="' + last[0].toFixed(1) + '" cy="' + last[1].toFixed(1) + '" r="5" fill="#5b93ff" stroke="#0c1220" stroke-width="2"/>';
+    var xLabels = "";
+    var tickCount = Math.min(6, n);
+    for (var k = 0; k < tickCount; k++) {
+      var idx = tickCount === 1 ? 0 : Math.round((k * (n - 1)) / (tickCount - 1));
+      var lx = coords[idx][0];
+      var anchor = k === 0 && n > 1 ? "start" : k === tickCount - 1 && n > 1 ? "end" : "middle";
+      xLabels += '<text x="' + lx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + anchor + '" fill="#7f8cac" font-size="11">' + esc(shortDay(labels[idx])) + "</text>";
+    }
+    var svg = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Prospect growth over time"><defs><linearGradient id="sfChartFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#3f7bff" stop-opacity="0.5"/><stop offset="100%" stop-color="#3f7bff" stop-opacity="0.02"/></linearGradient></defs>' + grid + '<path d="' + areaPath + '" fill="url(#sfChartFill)"/><path d="' + linePath + '" fill="none" stroke="#4f8cff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>' + dots + highlight + badge + xLabels + "</svg>";
+    var addedInPeriod = (chart.newProspects || []).reduce(function (a, b) { return a + Number(b || 0); }, 0);
+    return svg + (addedInPeriod === 0 ? '<p class="sf-chart-empty">No prospects are recorded in this period. The chart fills as your workspace adds prospects.</p>' : "");
+  }
+  function donutHtml(sources) {
+    var items = sources.items || [];
+    var total = Number(sources.total || 0);
+    var r = 54;
+    var C = 2 * Math.PI * r;
+    var offset = 0;
+    var segs = items.map(function (item, i) {
+      var len = total > 0 ? (item.count / total) * C : 0;
+      var seg = '<circle cx="80" cy="80" r="' + r + '" fill="none" stroke="' + SF_COLORS[i % SF_COLORS.length] + '" stroke-width="22" stroke-dasharray="' + len.toFixed(2) + " " + (C - len).toFixed(2) + '" stroke-dashoffset="' + (-offset).toFixed(2) + '" transform="rotate(-90 80 80)"/>';
+      offset += len;
+      return seg;
+    }).join("");
+    var legend = items.length
+      ? '<ul class="sf-legend">' + items.map(function (item, i) {
+          return '<li><span class="sf-dot" style="background:' + SF_COLORS[i % SF_COLORS.length] + '"></span><span class="sf-legend-name">' + esc(item.name) + '</span><span class="sf-legend-pct">' + item.pct + "%</span></li>";
+        }).join("") + "</ul>"
+      : '<p class="muted small">No prospects yet. Sources will appear after your first prospect is added.</p>';
+    return '<div class="sf-donut-wrap"><div class="sf-donut"><svg viewBox="0 0 160 160" role="img" aria-label="Top prospect sources"><circle cx="80" cy="80" r="' + r + '" fill="none" stroke="#182238" stroke-width="22"/>' + segs +
+      '<text x="80" y="76" text-anchor="middle" fill="#f3f6ff" font-size="20" font-weight="800">' + fmtNum(total) + '</text><text x="80" y="94" text-anchor="middle" fill="#8592b2" font-size="10">prospects</text></svg></div>' + legend + "</div>";
+  }
+  function funnelHtml(funnel) {
+    var steps = [
+      { label: "Leads", value: funnel.leads, c1: "#4f8cff", c2: "#2b4fe0" },
+      { label: "Qualified", value: funnel.qualified, c1: "#6f6cf8", c2: "#3b3fd8" },
+      { label: "Approved drafts", value: funnel.approvedDrafts, c1: "#9b7bff", c2: "#5b3fe0" },
+      { label: "Customers", value: funnel.customers, c1: "#27d3d3", c2: "#1387a8" }
+    ];
+    if (funnel.leads === 0) return '<p class="muted small" style="margin-top:14px">No prospects were added in this period. The funnel fills from real workspace activity.</p>';
+    var rows = steps.map(function (step, i) {
+      var widthPct = Math.max(30, Math.round((step.value / Math.max(funnel.leads, 1)) * 100));
+      var prevValue = i === 0 ? step.value : steps[i - 1].value;
+      var pct = i === 0 ? "100%" : (prevValue > 0 ? Math.round((step.value / prevValue) * 100) + "%" : "0%");
+      return '<div class="sf-funnel-row"><div class="sf-funnel-track"><div class="sf-funnel-bar" style="width:' + widthPct + "%;background:linear-gradient(180deg," + step.c1 + "," + step.c2 + ')"></div></div>' +
+        '<div class="sf-funnel-meta"><span class="sf-funnel-label">' + step.label + "</span><strong>" + fmtNum(step.value) + '</strong><span class="sf-funnel-pct">' + pct + "</span></div></div>";
+    }).join("");
+    return '<div class="sf-funnel">' + rows + '</div><p class="muted small" style="margin:10px 0 0">Each step counts records from the selected period that are currently in that stage.</p>';
+  }
+  function summaryHtml(rows) {
+    var icons = ["users", "check", "chat", "chart"];
+    var colors = ["#35d07f", "#22c7c7", "#8b5cf6", "#3f7bff"];
+    var icoCls = ["sf-ico-green", "sf-ico-teal", "sf-ico-purple", "sf-ico-blue"];
+    return '<div class="sf-summary">' + rows.map(function (row, i) {
+      return '<div class="sf-sum-row"><span class="sf-ico ' + icoCls[i % 4] + '">' + SF_ICONS[icons[i % 4]] + '</span>' +
+        '<div class="sf-sum-text"><div class="sf-sum-label">' + esc(row.label) + '</div><div class="sf-sum-value">' + fmtNum(row.value) + deltaHtml(row.deltaPct) + "</div></div>" +
+        '<div class="sf-sum-spark">' + sparklineSvg(row.spark, colors[i % 4], 92, 38, "sum" + i) + "</div></div>";
+    }).join("") + "</div>";
+  }
+
   views.overview = async function (view) {
-    var data = await api("/api/overview");
-    var m = data.metrics;
-    var u = data.usage;
+    var days = state.overviewDays || 30;
+    var data = await api("/api/overview?days=" + encodeURIComponent(days));
+    var d = data.dashboard;
+    if (!d) { view.innerHTML = '<div class="alert alert-danger">Dashboard data is unavailable.</div>'; return; }
+    var k = d.kpis;
+    var cards = [
+      { label: "Qualified Leads", kpi: k.qualifiedLeads, color: "#3f7bff", icon: "users", ico: "sf-ico-blue" },
+      { label: "Conversations", kpi: k.conversations, color: "#8b5cf6", icon: "chat", ico: "sf-ico-purple" },
+      { label: "Approved Drafts", kpi: k.approvedDrafts, color: "#22c7c7", icon: "check", ico: "sf-ico-teal" },
+      { label: "Follow-ups Planned", kpi: k.followUps, color: "#35d07f", icon: "calendar", ico: "sf-ico-green" },
+      { label: "Customers", kpi: k.customers, color: "#ff8a3d", icon: "trophy", ico: "sf-ico-orange" }
+    ];
+    var kpisHtml = cards.map(function (card, i) {
+      return '<article class="sf-kpi"><div class="sf-kpi-top"><span class="sf-ico ' + card.ico + '">' + SF_ICONS[card.icon] + '</span><span class="sf-kpi-label">' + card.label + "</span></div>" +
+        '<div class="sf-kpi-value">' + fmtNum(card.kpi.value) + "</div>" +
+        '<div class="sf-kpi-delta">' + deltaHtml(card.kpi.deltaPct) + '<span class="sf-kpi-compare">vs previous period</span></div>' +
+        '<div class="sf-spark">' + sparklineSvg(card.kpi.spark, card.color, 220, 46, "kpi" + i) + "</div></article>";
+    }).join("");
+    var options = [[7, "Last 7 days"], [14, "Last 14 days"], [30, "Last 30 days"], [90, "Last 90 days"]].map(function (opt) {
+      return '<option value="' + opt[0] + '"' + (opt[0] === d.period.days ? " selected" : "") + ">" + opt[1] + "</option>";
+    }).join("");
     var recs = data.recommendations.length
-      ? '<ul class="list">' + data.recommendations.map(function (r) { return '<li><span class="badge badge-warn">' + esc(r.priority) + "</span> <strong>" + esc(r.subject) + "</strong><br>" + esc(r.reason) + "<br><span class=\"muted small\">" + esc(r.suggestedAction) + "</span></li>"; }).join("") + "</ul>"
+      ? '<ul class="list">' + data.recommendations.map(function (r) { return '<li><span class="badge badge-warn">' + esc(r.priority) + "</span> <strong>" + esc(r.subject) + "</strong><br>" + esc(r.reason) + '<br><span class="muted small">' + esc(r.suggestedAction) + "</span></li>"; }).join("") + "</ul>"
       : '<p class="muted">No recommendations right now. Add prospects and follow-up tasks to get suggestions.</p>';
     var activity = data.recentActivity.length
-      ? '<ul class="timeline">' + data.recentActivity.map(function (a) { return "<li><strong>" + esc(a.type) + "</strong> &middot; " + esc(a.detail) + "<br><span class=\"muted small\">" + esc(fmtDate(a.createdAt)) + "</span></li>"; }).join("") + "</ul>"
+      ? '<ul class="timeline">' + data.recentActivity.map(function (a) { return "<li><strong>" + esc(a.type) + "</strong> &middot; " + esc(a.detail) + '<br><span class="muted small">' + esc(fmtDate(a.createdAt)) + "</span></li>"; }).join("") + "</ul>"
       : '<p class="muted">No activity yet. Add your first prospect to get started.</p>';
     view.innerHTML =
-      '<div class="page-head"><div><h1>Overview</h1><p>' + esc(state.me.organization.name) + " &middot; " + esc(data.note) + "</p></div>" +
-      '<div class="row"><a class="btn" href="#/prospects">Add prospects</a><a class="btn btn-secondary" href="#/campaigns">New campaign draft</a></div></div>' +
-      (data.automationPaused ? '<div class="alert alert-warn">Automation is paused. Campaign actions and follow-ups are blocked.</div>' : "") +
-      '<div class="metric-grid">' +
-      '<div class="metric"><small>Prospects total</small><strong>' + m.prospectsTotal + '</strong></div>' +
-      '<div class="metric"><small>Added last 30 days</small><strong>' + m.prospectsAdded30d + '</strong></div>' +
-      '<div class="metric"><small>Needs review</small><strong>' + m.prospectsNeedsReview + '</strong></div>' +
-      '<div class="metric"><small>Drafts awaiting approval</small><strong>' + m.draftsAwaitingApproval + '</strong></div>' +
-      '<div class="metric"><small>Replies received</small><strong>' + m.repliesReceived + '</strong></div>' +
-      '<div class="metric"><small>Follow-ups due</small><strong>' + m.tasksDue + '</strong></div>' +
-      '<div class="metric"><small>Suppressed contacts</small><strong>' + m.prospectsSuppressed + '</strong></div>' +
-      '<div class="metric"><small>Open tasks</small><strong>' + m.tasksOpen + '</strong></div>' +
+      '<div class="sf-head"><div><h1>Growth Overview</h1><p class="muted small">' + esc(state.me.organization.name) + " &middot; " + esc(shortDay(d.period.firstDay)) + " – " + esc(shortDay(d.period.lastDay)) + "</p></div>" +
+      '<div class="sf-head-controls"><label class="sf-pill" title="Reporting period">' + SF_ICONS.calendar + '<select id="ov-days" aria-label="Reporting period">' + options + "</select></label>" +
+      '<a class="sf-pill" href="#/prospects" title="Open lead filters">' + SF_ICONS.funnel + "<span>Filter</span></a></div></div>" +
+      (data.automationPaused ? '<div class="alert alert-warn">Automation is paused. Campaign actions and follow-ups are blocked until it resumes.</div>' : "") +
+      '<div class="sf-kpis">' + kpisHtml + "</div>" +
+      '<section class="sf-card"><div class="sf-card-head"><h2>Prospect Growth Over Time</h2><div class="sf-seg" role="tablist" aria-label="Chart granularity"><button type="button" data-gran="daily" class="active">Daily</button><button type="button" data-gran="weekly">Weekly</button><button type="button" data-gran="monthly">Monthly</button></div></div>' +
+      '<div class="sf-chart" id="ov-chart">' + chartHtml(d.chart, "daily") + "</div></section>" +
+      '<div class="sf-grid-3">' +
+      '<section class="sf-card"><h2>Top Prospect Sources</h2>' + donutHtml(d.sources) + "</section>" +
+      '<section class="sf-card"><h2>Conversion Funnel</h2>' + funnelHtml(d.funnel) + "</section>" +
+      '<section class="sf-card"><h2>Performance Summary</h2>' + summaryHtml(d.summary) + "</section>" +
       "</div>" +
-      '<div class="grid grid-2">' +
-      '<section class="panel"><h3>Plan usage &middot; ' + esc(u.plan) + ' (month ' + esc(u.month) + ')</h3><ul class="list">' +
-      '<li>Prospects: <strong>' + u.used.prospects + "</strong> / " + u.limits.prospects + "</li>" +
-      '<li>Campaign drafts: <strong>' + u.used.campaignDrafts + "</strong> / " + u.limits.campaignDrafts + "</li>" +
-      '<li>Reports: <strong>' + u.used.reports + "</strong> / " + u.limits.reports + "</li></ul>" +
-      '<p class="muted small">Billing is not configured. Plan limits are trial defaults.</p><p><a href="#/billing">Usage &amp; billing</a></p></section>' +
-      '<section class="panel"><h3>Recommendations for human review</h3>' + recs + "</section>" +
-      "</div><section class=\"panel\" style=\"margin-top:16px\"><h3>Recent activity</h3>" + activity + "</section>";
+      '<div class="sf-grid-2">' +
+      '<section class="sf-card"><h2 class="sf-panel-title">Recommendations for human review</h2>' + recs + "</section>" +
+      '<section class="sf-card"><h2 class="sf-panel-title">Recent activity</h2>' + activity + "</section>" +
+      "</div>" +
+      '<p class="muted small" style="margin:4px 2px 0">' + esc(d.note) + "</p>";
+    bindOptional("ov-days", "change", function () { state.overviewDays = Number(byId("ov-days").value) || 30; renderRoute(); });
+    on(view, "[data-gran]", "click", function (ev) {
+      var btn = ev.currentTarget;
+      var buttons = view.querySelectorAll("[data-gran]");
+      for (var i = 0; i < buttons.length; i++) buttons[i].classList.toggle("active", buttons[i] === btn);
+      var box = byId("ov-chart");
+      if (box) box.innerHTML = chartHtml(d.chart, btn.getAttribute("data-gran"));
+    });
   };
 
   views.prospects = async function (view, id) {

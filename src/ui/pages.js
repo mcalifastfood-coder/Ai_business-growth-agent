@@ -367,40 +367,54 @@ function invitePage() {
   });
 }
 
+const APP_NAV_ICONS = {
+  home: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M3 10.8 12 3.5l9 7.3'/><path d='M5.2 9.6V20.5h13.6V9.6'/><path d='M9.7 20.5v-5.8h4.6v5.8'/></svg>",
+  users: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='9' cy='8' r='3.2'/><path d='M2.8 20c.6-3.4 3-5.2 6.2-5.2s5.6 1.8 6.2 5.2'/><path d='M16.3 5.2a3.1 3.1 0 0 1 0 6'/><path d='M17.8 14.7c2 .5 3.3 2.1 3.8 4.5'/></svg>",
+  chat: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M4 5.5h16v11H10l-4.5 3.5v-3.5H4z'/></svg>",
+  funnel: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M3.5 5h17l-6.5 7.5v5.5l-4 2v-7.5z'/></svg>",
+  calendar: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3.5' y='5' width='17' height='15.5' rx='2.5'/><path d='M3.5 9.5h17'/><path d='M8 3v4M16 3v4'/><path d='m9 14.5 2.2 2.2 4-4.2'/></svg>",
+  chart: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M4 4v16h16'/><path d='M8 16v-5M12 16V8M16 16v-8M20 16V6'/></svg>",
+  zap: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M13 2.5 4.5 13.5H11l-1 8 8.5-11H12z'/></svg>",
+  card: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='8.5'/><path d='M12 6.5v11'/><path d='M15 9.2c-.6-1.1-1.7-1.7-3-1.7-1.8 0-3 1-3 2.3 0 1.5 1.3 2 3 2.3 1.9.3 3.2.9 3.2 2.5 0 1.4-1.3 2.4-3.2 2.4-1.5 0-2.7-.7-3.3-1.9'/></svg>",
+  gear: "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='3.2'/><path d='M12 2.8v2.4M12 18.8v2.4M4.6 7.2l2 1.2M17.4 15.6l2 1.2M4.6 16.8l2-1.2M17.4 8.4l2-1.2M2.8 12h2.4M18.8 12h2.4'/></svg>"
+};
+
 function appPage() {
+  const nav = [
+    ["overview", "#/overview", "Overview", "home"],
+    ["prospects", "#/prospects", "Leads", "users"],
+    ["inbox", "#/inbox", "Conversations", "chat"],
+    ["campaigns", "#/campaigns", "Campaigns", "funnel"],
+    ["tasks", "#/tasks", "Follow-ups", "calendar"],
+    ["reports", "#/reports", "Reports", "chart"],
+    ["integrations", "#/integrations", "Integrations", "zap"],
+    ["billing", "#/billing", "Billing", "card"],
+    ["settings", "#/settings", "Settings", "gear"]
+  ].map(([route, href, label, icon]) => `<a href="${href}" data-route="${route}">${APP_NAV_ICONS[icon]}<span>${label}</span></a>`).join("");
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Workspace — AI Business Growth Agent</title>
+<title>Growth Overview — ScaleFlow workspace</title>
 <link rel="stylesheet" href="/assets/site.css">
 <script src="/assets/app.js" defer></script>
 </head>
 <body data-page="app">
 <a class="skip-link" href="#view">Skip to content</a>
 <div class="app-shell" id="app">
-  <header class="topbar">
-    <a class="brand" href="#/overview">AI Business Growth Agent</a>
-    <span class="badge" id="org-badge">Workspace</span>
-    <span class="spacer"></span>
-    <div class="who" id="who">&nbsp;</div>
-    <button class="btn btn-secondary btn-small" id="logout-btn" type="button">Sign out</button>
-  </header>
-  <div id="global-banner"></div>
-  <div class="app-layout">
-    <nav class="sidebar" aria-label="Workspace navigation">
-      <a href="#/overview" data-route="overview">Overview</a>
-      <a href="#/prospects" data-route="prospects">Prospects</a>
-      <a href="#/campaigns" data-route="campaigns">Campaigns</a>
-      <a href="#/inbox" data-route="inbox">Inbox</a>
-      <a href="#/tasks" data-route="tasks">Tasks</a>
-      <a href="#/reports" data-route="reports">Reports</a>
-      <a href="#/integrations" data-route="integrations">Integrations</a>
-      <a href="#/billing" data-route="billing">Usage &amp; billing</a>
-      <a href="#/settings" data-route="settings">Workspace settings</a>
-    </nav>
+  <aside class="sidebar" aria-label="Workspace navigation">
+    <a class="sf-brand" href="#/overview" aria-label="ScaleFlow workspace home">SCALE<span>FLOW</span></a>
+    <div class="sidebar-workspace"><span class="badge" id="org-badge">Workspace</span></div>
+    <nav class="side-nav" aria-label="Workspace sections">${nav}</nav>
+    <div class="sidebar-foot">
+      <div class="who" id="who">&nbsp;</div>
+      <button class="btn btn-secondary btn-small" id="logout-btn" type="button">Sign out</button>
+    </div>
+  </aside>
+  <div class="app-content">
+    <div id="global-banner"></div>
     <main class="main" id="view" tabindex="-1"><p class="muted">Loading workspace…</p></main>
   </div>
 </div>

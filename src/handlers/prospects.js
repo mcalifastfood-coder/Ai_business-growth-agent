@@ -717,7 +717,7 @@ export async function handleFollowUps(request, env) {
   });
 }
 
-export async function handleOverview(request, env) {
+export async function handleOverview(request, env, url) {
   const auth = await requireSession(request, env);
   requireAction(auth, "read");
   const orgId = auth.principal.tenantId;
@@ -752,6 +752,121 @@ export async function handleOverview(request, env) {
   const taskSnapshot = await env.DB.prepare(
     "SELECT id, title, status, due_at FROM follow_up_tasks WHERE organization_id = ? AND status IN ('open', 'in_progress') LIMIT 500"
   ).bind(orgId).all();
+  // ---- Dashboard analytics: all values are real aggregates of this workspace ----
+  const QUALIFIED_STATUSES = "status IN ('qualified', 'in_conversation', 'customer')";
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const requestedDays = Number.parseInt(url?.searchParams?.get("days") ?? "30", 10);
+  const days = [7, 14, 30, 90].includes(requestedDays) ? requestedDays : 30;
+  const todayStartMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const periodEndMs = todayStartMs + DAY_MS;
+  const periodStartMs = periodEndMs - days * DAY_MS;
+  const previousStartMs = periodStartMs - days * DAY_MS;
+  const periodStartIso = new Date(periodStartMs).toISOString();
+  const periodEndIso = new Date(periodEndMs).toISOString();
+  const previousStartIso = new Date(previousStartMs).toISOString();
+  const [periodProspects, previousProspects, periodReplies, previousReplies, periodApproved, previousApproved, periodTasks, previousTasks, sourceRows, baselineProspects] = await Promise.all([
+    env.DB.prepare(`
+      SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS total,
+             SUM(CASE WHEN ${QUALIFIED_STATUSES} THEN 1 ELSE 0 END) AS qualified,
+             SUM(CASE WHEN status = 'customer' THEN 1 ELSE 0 END) AS customers
+      FROM prospects WHERE organization_id = ? AND created_at >= ? AND created_at < ?
+      GROUP BY day
+    `).bind(orgId, periodStartIso, periodEndIso).all(),
+    env.DB.prepare(`
+      SELECT COUNT(*) AS total,
+             SUM(CASE WHEN ${QUALIFIED_STATUSES} THEN 1 ELSE 0 END) AS qualified,
+             SUM(CASE WHEN status = 'customer' THEN 1 ELSE 0 END) AS customers
+      FROM prospects WHERE organization_id = ? AND created_at >= ? AND created_at < ?
+    `).bind(orgId, previousStartIso, periodStartIso).first(),
+    env.DB.prepare(`
+      SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS total
+      FROM prospect_activities WHERE organization_id = ? AND type = 'incoming_reply' AND created_at >= ? AND created_at < ?
+      GROUP BY day
+    `).bind(orgId, periodStartIso, periodEndIso).all(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM prospect_activities WHERE organization_id = ? AND type = 'incoming_reply' AND created_at >= ? AND created_at < ?")
+      .bind(orgId, previousStartIso, periodStartIso).first(),
+    env.DB.prepare(`
+      SELECT substr(approved_at, 1, 10) AS day, COUNT(*) AS total
+      FROM campaign_messages WHERE organization_id = ? AND approved_at IS NOT NULL AND approved_at >= ? AND approved_at < ?
+      GROUP BY day
+    `).bind(orgId, periodStartIso, periodEndIso).all(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM campaign_messages WHERE organization_id = ? AND approved_at IS NOT NULL AND approved_at >= ? AND approved_at < ?")
+      .bind(orgId, previousStartIso, periodStartIso).first(),
+    env.DB.prepare(`
+      SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS total
+      FROM follow_up_tasks WHERE organization_id = ? AND created_at >= ? AND created_at < ?
+      GROUP BY day
+    `).bind(orgId, periodStartIso, periodEndIso).all(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM follow_up_tasks WHERE organization_id = ? AND created_at >= ? AND created_at < ?")
+      .bind(orgId, previousStartIso, periodStartIso).first(),
+    env.DB.prepare("SELECT source, COUNT(*) AS total FROM prospects WHERE organization_id = ? GROUP BY source ORDER BY total DESC, source ASC")
+      .bind(orgId).all(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM prospects WHERE organization_id = ? AND created_at < ?")
+      .bind(orgId, periodStartIso).first()
+  ]);
+  const dayKeys = [];
+  for (let index = 0; index < days; index += 1) dayKeys.push(new Date(periodStartMs + index * DAY_MS).toISOString().slice(0, 10));
+  const dayIndex = new Map(dayKeys.map((key, index) => [key, index]));
+  const dailySeries = (result, field = "total") => {
+    const values = Array(days).fill(0);
+    for (const row of result?.results ?? []) {
+      const index = dayIndex.get(row.day);
+      if (index !== undefined) values[index] += Number(row[field] ?? 0);
+    }
+    return values;
+  };
+  const sumOf = (values) => values.reduce((acc, value) => acc + value, 0);
+  const changePct = (current, previous) => (previous > 0 ? Math.round(((current - previous) / previous) * 100) : (current > 0 ? null : 0));
+  const kpi = (value, previous, spark) => ({ value, previous, deltaPct: changePct(value, previous), spark });
+  const prospectsNew = dailySeries(periodProspects);
+  const qualifiedNew = dailySeries(periodProspects, "qualified");
+  const customersNew = dailySeries(periodProspects, "customers");
+  const conversations = dailySeries(periodReplies);
+  const draftsApproved = dailySeries(periodApproved);
+  const followUps = dailySeries(periodTasks);
+  let runningTotal = Number(baselineProspects?.total ?? 0);
+  const cumulativeProspects = prospectsNew.map((value) => { runningTotal += value; return runningTotal; });
+  const totalProspects = Number(totals?.total ?? 0);
+  const sourceItems = (sourceRows?.results ?? []).map((row) => ({ name: row.source || "Unspecified", count: Number(row.total ?? 0) }));
+  const topSources = sourceItems.slice(0, 4).map((item) => ({ ...item, pct: totalProspects > 0 ? Math.round((item.count / totalProspects) * 1000) / 10 : 0 }));
+  const otherSourceCount = sourceItems.slice(4).reduce((acc, item) => acc + item.count, 0);
+  if (otherSourceCount > 0) topSources.push({ name: "Other sources", count: otherSourceCount, pct: Math.round((otherSourceCount / totalProspects) * 1000) / 10 });
+  const weekly = (values) => {
+    const spark = values.slice(-7);
+    const value = sumOf(spark);
+    const previous = values.length >= 14 ? sumOf(values.slice(-14, -7)) : 0;
+    return { value, previous, deltaPct: changePct(value, previous), spark };
+  };
+  const dashboard = {
+    period: { days, start: periodStartIso, end: periodEndIso, firstDay: dayKeys[0], lastDay: dayKeys[dayKeys.length - 1] },
+    kpis: {
+      qualifiedLeads: kpi(sumOf(qualifiedNew), Number(previousProspects?.qualified ?? 0), qualifiedNew),
+      conversations: kpi(sumOf(conversations), Number(previousReplies?.total ?? 0), conversations),
+      approvedDrafts: kpi(sumOf(draftsApproved), Number(previousApproved?.total ?? 0), draftsApproved),
+      followUps: kpi(sumOf(followUps), Number(previousTasks?.total ?? 0), followUps),
+      customers: kpi(sumOf(customersNew), Number(previousProspects?.customers ?? 0), customersNew)
+    },
+    chart: {
+      labels: dayKeys,
+      newProspects: prospectsNew,
+      cumulativeProspects,
+      baselineProspects: Number(baselineProspects?.total ?? 0)
+    },
+    funnel: {
+      leads: sumOf(prospectsNew),
+      qualified: sumOf(qualifiedNew),
+      approvedDrafts: sumOf(draftsApproved),
+      customers: sumOf(customersNew)
+    },
+    sources: { total: totalProspects, items: topSources },
+    summary: [
+      { key: "prospects", label: "New prospects this week", ...weekly(prospectsNew) },
+      { key: "qualified", label: "Qualified leads this week", ...weekly(qualifiedNew) },
+      { key: "conversations", label: "Conversations this week", ...weekly(conversations) },
+      { key: "draftsApproved", label: "Drafts approved this week", ...weekly(draftsApproved) }
+    ],
+    note: "All dashboard figures are computed from this workspace's records. No sample or fabricated data is shown."
+  };
   let recommendations = [];
   try {
     const rec = buildGrowthRecommendations({
@@ -794,6 +909,7 @@ export async function handleOverview(request, env) {
       limits
     },
     recentActivity: (recentResult?.results ?? []).map((row) => ({ id: row.id, type: row.type, detail: row.detail, createdAt: row.createdAt })),
+    dashboard,
     recommendations,
     automationPaused: flags.outreachPaused || !flags.available || Number(settings.automation_paused) === 1,
     platformOutreachPaused: flags.outreachPaused || !flags.available,

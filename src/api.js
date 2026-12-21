@@ -101,7 +101,7 @@ async function route(request, env, url, method, path) {
   if (method === "POST" && path === "/api/account/delete") return workspaceHandlers.handleAccountDelete(request, env);
 
   // ---- Overview ----
-  if (method === "GET" && path === "/api/overview") return prospectHandlers.handleOverview(request, env);
+  if (method === "GET" && path === "/api/overview") return prospectHandlers.handleOverview(request, env, url);
 
   // ---- Prospects ----
   if (method === "GET" && path === "/api/leads") return prospectHandlers.handleProspectsList(request, env, url);

@@ -28,6 +28,20 @@ This document describes the implemented multi-tenant SaaS application in this re
 | Automated prospect discovery/enrichment | Not implemented | Prospect data enters only through validated manual/import paths. |
 | Provider webhooks / unsubscribe links | Not implemented | Required before any real sending is enabled. |
 
+## Workspace dashboard
+
+`/app` renders a dark ScaleFlow-style **Growth Overview** dashboard built only from real workspace rows:
+
+- Header with workspace name, reporting-period selector (7, 14, 30, or 90 days), and a Filter link to the Leads filters.
+- Five KPI cards with period-over-period deltas and sparklines: Qualified Leads, Conversations, Approved Drafts, Follow-ups Planned, Customers. A non-zero value with zero previous activity shows "New" instead of a made-up percentage.
+- "Prospect Growth Over Time" area chart (cumulative prospects) with Daily, Weekly, and Monthly tabs.
+- "Top Prospect Sources" donut with percentages from the prospect `source` field.
+- "Conversion Funnel" from Leads to Qualified to Approved Drafts to Customers.
+- "Performance Summary" with this week vs the prior 7 days plus 7-day sparklines.
+- Recommendations for human review and recent activity panels.
+
+`GET /api/overview?days=30` returns the existing metrics plus a `dashboard` object with these aggregates; unsupported `days` values fall back to 30. No sample or fabricated dashboard data is returned. Plan usage lives on the Billing page.
+
 ## API surface
 
 Public:
