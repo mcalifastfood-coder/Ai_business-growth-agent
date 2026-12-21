@@ -55,8 +55,8 @@ test("consume rejects malformed token without database access", async () => {
 test("schema enforces allowed purposes, unique hashes, expiry and user ownership", async () => {
   const { readFile } = await import("node:fs/promises");
   const sql = await readFile(new URL("../migrations/0005_account_tokens.sql", import.meta.url), "utf8");
-  assert.match(sql, /purpose IN \\('email_verification', 'password_reset'\\)/);
+  assert.ok(sql.includes("purpose IN (" + String.fromCharCode(39) + "email_verification" + String.fromCharCode(39) + ", " + String.fromCharCode(39) + "password_reset" + String.fromCharCode(39) + ")"));
   assert.match(sql, /token_hash TEXT NOT NULL UNIQUE/);
   assert.match(sql, /expires_at TEXT NOT NULL/);
-  assert.match(sql, /FOREIGN KEY \\(user_id\\) REFERENCES users\\(id\\)/);
+  assert.ok(sql.includes("FOREIGN KEY (user_id) REFERENCES users(id)"));
 });
