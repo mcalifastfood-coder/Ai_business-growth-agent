@@ -12,9 +12,20 @@ function parseTimestamp(value, field) {
   return time;
 }
 
+function hasValidProvenance(task) {
+  if (typeof task.source !== "string" || !task.source.trim()) return false;
+  if (typeof task.sourceUrl !== "string" || !task.sourceUrl.trim()) return false;
+  try {
+    const url = new URL(task.sourceUrl);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Sort follow-up tasks into a deterministic work queue.
- * Suppressed contacts are excluded. This planner never sends messages.
+ * Build a deterministic review queue. This function never schedules a send
+ * or authorizes outreach; consent, opt-out and source evidence are hard gates.
  */
 export function planFollowUps(tasks, { now, suppressedEmails = [] } = {}) {
   if (!Array.isArray(tasks)) throw new TypeError("tasks must be an array");
@@ -23,8 +34,8 @@ export function planFollowUps(tasks, { now, suppressedEmails = [] } = {}) {
     throw new TypeError("suppressedEmails must be an array of email strings");
   }
   const suppressed = new Set(suppressedEmails.map((email) => email.trim().toLowerCase()));
-
   const seen = new Set();
+
   const planned = tasks.map((task, index) => {
     if (!task || typeof task !== "object" || Array.isArray(task)) {
       throw new TypeError(`Task ${index} must be an object`);
@@ -36,11 +47,29 @@ export function planFollowUps(tasks, { now, suppressedEmails = [] } = {}) {
     seen.add(task.id);
     if (!VALID_STATUSES.has(task.status)) throw new TypeError(`Task ${task.id} has invalid status`);
     if (!VALID_PRIORITIES.has(task.priority)) throw new TypeError(`Task ${task.id} has invalid priority`);
+
     const dueAt = parseTimestamp(task.dueAt, `Task ${task.id} dueAt`);
     const email = typeof task.contactEmail === "string" ? task.contactEmail.trim().toLowerCase() : null;
-    const isSuppressed = email !== null && suppressed.has(email);
-    const actionable = task.status !== "completed" && task.status !== "cancelled" && !isSuppressed;
+    const isSuppressed = task.optOut === true || task.suppressed === true ||
+      (email !== null && suppressed.has(email));
+    const permissionMissing = task.contactPermitted !== true;
+    const provenanceMissing = !hasValidProvenance(task);
+    const inactive = task.status === "completed" || task.status === "cancelled";
+    const blockReasons = [];
+    if (isSuppressed) blockReasons.push("contact opted out or is suppressed");
+    if (permissionMissing) blockReasons.push("explicit contact permission is missing");
+    if (provenanceMissing) blockReasons.push("source provenance is missing or invalid");
+
+    const actionable = !inactive && blockReasons.length === 0;
     const overdue = actionable && dueAt < nowMs;
+    const nextAction = inactive
+      ? "No action required"
+      : blockReasons.length
+        ? `Blocked: ${blockReasons.join("; ")}`
+        : overdue
+          ? "Review overdue follow-up"
+          : "Review scheduled follow-up";
+
     return {
       id: task.id,
       status: task.status,
@@ -48,15 +77,12 @@ export function planFollowUps(tasks, { now, suppressedEmails = [] } = {}) {
       dueAt: new Date(dueAt).toISOString(),
       contactEmail: email,
       suppressed: isSuppressed,
+      contactPermitted: task.contactPermitted === true,
+      provenanceValid: !provenanceMissing,
+      blockReasons,
       overdue,
       actionable,
-      nextAction: isSuppressed
-        ? "Do not contact: suppressed"
-        : task.status === "completed" || task.status === "cancelled"
-          ? "No action required"
-          : overdue
-            ? "Review overdue follow-up"
-            : "Review scheduled follow-up",
+      nextAction,
       outreachAuthorized: false
     };
   });
@@ -68,5 +94,8 @@ export function planFollowUps(tasks, { now, suppressedEmails = [] } = {}) {
     Date.parse(a.dueAt) - Date.parse(b.dueAt) ||
     a.id.localeCompare(b.id)
   );
-  return Object.freeze(planned.map((task) => Object.freeze(task)));
+  return Object.freeze(planned.map((task) => Object.freeze({
+    ...task,
+    blockReasons: Object.freeze([...task.blockReasons])
+  })));
 }
