@@ -3,8 +3,6 @@ import { GrowthOpsAgent } from "./growth-ops-agent.js";
 
 export { GrowthOpsAgent };
 
-const AGENT_BINDINGS = new Set(["GROWTH_AGENT"]);
-
 const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -33,29 +31,26 @@ const html = `<!doctype html>
   <footer><p class="fine">Early-access product. AI, email delivery, customer accounts, and paid subscriptions are not yet enabled.</p></footer>
 </main></body></html>`;
 
-function onlyGrowthAgent(_request, route) {
-  if (!AGENT_BINDINGS.has(route.className)) {
-    return new Response("Not found", { status: 404 });
-  }
-}
-
 export default {
   async fetch(request, env) {
-    const agentResponse = await routeAgentRequest(request, env, {
-      onBeforeRequest: onlyGrowthAgent,
-      onBeforeConnect: onlyGrowthAgent
-    });
-    if (agentResponse) return agentResponse;
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("/agents/")) {
+      return routeAgentRequest(request, env, {
+        onBeforeConnect: async () => new Response("WebSocket connections are not enabled yet", {
+          status: 403,
+          headers: { "cache-control": "no-store" }
+        })
+      }) ?? new Response("Not found", { status: 404 });
+    }
 
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method not allowed", { status: 405, headers: { allow: "GET, HEAD", "cache-control": "no-store" } });
     }
-    const url = new URL(request.url);
     if (url.pathname === "/api/health") {
       const response = Response.json({
         ok: true,
         service: "AI Business Growth Agent",
-        version: "0.2.0-agents-foundation",
+        version: "0.2.1-agents-foundation",
         database: env.DB ? "configured" : "not_configured",
         kv: env.KV ? "configured" : "not_configured",
         durableAgent: env.GROWTH_AGENT ? "configured" : "not_configured",
