@@ -6,12 +6,24 @@ Status: **proposal only — no database changes applied**.
 
 The live D1 database `ai-business-growth-agent` was inspected with read-only `PRAGMA table_info` queries on 2026-12-21.
 
+The live schema has nullable `user_id` columns on `leads`, `campaigns`, and `activities`.
+
 - `leads.user_id`: nullable.
 - `campaigns.user_id`: nullable.
 - `activities.user_id`: nullable.
 - `tasks.user_id`: NOT NULL in the live database.
 
 Important: the repository baseline migration declares `tasks.user_id` nullable, but the live database differs. Never assume that `CREATE TABLE IF NOT EXISTS` retrofits constraints; it does not. Re-introspect the target environment immediately before any migration.
+
+## Read-only ownership data audit
+
+A read-only count and ownership-integrity audit was run against the live D1 database on 2026-12-21.
+
+- Record counts were zero in `users`, `leads`, `campaigns`, `activities`, `tasks`, and `lead_notes`.
+- NULL owner counts were zero in `leads`, `campaigns`, `activities`, and `tasks`.
+- Activity, task, and note rows with missing parent leads or mismatched parent/child owners: zero.
+
+These results describe an empty dataset at audit time; they do not prove that future writes are correctly tenant-scoped. Re-run the audit after data is introduced and before enabling customer traffic.
 
 ## Required pre-migration checks
 
