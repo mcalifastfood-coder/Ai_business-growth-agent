@@ -8,6 +8,8 @@ test("health endpoint reports configured bindings and disabled integrations", as
   const response = await worker.fetch(new Request("https://example.test/api/health"), env);
   assert.equal(response.status, 200);
   assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.database, "configured");
@@ -21,6 +23,8 @@ test("unknown API routes do not expose implementation details", async () => {
   const response = await worker.fetch(new Request("https://example.test/api/private"), env);
   assert.equal(response.status, 404);
   assert.deepEqual(await response.json(), { error: "Not found" });
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
 });
 
 test("non-read methods are rejected before route handling", async () => {
