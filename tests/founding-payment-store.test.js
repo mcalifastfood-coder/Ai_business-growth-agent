@@ -75,3 +75,14 @@ test("availability is derived from persisted completed verified seats", async ()
   const result = await getFoundingOfferAvailability(db);
   assert.deepEqual(result, { capacity: 100, confirmedPaid: 37, remaining: 63, soldOut: false });
 });
+
+
+test("D1 migration keeps audit history but uniquely reserves only active completed seats", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const migration = await readFile(new URL("../migrations/0004_founding_offer_payments.sql", import.meta.url), "utf8");
+  assert.match(migration, /UNIQUE \(provider, provider_transaction_id\)/);
+  assert.match(migration, /CREATE UNIQUE INDEX IF NOT EXISTS uq_founding_offer_active_seat/);
+  assert.match(migration, /WHERE status = 'completed' AND seat_number IS NOT NULL/);
+  assert.doesNotMatch(migration, /seat_number INTEGER UNIQUE/);
+  assert.match(migration, /'refunded', 'reversed', 'disputed', 'review'/);
+});
