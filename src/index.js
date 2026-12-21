@@ -1,3 +1,10 @@
+import { routeAgentRequest } from "agents";
+import { GrowthOpsAgent } from "./growth-ops-agent.js";
+
+export { GrowthOpsAgent };
+
+const AGENT_BINDINGS = new Set(["GROWTH_AGENT"]);
+
 const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -26,8 +33,20 @@ const html = `<!doctype html>
   <footer><p class="fine">Early-access product. AI, email delivery, customer accounts, and paid subscriptions are not yet enabled.</p></footer>
 </main></body></html>`;
 
+function onlyGrowthAgent(_request, route) {
+  if (!AGENT_BINDINGS.has(route.className)) {
+    return new Response("Not found", { status: 404 });
+  }
+}
+
 export default {
   async fetch(request, env) {
+    const agentResponse = await routeAgentRequest(request, env, {
+      onBeforeRequest: onlyGrowthAgent,
+      onBeforeConnect: onlyGrowthAgent
+    });
+    if (agentResponse) return agentResponse;
+
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method not allowed", { status: 405, headers: { allow: "GET, HEAD", "cache-control": "no-store" } });
     }
@@ -36,23 +55,28 @@ export default {
       const response = Response.json({
         ok: true,
         service: "AI Business Growth Agent",
-        version: "0.1.0",
+        version: "0.2.0-agents-foundation",
         database: env.DB ? "configured" : "not_configured",
         kv: env.KV ? "configured" : "not_configured",
+        durableAgent: env.GROWTH_AGENT ? "configured" : "not_configured",
         integrations: { ai: "not_configured", email: "not_configured", payments: "not_configured" }
       }, { headers: { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
-      return request.method === "HEAD"
-        ? new Response(null, { status: response.status, headers: response.headers })
-        : response;
+      return request.method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
     }
     if (url.pathname.startsWith("/api/")) {
       const response = Response.json({ error: "Not found" }, { status: 404, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
-      return request.method === "HEAD"
-        ? new Response(null, { status: response.status, headers: response.headers })
-        : response;
+      return request.method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
     }
     return new Response(request.method === "HEAD" ? null : html, {
-      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin", "x-frame-options": "DENY", "permissions-policy": "camera=(), microphone=(), geolocation=()", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; upgrade-insecure-requests" }
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "public, max-age=300",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "strict-origin-when-cross-origin",
+        "x-frame-options": "DENY",
+        "permissions-policy": "camera=(), microphone=(), geolocation=()",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; upgrade-insecure-requests"
+      }
     });
   }
 };
