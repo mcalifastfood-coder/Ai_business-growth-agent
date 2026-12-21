@@ -2,7 +2,7 @@ import {
   ApiError, clientIp, enforceRateLimit, json, readJson, timingSafeEqualString, utcMonth
 } from "../http.js";
 import { recordAudit } from "../audit.js";
-import { emailDeliveryStatus } from "../email-provider.js";
+import { deliverAccountEmail, emailDeliveryStatus } from "../email-provider.js";
 import { isValidId, readPlatformFlags } from "../store.js";
 import { requireSession } from "../session-guard.js";
 
@@ -253,3 +253,25 @@ export async function handleAdminVerifyUser(request, env, userId) {
 }
 
 export { requireSession };
+
+
+/**
+ * Sends one fixed-recipient diagnostic email. Admin-key protected and rate limited
+ * by requireAdmin; recipient cannot be supplied by the request.
+ */
+export async function handleAdminEmailTest(request, env) {
+  await requireAdmin(request, env);
+  const status = emailDeliveryStatus(env);
+  if (!status.configured || status.provider !== "resend") {
+    throw new ApiError(503, "email_not_configured", "Resend email is not configured.");
+  }
+  const result = await deliverAccountEmail(env, {
+    to: "Jemst7480@gmail.com",
+    subject: "AI Business Growth Agent — email delivery test",
+    text: "This is a one-time test message from the AI Business Growth Agent project. No action is required."
+  });
+  if (!result.delivered) {
+    throw new ApiError(502, "email_test_failed", "The email provider did not accept the test message. Check the Resend sender configuration.");
+  }
+  return json({ ok: true, status: "accepted_by_provider", recipient: "Jemst7480@gmail.com" });
+}
