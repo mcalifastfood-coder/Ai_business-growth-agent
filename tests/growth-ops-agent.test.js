@@ -37,3 +37,12 @@ test("queued worker is metadata-only and does not enable external side effects",
   assert.doesNotMatch(source, /fetch\s*\(/);
   assert.doesNotMatch(source, /env\.AI/);
 });
+
+test("internal task status reader is tenant-scoped and bounded", () => {
+  assert.match(source, /listInternalTasks/);
+  assert.match(source, /WHERE tenant_id = \$\{tenantId\}/);
+  assert.match(source, /limit > 100/);
+  assert.match(source, /invalid_cursor/);
+  assert.match(source, /ORDER BY created_at DESC, task_id DESC/);
+  assert.match(source, /caller must authorize the authenticated principal/);
+});
