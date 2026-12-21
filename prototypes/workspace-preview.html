@@ -27,10 +27,11 @@
 </section>
 <section class="section card" id="prospects">
 <div class="section-head"><h2>Recent prospects</h2><button class="btn" type="button" disabled aria-disabled="true">Add prospect · Preview</button></div>
+<label for="prospect-search" class="muted">Search sample prospects</label><input id="prospect-search" type="search" placeholder="Search business, category, or status" autocomplete="off" style="display:block;width:100%;margin:8px 0 14px;padding:11px 12px;border:1px solid #3c496b;border-radius:9px;background:#0b1020;color:#edf1ff"><p id="prospect-count" class="muted" aria-live="polite">Showing 3 fictional sample prospects</p>
 <div class="table-wrap"><table><thead><tr><th>Business</th><th>Category</th><th>Source</th><th>Status</th></tr></thead><tbody>
-<tr><td>Northstar Studio</td><td>Professional services</td><td>Sample record</td><td class="status">Needs review</td></tr>
-<tr><td>Harbor & Pine</td><td>Retail</td><td>Sample record</td><td class="status">Draft ready</td></tr>
-<tr><td>BrightPath Labs</td><td>Technology</td><td>Sample record</td><td class="status">New</td></tr>
+<tr data-prospect-row><td>Northstar Studio</td><td>Professional services</td><td>Sample record</td><td class="status">Needs review</td></tr>
+<tr data-prospect-row><td>Harbor & Pine</td><td>Retail</td><td>Sample record</td><td class="status">Draft ready</td></tr>
+<tr data-prospect-row><td>BrightPath Labs</td><td>Technology</td><td>Sample record</td><td class="status">New</td></tr>
 </tbody></table></div>
 </section>
 <section class="section card" id="campaigns">
@@ -49,5 +50,21 @@
 </main>
 </div>
 </div>
+<script>
+// Preview-only interaction: filters fictional rows in this page; no network or persistence.
+const prospectSearch = document.querySelector("#prospect-search");
+const prospectRows = [...document.querySelectorAll("[data-prospect-row]")];
+const prospectCount = document.querySelector("#prospect-count");
+prospectSearch.addEventListener("input", () => {
+  const query = prospectSearch.value.trim().toLowerCase();
+  let visible = 0;
+  for (const row of prospectRows) {
+    const matches = row.textContent.toLowerCase().includes(query);
+    row.hidden = !matches;
+    if (matches) visible += 1;
+  }
+  prospectCount.textContent = `Showing ${visible} of ${prospectRows.length} fictional sample prospects`;
+});
+</script>
 </body>
 </html>
