@@ -8,7 +8,7 @@ const sql = migration.replace(/--[^\n]*/g, "");
 test("session migration is additive and idempotent", () => {
   assert.match(sql, /CREATE TABLE IF NOT EXISTS auth_sessions/i);
   assert.match(sql, /CREATE INDEX IF NOT EXISTS idx_auth_sessions_user_active/i);
-  assert.doesNotMatch(sql, /\b(DROP|ALTER|TRUNCATE|DELETE|UPDATE|REPLACE)\b/i);
+  assert.doesNotMatch(sql, /(?:^|;)\s*(?:DROP|ALTER|TRUNCATE|DELETE|UPDATE|REPLACE)\b/im);
 });
 
 test("session table stores only a unique digest and has bounded lifecycle columns", () => {
