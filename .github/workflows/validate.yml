@@ -17,6 +17,8 @@ jobs:
         run: node --check src/index.js
       - name: Validate package metadata
         run: node -e "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8'))"
+      - name: Run Worker route tests
+        run: npm test
       - name: Reject placeholder contact addresses
         run: |
           if grep -RInE '@[A-Za-z0-9.-]+\\.example([[:space:]?]|$)' src docs; then
