@@ -55,9 +55,9 @@ export async function verifyPassword(password, storedHash) {
     const expected = fromBase64Url(parts[3]);
     if (salt.length !== 16 || expected.length !== 32) return false;
     const actual = await derivePasswordBits(password, salt, PASSWORD_ITERATIONS);
-    return crypto.subtle.timingSafeEqual
-      ? crypto.subtle.timingSafeEqual(actual, expected)
-      : actual.every((byte, index) => byte === expected[index]);
+    let difference = 0;
+    for (let index = 0; index < actual.length; index += 1) difference |= actual[index] ^ expected[index];
+    return difference === 0;
   } catch {
     return false;
   }
