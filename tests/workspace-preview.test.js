@@ -33,15 +33,17 @@ test("preview contains no live forms, network scripts, or enabled mutation contr
   assert.match(html, /disabled aria-disabled="true"/);
 });
 
-test("workspace preview describes the current non-production workflow accurately", () => {
+test("workspace preview explains review, inbox, reporting, and account controls", () => {
   for (const phrase of [
-    "Review audience, evidence, message, and compliance checks",
+    "Human review required",
     "No mailbox is connected in this preview",
-    "Keep next steps visible",
-    "Measure replies and outcomes",
-    "No integrations are connected in this preview",
-    "Plan limits, usage, invoices, and cancellation controls",
-    "Account security, team access"
+    "Follow-up tasks",
+    "Performance overview",
+    "Opt-outs",
+    "revoke controls",
+    "data export",
+    "account deletion",
+    "No checkout or payment method is active"
   ]) {
     assert.ok(html.toLowerCase().includes(phrase.toLowerCase()), `Missing workspace detail: ${phrase}`);
   }
