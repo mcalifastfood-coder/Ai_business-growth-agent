@@ -1,18 +1,25 @@
-import { DurableObject } from "cloudflare:workers";
-import { Lifecycle } from "agents/lifecycle";
+import { Agent } from "agents";
 
 /**
  * Durable operations coordinator for AI Business Growth Agent.
  *
- * This first integration deliberately exposes only a non-sensitive status
- * endpoint. Customer data, model calls, outreach, billing and mutations stay
- * disabled until authentication and approval gates are implemented.
+ * The first release is intentionally read-only. It exposes operational
+ * metadata only; no tenant records, model calls, outreach, billing or writes.
  */
-export class GrowthOpsAgent extends DurableObject {
-  lifecycle = Lifecycle.install(this);
+export class GrowthOpsAgent extends Agent {
+  initialState = {
+    status: "foundation",
+    agent: "growth-ops",
+    capabilities: {
+      persistentState: true,
+      customerDataAccess: false,
+      modelCalls: false,
+      emailSending: false,
+      billing: false
+    }
+  };
 
-  onRequest(request) {
-    const url = new URL(request.url);
+  async onRequest(request) {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method not allowed", {
         status: 405,
@@ -22,21 +29,19 @@ export class GrowthOpsAgent extends DurableObject {
 
     const body = {
       ok: true,
-      agent: "growth-ops",
-      instance: this.ctx.id.name ?? "unnamed",
-      runtime: "cloudflare-agents-lifecycle",
+      ...this.state,
       durable: true,
-      capabilities: {
-        persistentLifecycle: true,
-        customerDataAccess: false,
-        modelCalls: false,
-        emailSending: false,
-        billing: false
-      },
-      status: "foundation"
+      instance: this.name
     };
-    return Response.json(body, {
-      headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" }
+    const response = Response.json(body, {
+      headers: {
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer"
+      }
     });
+    return request.method === "HEAD"
+      ? new Response(null, { status: response.status, headers: response.headers })
+      : response;
   }
 }
