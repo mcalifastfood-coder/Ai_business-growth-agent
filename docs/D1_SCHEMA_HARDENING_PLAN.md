@@ -25,6 +25,17 @@ A read-only count and ownership-integrity audit was run against the live D1 data
 
 These results describe an empty dataset at audit time; they do not prove that future writes are correctly tenant-scoped. Re-run the audit after data is introduced and before enabling customer traffic.
 
+## Read-only indexes and relationship audit
+
+A second read-only inspection on 2026-12-21 found:
+
+- `leads` has tenant, email, and status indexes; `campaigns` has a tenant/created-at index; `tasks` has a tenant/status/due-at index; `lead_notes` has a tenant/lead/created-at index.
+- `activities` has only its primary-key index; it has no tenant-scoped lookup index.
+- No declared foreign keys were found on `activities`, `tasks`, or `lead_notes`.
+- The live `activities` table allows both `lead_id` and `user_id` to be NULL. `leads.user_id` and `campaigns.user_id` are also nullable. `tasks.user_id` and `lead_notes.user_id/lead_id` are NOT NULL.
+
+Recommendations (not applied): review an index such as `activities(user_id, lead_id, created_at)` against actual query patterns; introduce foreign keys and composite tenant-parent integrity only after a reviewed migration plan. A successful zero-row orphan audit does not replace constraints on future writes.
+
 ## Required pre-migration checks
 
 1. Confirm the target D1 database ID and environment; never infer production vs staging from a binding name.
