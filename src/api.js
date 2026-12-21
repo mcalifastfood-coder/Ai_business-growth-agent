@@ -167,6 +167,7 @@ async function route(request, env, url, method, path) {
 
   // ---- Platform administration (ADMIN_API_KEY only; never customer sessions) ----
   if (method === "GET" && path === "/api/admin/overview") return adminHandlers.handleAdminOverview(request, env);
+  if (method === "POST" && path === "/api/admin/email/test") return adminHandlers.handleAdminEmailTest(request, env);
   if (method === "GET" && path === "/api/admin/organizations") return adminHandlers.handleAdminOrganizations(request, env, url);
   if (method === "GET" && path === "/api/admin/users") return adminHandlers.handleAdminUsers(request, env, url);
   if (method === "GET" && path === "/api/admin/audit") return adminHandlers.handleAdminAudit(request, env, url);
