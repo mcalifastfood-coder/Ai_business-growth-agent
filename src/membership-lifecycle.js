@@ -15,8 +15,35 @@ export function evaluateMembershipChange(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new TypeError("input must be an object");
   }
-  const { actor, target, action } = input;
+  const { actor, target, action, newRole } = input;
   const transition = TRANSITIONS[action];
+  if (action === "change_role") {
+    if (!actor || !target || typeof actor !== "object" || typeof target !== "object" ||
+        !ID_RE.test(actor.userId ?? "") || !ID_RE.test(target.userId ?? "") ||
+        !ID_RE.test(actor.tenantId ?? "") || actor.tenantId !== target.tenantId ||
+        actor.status !== "active" || actor.role !== "owner" ||
+        !ROLES.has(target.role) || target.role === "owner" ||
+        target.status !== "active" || !["admin", "member", "viewer"].includes(newRole) ||
+        actor.userId === target.userId) {
+      return Object.freeze({ allowed: false, reason: "role_change_denied" });
+    }
+    return Object.freeze({
+      allowed: true,
+      reason: "membership_role_change_allowed",
+      membership: Object.freeze({ ...target, role: newRole }),
+      auditEvent: Object.freeze({
+        type: "membership_role_changed",
+        tenantId: target.tenantId,
+        actorUserId: actor.userId,
+        targetUserId: target.userId,
+        previousRole: target.role,
+        newRole
+      }),
+      atomicPersistenceRequired: true,
+      persistencePerformed: false,
+      notificationSent: false
+    });
+  }
   if (!transition) return Object.freeze({ allowed: false, reason: "unsupported_action" });
   if (!actor || !target || typeof actor !== "object" || typeof target !== "object" ||
       !ID_RE.test(actor.userId ?? "") || !ID_RE.test(target.userId ?? "") ||
