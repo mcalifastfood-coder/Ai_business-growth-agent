@@ -40,10 +40,10 @@ export default {
         database: env.DB ? "configured" : "not_configured",
         kv: env.KV ? "configured" : "not_configured",
         integrations: { ai: "not_configured", email: "not_configured", payments: "not_configured" }
-      }, { headers: { "cache-control": "no-store" } });
+      }, { headers: { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
     }
     if (url.pathname.startsWith("/api/")) {
-      return Response.json({ error: "Not found" }, { status: 404, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+      return Response.json({ error: "Not found" }, { status: 404, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
     }
     return new Response(request.method === "HEAD" ? null : html, {
       headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin", "x-frame-options": "DENY", "permissions-policy": "camera=(), microphone=(), geolocation=()", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; upgrade-insecure-requests" }
