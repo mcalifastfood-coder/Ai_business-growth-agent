@@ -11,7 +11,7 @@ test("workspace preview is clearly marked as a non-production demo", () => {
 });
 
 test("workspace preview includes the core navigation destinations", () => {
-  for (const section of ["overview", "prospects", "campaigns", "inbox", "tasks", "reports", "settings"]) {
+  for (const section of ["overview", "prospects", "campaigns", "inbox", "tasks", "reports", "integrations", "billing", "settings"]) {
     assert.match(html, new RegExp('id="' + section + '"'));
     assert.match(html, new RegExp('href="#' + section + '"'));
   }
