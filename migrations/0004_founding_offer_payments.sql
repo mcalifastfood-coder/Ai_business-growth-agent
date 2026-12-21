@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS founding_offer_payments (
   paid_at TEXT NOT NULL,
   access_starts_at TEXT,
   access_expires_at TEXT,
-  seat_number INTEGER UNIQUE CHECK (seat_number BETWEEN 1 AND 100),
+  seat_number INTEGER CHECK (seat_number BETWEEN 1 AND 100),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   UNIQUE (provider, provider_transaction_id),
@@ -24,6 +24,13 @@ CREATE TABLE IF NOT EXISTS founding_offer_payments (
     OR status <> 'completed'
   )
 );
+
+-- Only currently completed payments hold a seat. Historical refunded/reversed
+-- records retain their original seat_number for audit, while that seat can be
+-- assigned to a later valid buyer.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_founding_offer_active_seat
+  ON founding_offer_payments(seat_number)
+  WHERE status = 'completed' AND seat_number IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_founding_offer_status_seat
   ON founding_offer_payments(status, seat_number);
