@@ -28,6 +28,9 @@ const html = `<!doctype html>
 
 export default {
   async fetch(request, env) {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return new Response("Method not allowed", { status: 405, headers: { allow: "GET, HEAD", "cache-control": "no-store" } });
+    }
     const url = new URL(request.url);
     if (url.pathname === "/api/health") {
       return Response.json({
@@ -41,9 +44,6 @@ export default {
     }
     if (url.pathname.startsWith("/api/")) {
       return Response.json({ error: "Not found" }, { status: 404, headers: { "cache-control": "no-store" } });
-    }
-    if (request.method !== "GET" && request.method !== "HEAD") {
-      return new Response("Method not allowed", { status: 405, headers: { allow: "GET, HEAD" } });
     }
     return new Response(request.method === "HEAD" ? null : html, {
       headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" }
