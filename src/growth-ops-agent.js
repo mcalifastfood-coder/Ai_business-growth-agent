@@ -1,10 +1,19 @@
 import { Agent } from "agents";
 
+const TASK_TYPES = new Set([
+  "prospect.import.review",
+  "campaign.draft.prepare",
+  "followup.plan",
+  "growth.report.build"
+]);
+const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
 /**
  * Durable operations coordinator for AI Business Growth Agent.
  *
- * The first release is intentionally read-only. It exposes operational
- * metadata only; no tenant records, model calls, outreach, billing or writes.
+ * Queue access is server-side only: no public HTTP/RPC enqueue endpoint exists.
+ * The first worker only records task completion; it does not access tenant
+ * records, call models, send outreach, or change billing.
  */
 export class GrowthOpsAgent extends Agent {
   initialState = {
@@ -12,12 +21,105 @@ export class GrowthOpsAgent extends Agent {
     agent: "growth-ops",
     capabilities: {
       persistentState: true,
+      durableQueue: true,
       customerDataAccess: false,
       modelCalls: false,
       emailSending: false,
       billing: false
     }
   };
+
+  async onStart() {
+    this.sql`
+      CREATE TABLE IF NOT EXISTS growth_task_runs (
+        task_id TEXT PRIMARY KEY,
+        queue_id TEXT,
+        tenant_id TEXT NOT NULL,
+        task_type TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('queued', 'recorded', 'enqueue_failed')),
+        created_at TEXT NOT NULL,
+        completed_at TEXT,
+        error_code TEXT
+      )
+    `;
+    this.sql`
+      CREATE INDEX IF NOT EXISTS idx_growth_task_runs_tenant_created
+      ON growth_task_runs (tenant_id, created_at DESC)
+    `;
+  }
+
+  /**
+   * Internal server-to-agent method. Caller must authenticate the user and
+   * resolve tenant membership before invoking this method. Never expose it
+   * directly to untrusted HTTP or browser RPC callers.
+   */
+  async enqueueInternalTask({ tenantId, type } = {}) {
+    if (typeof tenantId !== "string" || !ID_PATTERN.test(tenantId)) {
+      throw new Error("invalid_tenant_id");
+    }
+    if (typeof type !== "string" || !TASK_TYPES.has(type)) {
+      throw new Error("unsupported_task_type");
+    }
+
+    const taskId = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
+    this.sql`
+      INSERT INTO growth_task_runs
+        (task_id, tenant_id, task_type, status, created_at)
+      VALUES
+        (${taskId}, ${tenantId}, ${type}, 'queued', ${createdAt})
+    `;
+
+    try {
+      const queueId = await this.queue(
+        "recordQueuedTask",
+        { taskId, tenantId, type },
+        { retry: { maxAttempts: 3, baseDelayMs: 500, maxDelayMs: 5000 } }
+      );
+      this.sql`
+        UPDATE growth_task_runs
+        SET queue_id = ${queueId}
+        WHERE task_id = ${taskId} AND tenant_id = ${tenantId}
+      `;
+      return { ok: true, taskId, queueId, status: "queued" };
+    } catch {
+      this.sql`
+        UPDATE growth_task_runs
+        SET status = 'enqueue_failed', error_code = 'queue_unavailable'
+        WHERE task_id = ${taskId} AND tenant_id = ${tenantId}
+      `;
+      throw new Error("task_enqueue_failed");
+    }
+  }
+
+  /**
+   * Built-in Agents SDK FIFO queue callback.
+   * This records that the task reached the worker; business execution is
+   * intentionally not enabled until tenant-scoped handlers are authorized.
+   */
+  async recordQueuedTask(payload, queueItem) {
+    if (!payload || typeof payload.taskId !== "string" ||
+        typeof payload.tenantId !== "string" || !TASK_TYPES.has(payload.type)) {
+      throw new Error("invalid_queued_payload");
+    }
+    const rows = this.sql`
+      SELECT task_id FROM growth_task_runs
+      WHERE task_id = ${payload.taskId}
+        AND tenant_id = ${payload.tenantId}
+        AND task_type = ${payload.type}
+        AND status = 'queued'
+      LIMIT 1
+    `;
+    if (!rows.length) throw new Error("queued_task_record_missing");
+
+    const completedAt = new Date().toISOString();
+    this.sql`
+      UPDATE growth_task_runs
+      SET status = 'recorded', completed_at = ${completedAt}, error_code = NULL
+      WHERE task_id = ${payload.taskId} AND tenant_id = ${payload.tenantId}
+    `;
+    return { recorded: true, queueItemId: queueItem?.id ?? null };
+  }
 
   async onRequest(request) {
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -31,6 +133,8 @@ export class GrowthOpsAgent extends Agent {
       ok: true,
       ...this.state,
       durable: true,
+      queue: "configured",
+      queueExecution: "metadata-only",
       instance: this.name
     };
     const response = Response.json(body, {
