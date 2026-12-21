@@ -4,6 +4,12 @@ compatibility_date = "2026-12-21"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
+[observability]
+enabled = true
+
+[ai]
+binding = "AI"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "ai-business-growth-agent"

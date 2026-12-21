@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { evaluatePlanUsage } from "../src/plan-usage.js";
 
 const quotas = {
-  starter: { prospects: 100, campaignDrafts: 20, reports: 10 },
-  pro: { prospects: 1000, campaignDrafts: 200, reports: 100 },
-  agency: { prospects: 5000, campaignDrafts: 1000, reports: 500 }
+  starter: { prospects: 100, campaignDrafts: 20, reports: 10, aiRuns: 10 },
+  pro: { prospects: 1000, campaignDrafts: 200, reports: 100, aiRuns: 100 },
+  agency: { prospects: 5000, campaignDrafts: 1000, reports: 500, aiRuns: 500 }
 };
 
 test("calculates remaining monthly quota for each metric", () => {
@@ -48,7 +48,7 @@ test("rejects unknown plans, missing trusted quotas and invalid usage", () => {
     plan: "pro", quotas, usage: { reports: -1 }
   }), /non-negative/);
   assert.throws(() => evaluatePlanUsage({
-    plan: "pro", quotas: { pro: { prospects: 1, campaignDrafts: 1 } }, usage: {}
+    plan: "pro", quotas: { pro: { prospects: 1, campaignDrafts: 1, aiRuns: 1 } }, usage: {}
   }), /quota.reports/);
 });
 

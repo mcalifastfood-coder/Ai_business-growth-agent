@@ -13,6 +13,8 @@ import {
   getUsageMap, isValidId, readPlatformFlags
 } from "../store.js";
 import { billingStatus, normalizePlan, publicPlanCatalog, quotasForPlan, PLAN_CATALOG } from "../plan-catalog.js";
+import { resolveEffectivePlan } from "../entitlements.js";
+import { aiStatus } from "../ai-client.js";
 import { requireSession, requireAction, requireRole } from "../session-guard.js";
 
 const REPLY_EVENT_TYPES = ["incoming_reply", "outgoing_draft", "note", "status_change", "follow_up_task"];
@@ -153,9 +155,9 @@ export async function handleCampaignCreate(request, env) {
     const reasons = [...new Set(excluded.map((item) => item.reason))].join("; ");
     throw new ApiError(400, "no_eligible_prospects", `No eligible prospects for outreach drafts. ${reasons || "Select prospects with permission, an email, and an observed need."}`);
   }
-  const org = await getOrganization(env.DB, orgId);
+  const effective = await resolveEffectivePlan(env.DB, orgId);
   const consumption = await consumeUsage(env.DB, {
-    organizationId: orgId, metric: "campaignDrafts", quantity: drafts.length, plan: org?.plan
+    organizationId: orgId, metric: "campaignDrafts", quantity: drafts.length, plan: effective.plan
   });
   if (!consumption.allowed) {
     throw new ApiError(402, "plan_quota_exceeded", `This would exceed the monthly campaign draft limit (${consumption.limit}) for your plan. Billing setup is required to change plans.`);
@@ -552,8 +554,8 @@ export async function handleReport(request, env) {
     recommendations = [];
   }
 
-  const org = await getOrganization(env.DB, orgId);
-  const consumption = await consumeUsage(env.DB, { organizationId: orgId, metric: "reports", quantity: 1, plan: org?.plan });
+  const effective = await resolveEffectivePlan(env.DB, orgId);
+  const consumption = await consumeUsage(env.DB, { organizationId: orgId, metric: "reports", quantity: 1, plan: effective.plan });
   await recordAudit(env.DB, {
     organizationId: orgId,
     actorUserId: auth.principal.userId,
@@ -589,13 +591,13 @@ export async function handleUsage(request, env) {
   requireAction(auth, "read");
   const orgId = auth.principal.tenantId;
   const now = new Date();
-  const [org, usage, flags, settings] = await Promise.all([
-    getOrganization(env.DB, orgId),
+  const [effective, usage, flags, settings] = await Promise.all([
+    resolveEffectivePlan(env.DB, orgId, now),
     getUsageMap(env.DB, orgId, utcMonth(now)),
     readPlatformFlags(env),
     getOrgSettings(env.DB, orgId)
   ]);
-  const plan = normalizePlan(org?.plan);
+  const plan = normalizePlan(effective.plan);
   const quotas = {
     starter: PLAN_CATALOG.starter.quotas,
     pro: PLAN_CATALOG.pro.quotas,
@@ -607,7 +609,9 @@ export async function handleUsage(request, env) {
       key: plan,
       name: PLAN_CATALOG[plan].name,
       priceMonthlyUsd: PLAN_CATALOG[plan].priceMonthlyUsd,
-      quotas: quotasForPlan(plan)
+      quotas: quotasForPlan(plan),
+      source: effective.source,
+      entitlement: effective.entitlement
     },
     period: { month: utcMonth(now), resetAt: nextUtcMonthStart(now) },
     usage: evaluation.metrics,
@@ -622,15 +626,19 @@ export async function handleIntegrations(request, env) {
   const auth = await requireSession(request, env);
   requireAction(auth, "read");
   const email = emailDeliveryStatus(env);
+  const ai = aiStatus(env);
   return json({
     integrations: [
       {
         id: "ai",
-        name: "AI assistance",
-        status: "not_configured",
-        detail: "No external AI provider is configured or called. Scoring explanations, draft templates, reply classification, and recommendations use transparent deterministic rules.",
+        name: "AI agents (Cloudflare Workers AI)",
+        status: ai.configured ? "configured" : "not_configured",
+        detail: ai.configured
+          ? "Six specialized agents run on Cloudflare Workers AI through the AI binding. Outputs are advisory, validated server-side, and never send outreach."
+          : "The Workers AI binding is not available on this deployment. Deterministic rule features (lead scoring, template drafts, reply classification, recommendations) still work. Agents become available after the AI binding is deployed.",
+        model: ai.model,
         sideEffects: "none",
-        configured: false
+        configured: ai.configured
       },
       {
         id: "email",
@@ -643,20 +651,24 @@ export async function handleIntegrations(request, env) {
       {
         id: "payments",
         name: "Payments and billing",
-        status: "not_configured",
+        status: "manual_verification",
         detail: billingStatus().message,
         liveChargesEnabled: false,
-        configured: false
+        verification: "manual_merchant_verification",
+        configured: true
       },
       {
         id: "queue",
-        name: "Durable operations queue",
+        name: "Durable agent queue (Cloudflare Agents SDK)",
         status: env.GROWTH_AGENT ? "configured" : "not_configured",
-        detail: "The durable queue records task metadata only. It does not access customer records, call models, send email, or modify billing.",
-        execution: "metadata_only",
+        detail: env.GROWTH_AGENT
+          ? "The Agents SDK Durable Object queues durable AI workflow steps, persists task state in D1, and resumes interrupted workflows after a restart."
+          : "The durable agent binding is not configured. AI workflows run inline in the request instead of the durable queue.",
+        execution: env.GROWTH_AGENT ? "durable_agent_workflows" : "inline",
         configured: Boolean(env.GROWTH_AGENT)
       }
     ],
+    ai,
     pauseControls: {
       platformOutreachPaused: (await readPlatformFlags(env)).outreachPaused
     }

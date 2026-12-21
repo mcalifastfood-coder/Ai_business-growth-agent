@@ -12,6 +12,7 @@ import {
   getUsageMap, isValidId, listSuppressedEmails, readPlatformFlags
 } from "../store.js";
 import { normalizePlan, quotasForPlan } from "../plan-catalog.js";
+import { resolveEffectivePlan } from "../entitlements.js";
 import { requireSession, requireAction } from "../session-guard.js";
 
 const PROSPECT_STATUSES = new Set(["new", "qualified", "in_conversation", "customer", "closed", "suppressed"]);
@@ -163,8 +164,8 @@ export async function handleProspectCreate(request, env) {
     if (duplicate) throw new ApiError(409, "duplicate_prospect", "A prospect with this email already exists in this workspace.");
   }
 
-  const org = await getOrganization(env.DB, orgId);
-  const consumption = await consumeUsage(env.DB, { organizationId: orgId, metric: "prospects", quantity: 1, plan: org?.plan });
+  const effective = await resolveEffectivePlan(env.DB, orgId);
+  const consumption = await consumeUsage(env.DB, { organizationId: orgId, metric: "prospects", quantity: 1, plan: effective.plan });
   if (!consumption.allowed) {
     throw new ApiError(402, "plan_quota_exceeded", `Monthly prospect limit (${consumption.limit}) reached for your plan. Billing setup is required to change plans.`);
   }
@@ -222,9 +223,9 @@ export async function handleProspectImport(request, env) {
   if (toInsert.length === 0) {
     return json({ ok: true, imported: 0, skippedDuplicates, skippedSuppressed, total: records.length });
   }
-  const org = await getOrganization(env.DB, orgId);
+  const effective = await resolveEffectivePlan(env.DB, orgId);
   const consumption = await consumeUsage(env.DB, {
-    organizationId: orgId, metric: "prospects", quantity: toInsert.length, plan: org?.plan
+    organizationId: orgId, metric: "prospects", quantity: toInsert.length, plan: effective.plan
   });
   if (!consumption.allowed) {
     throw new ApiError(402, "plan_quota_exceeded", `This import would exceed the monthly prospect limit (${consumption.limit}) for your plan. Billing setup is required to change plans.`);
@@ -724,8 +725,8 @@ export async function handleOverview(request, env, url) {
   const now = new Date();
   const nowIso = now.toISOString();
   const since30 = new Date(now.getTime() - 30 * 24 * 3600 * 1000).toISOString();
-  const org = await getOrganization(env.DB, orgId);
-  const plan = normalizePlan(org?.plan);
+  const effective = await resolveEffectivePlan(env.DB, orgId, now);
+  const plan = effective.plan;
   const [totals, recentResult, replies, campaignsAwaiting, campaignsApproved, tasksDue, openTasks, usage, flags, settings, pendingInvites] = await Promise.all([
     env.DB.prepare(`
       SELECT COUNT(*) AS total,

@@ -144,7 +144,8 @@ test("client-supplied tenant, owner, role, plan and quota values are ignored", a
   assert.equal(usage.status, 200);
   assert.equal(usage.data.plan.key, "starter");
   assert.equal(usage.data.plan.quotas.prospects, 250);
-  assert.equal(usage.data.billing.configured, false);
+  assert.equal(usage.data.billing.configured, true);
+  assert.equal(usage.data.billing.status, "founding_offer_manual_verification");
   assert.equal(usage.data.billing.liveChargesEnabled, false);
   assert.deepEqual(usage.data.catalog.map((plan) => plan.priceMonthlyUsd), [49, 99, 499]);
 

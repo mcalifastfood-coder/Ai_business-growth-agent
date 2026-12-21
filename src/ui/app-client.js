@@ -836,28 +836,157 @@ export const APP_JS = String.raw`
     });
   };
 
+  views.agents = async function (view) {
+    var data = await api("/api/ai/workflows");
+    var ai = data.ai || {};
+    var list = data.workflows || [];
+    var banner = ai.configured
+      ? '<div class="alert alert-ok">Workers AI is connected (' + esc(ai.model) + '). Each workflow runs six agents in order: market analysis, prospect discovery, data extraction, growth strategy, campaign copy, and follow-up planning. Current plan: ' + esc(data.plan.key) + ' (' + esc(data.plan.source) + ').</div>'
+      : '<div class="alert alert-warn">The Workers AI binding is not available on this deployment yet. Agent runs need the AI binding to be deployed by the owner.</div>';
+    var rows = list.length ? '<div class="table-wrap"><table><thead><tr><th>Created</th><th>Goal</th><th>Status</th><th>Progress</th><th></th></tr></thead><tbody>' + list.map(function (w) {
+      return '<tr><td>' + esc(fmtDate(w.createdAt)) + '</td><td>' + esc(w.goal) + '</td><td>' + statusBadge(w.status) + '</td><td>' + w.completedSteps + ' / ' + w.totalSteps + '</td><td><button class="btn btn-secondary btn-small" type="button" data-ai-open="' + esc(w.id) + '">Open</button></td></tr>';
+    }).join('') + '</tbody></table></div>' : '<p class="muted">No workflows yet.</p>';
+    view.innerHTML = '<div class="page-head"><div><h1>AI Agents</h1><p>Six specialized agents on Cloudflare Workers AI, coordinated as a durable workflow. Results are advisory; no message is sent.</p></div></div>' + banner +
+      '<div id="ai-msg"></div>' +
+      '<div class="grid grid-2" style="margin-bottom:16px">' +
+      '<section class="panel"><h3>Start a growth workflow</h3><form id="ai-workflow-form"><div class="field"><label for="ai-goal">Business goal</label><textarea id="ai-goal" maxlength="1000" required placeholder="Example: Find B2B dental clinics in Australia that need a new patient-booking offer and draft a first campaign."></textarea><span class="hint">5 to 1000 characters. The workflow uses your workspace profile, real pipeline counts, and up to five eligible prospects. It consumes 6 AI runs from your monthly plan.</span></div><button class="btn" type="submit"' + (ai.configured ? '' : ' disabled') + '>Run AI workflow</button></form></section>' +
+      '<section class="panel"><h3>Data extraction preview</h3><p class="muted small">Paste notes from a lawful source. The extraction agent structures records; the server validates each field. Nothing is saved to Leads until you confirm an import with a lawful basis and contact permission.</p><form id="ai-extract-form"><div class="field"><label for="ai-raw">Source text</label><textarea id="ai-raw" maxlength="8000" required placeholder="Paste company notes, directory text, or a lawful research excerpt..."></textarea></div><div class="field"><label for="ai-source">Default source name</label><input id="ai-source" maxlength="200" placeholder="Example: Public business directory"></div><div class="field"><label for="ai-source-url">Source URL</label><input id="ai-source-url" type="url" placeholder="https://..."></div><div class="field"><label for="ai-lawful">Lawful basis (needed to import usable records)</label><input id="ai-lawful" maxlength="300" placeholder="Example: Publicly published business contact information"></div><button class="btn btn-secondary" type="submit"' + (ai.configured ? '' : ' disabled') + '>Extract and validate</button></form><div id="ai-extract-result" style="margin-top:10px"></div></section></div>' +
+      '<section class="panel"><h3>Workflow history</h3>' + rows + '</section>' +
+      '<section id="ai-detail" style="margin-top:16px"></section>';
+    var lastExtract = null;
+    async function loadDetail(workflowId) {
+      var box = byId("ai-detail");
+      if (!box) return;
+      box.innerHTML = '<p class="muted">Loading workflow…</p>';
+      try {
+        var detail = await api("/api/ai/workflows/" + encodeURIComponent(workflowId));
+        var wf = detail.workflow;
+        var resume = (wf.status === "failed" || wf.status === "queued" || wf.status === "running") && ai.configured ? '<button class="btn btn-secondary btn-small" type="button" id="ai-resume-btn" data-ai-resume="' + esc(wf.id) + '">Resume workflow</button>' : '';
+        box.innerHTML = '<section class="panel"><div class="row-between"><h3>' + esc(wf.goal) + '</h3><div>' + statusBadge(wf.status) + ' ' + resume + '</div></div><p class="muted small">Workflow ' + esc(wf.id) + ' &middot; created ' + esc(fmtDate(wf.createdAt)) + ' &middot; ' + wf.currentStep + ' / ' + wf.totalSteps + ' steps' + (wf.errorCode ? ' &middot; error: ' + esc(wf.errorCode) : '') + '</p>' +
+          detail.steps.map(function (s) {
+            var out = s.output ? '<pre class="code-box" style="white-space:pre-wrap;max-height:280px;overflow:auto;margin-top:8px">' + esc(JSON.stringify(s.output, null, 2)) + '</pre>' : '';
+            return '<div class="panel" style="margin-top:10px"><div class="row-between"><strong>' + esc((s.stepIndex + 1) + '. ' + s.title) + '</strong>' + statusBadge(s.status) + '</div>' + (s.errorCode ? '<p class="muted small">Error code: ' + esc(s.errorCode) + '</p>' : '') + out + '</div>';
+          }).join('') + '</section>';
+        var resumeBtn = byId("ai-resume-btn");
+        if (resumeBtn) resumeBtn.addEventListener("click", async function () {
+          try {
+            resumeBtn.disabled = true;
+            var res = await api("/api/ai/workflows/" + encodeURIComponent(workflowId) + "/resume", { method: "POST", body: {} });
+            state.aiMessage = { text: "Workflow resumed (" + res.execution + ").", kind: "ok" };
+            await views.agents(view);
+          } catch (err) { showMessage("ai-msg", err.message, "error"); resumeBtn.disabled = false; }
+        });
+      } catch (err) { box.innerHTML = '<div class="alert alert-danger">' + esc(err.message) + '</div>'; }
+    }
+    var openButtons = view.querySelectorAll("[data-ai-open]");
+    for (var i = 0; i < openButtons.length; i++) openButtons[i].addEventListener("click", function (ev) { loadDetail(ev.currentTarget.getAttribute("data-ai-open")); });
+    byId("ai-workflow-form").addEventListener("submit", async function (ev) {
+      ev.preventDefault();
+      var button = ev.currentTarget.querySelector("button[type=submit]");
+      button.disabled = true;
+      showMessage("ai-msg", "Running the six-agent workflow. This can take up to a minute on Workers AI.", "warn");
+      try {
+        var res = await api("/api/ai/workflows", { method: "POST", body: { goal: byId("ai-goal").value } });
+        state.aiMessage = { text: res.execution === "durable_agent" ? "Workflow queued on the durable agent (" + res.workflow.status + ")." : "Workflow finished (" + res.workflow.status + ", " + res.execution + ").", kind: "ok" };
+        state.lastAiWorkflow = res.workflow.id;
+        await views.agents(view);
+      } catch (err) { showMessage("ai-msg", err.message, "error"); button.disabled = false; }
+    });
+    byId("ai-extract-form").addEventListener("submit", async function (ev) {
+      ev.preventDefault();
+      var out = byId("ai-extract-result");
+      out.innerHTML = '<p class="muted">Extracting…</p>';
+      try {
+        lastExtract = await api("/api/ai/extract", { method: "POST", body: { rawText: byId("ai-raw").value, source: byId("ai-source").value, sourceUrl: byId("ai-source-url").value } });
+        var usable = lastExtract.records || [];
+        var html = '<div class="alert alert-ok">Usable records: ' + usable.length + ' &middot; Invalid or incomplete: ' + ((lastExtract.invalid || []).length) + ' &middot; Estimated tokens: ' + lastExtract.usage.estimatedTokens + ' (' + esc(lastExtract.usage.model) + ')</div>';
+        if (usable.length) {
+          html += '<div class="table-wrap"><table><thead><tr><th>Company</th><th>Contact</th><th>Email</th><th>Source</th></tr></thead><tbody>' + usable.map(function (r) { return '<tr><td>' + esc(r.company) + '</td><td>' + esc(r.contactName) + '</td><td>' + esc(r.email) + '</td><td>' + esc(r.source) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+          html += '<button class="btn btn-small" type="button" id="ai-import-btn" style="margin-top:10px">Import usable records to Leads</button>';
+        }
+        if ((lastExtract.invalid || []).length) {
+          html += '<p class="muted small" style="margin-top:8px">Rejected: ' + (lastExtract.invalid || []).map(function (r) { return esc((r.company || 'record') + ' — ' + r.reason); }).join('; ') + '</p>';
+        }
+        out.innerHTML = html;
+        var importBtn = byId("ai-import-btn");
+        if (importBtn) importBtn.addEventListener("click", async function () {
+          var lawfulBasis = byId("ai-lawful").value.trim();
+          if (!lawfulBasis) { out.insertAdjacentHTML("beforeend", '<div class="alert alert-warn" style="margin-top:8px">Enter a lawful basis before importing.</div>'); return; }
+          importBtn.disabled = true;
+          var records = usable.map(function (r) { return { company: r.company, contactEmail: r.email, source: r.source, sourceUrl: r.sourceUrl, contactPermitted: false }; });
+          try {
+            var imported = await api("/api/leads/import", { method: "POST", body: { lawfulBasis: lawfulBasis, records: records } });
+            out.insertAdjacentHTML("beforeend", '<div class="alert alert-ok" style="margin-top:8px">Imported ' + imported.imported + ' record(s); skipped duplicates ' + imported.skippedDuplicates + ', suppressed ' + imported.skippedSuppressed + '. Contact permission is stored as not granted until you review each prospect.</div>');
+            lastExtract.records = [];
+          } catch (err) { out.insertAdjacentHTML("beforeend", '<div class="alert alert-danger" style="margin-top:8px">' + esc(err.message) + '</div>'); importBtn.disabled = false; }
+        });
+      } catch (err) { out.innerHTML = '<div class="alert alert-danger">' + esc(err.message) + '</div>'; }
+    });
+    if (state.aiMessage) { showMessage("ai-msg", state.aiMessage.text, state.aiMessage.kind); state.aiMessage = null; }
+    if (state.lastAiWorkflow) { var wanted = state.lastAiWorkflow; state.lastAiWorkflow = null; loadDetail(wanted); }
+  };
+
   views.integrations = async function (view) {
     var data = await api("/api/integrations");
     view.innerHTML = '<div class="page-head"><div><h1>Integrations</h1><p>Honest connection status. No provider is enabled unless the operator configures and approves it.</p></div></div>' +
       '<div class="grid grid-2">' + data.integrations.map(function (i) {
-        return '<section class="panel"><div class="row-between"><h3>' + esc(i.name) + "</h3>" + statusBadge(i.status === "configured" ? "active" : "not_configured") + "</div><p>" + esc(i.detail) + '</p><p class="muted small">Status: ' + esc(i.status) + (i.outboundSending ? " &middot; outbound sending: " + esc(i.outboundSending) : "") + "</p></section>";
+        return '<section class="panel"><div class="row-between"><h3>' + esc(i.name) + "</h3>" + statusBadge(i.status === "configured" || i.status === "manual_verification" ? "active" : "not_configured") + "</div><p>" + esc(i.detail) + '</p><p class="muted small">Status: ' + esc(i.status) + (i.model ? " &middot; model: " + esc(i.model) : "") + (i.outboundSending ? " &middot; outbound sending: " + esc(i.outboundSending) : "") + "</p></section>";
       }).join("") + "</div>";
   };
 
   views.billing = async function (view) {
-    var data = await api("/api/usage");
-    var metrics = ["prospects", "campaignDrafts", "reports"];
-    view.innerHTML = '<div class="page-head"><div><h1>Usage &amp; billing</h1><p>Plan limits, server-side metering, and reset date.</p></div></div>' +
-      '<div class="alert alert-warn">' + esc(data.billing.message) + "</div>" +
+    var results = await Promise.all([api("/api/billing"), api("/api/usage")]);
+    var data = results[0];
+    var usageData = results[1];
+    var metrics = ["prospects", "campaignDrafts", "reports", "aiRuns"];
+    var offer = data.foundingOffer;
+    var availability = data.availability;
+    var p = data.plan;
+    var planLabel = esc(p.name) + (p.source === "founding_100" ? ' <span class="badge badge-ok">Founding 100 access</span>' : '');
+    var entitlementLine = p.entitlement ? '<p class="muted small">Seat #' + esc(p.entitlement.seatNumber) + ' &middot; paid ' + esc(fmtDate(p.entitlement.paidAt)) + ' &middot; access until ' + esc(fmtDate(p.entitlement.accessExpiresAt)) + ' &middot; no auto-renew</p>' : '';
+    var paymentRows = (data.payments || []).length ? '<div class="table-wrap"><table><thead><tr><th>Submitted</th><th>PayPal transaction</th><th>Status</th><th>Seat</th><th>Access until</th></tr></thead><tbody>' + data.payments.map(function (pay) {
+      return '<tr><td>' + esc(fmtDate(pay.createdAt)) + '</td><td>' + esc(pay.providerTransactionIdMasked) + '</td><td>' + statusBadge(pay.status) + '</td><td>' + (pay.seatNumber || '—') + '</td><td>' + (pay.accessExpiresAt ? esc(fmtDate(pay.accessExpiresAt)) : '—') + '</td></tr>';
+    }).join('') + '</tbody></table></div>' : '<p class="muted">No payment claims yet.</p>';
+    var invoiceRows = (data.invoices || []).length ? '<div class="table-wrap"><table><thead><tr><th>Invoice</th><th>Issued</th><th>Description</th><th>Amount</th><th>Status</th></tr></thead><tbody>' + data.invoices.map(function (inv) {
+      return '<tr><td>' + esc(inv.number) + '</td><td>' + esc(fmtDate(inv.issuedAt)) + '</td><td>' + esc(inv.description) + '</td><td>$' + (inv.amountMinor / 100).toFixed(2) + ' ' + esc(inv.currency) + '</td><td>' + statusBadge(inv.status) + '</td></tr>';
+    }).join('') + '</tbody></table></div>' : '<p class="muted">No invoices yet. An invoice is issued after a payment is verified.</p>';
+    var claimForm = data.canClaim
+      ? '<form id="payment-claim-form"><div class="field"><label for="claim-tx">PayPal transaction ID</label><input id="claim-tx" maxlength="128" required placeholder="From your PayPal receipt"><span class="hint">Copy the transaction ID from the PayPal payment details. Only the last 6 characters are shown after submission.</span></div><div class="field"><label for="claim-paid">Payment date (optional)</label><input id="claim-paid" type="datetime-local"></div><button class="btn" type="submit">Submit payment claim</button></form>'
+      : '<p class="muted">Only the workspace owner can submit a payment claim.</p>';
+    view.innerHTML = '<div class="page-head"><div><h1>Usage &amp; billing</h1><p>Founding 100 annual access, plan limits, server-side metering, and invoices.</p></div></div>' +
+      '<div id="billing-msg"></div>' +
+      '<div class="alert alert-info">' + esc(data.billing.message) + '</div>' +
+      '<section class="panel" style="margin-bottom:16px;border-color:#3f7bff"><div class="row-between"><h3>' + esc(offer.name) + '</h3><span class="badge">' + availability.confirmedPaid + ' / ' + offer.capacity + ' seats verified &middot; ' + availability.remaining + ' remaining</span></div>' +
+      '<p class="price">$' + offer.priceUsd + '<small> one-time / ' + offer.accessDays + ' days &middot; no auto-renew</small></p>' +
+      '<p>' + esc(offer.name) + ' grants Agency-level limits until ' + offer.accessDays + ' days after the verified payment time. Limited to the first ' + offer.capacity + ' verified companies.</p>' +
+      '<div class="actions"><a class="btn" href="' + esc(offer.paymentUrl) + '" target="_blank" rel="noopener noreferrer">Pay $' + offer.priceUsd + ' with PayPal.Me</a></div>' +
+      '<ol class="plan-list" style="margin-top:12px"><li>Pay USD ' + offer.priceUsd + ' through PayPal.Me (one-time, no auto-renew).</li><li>Copy the PayPal transaction ID from your receipt.</li><li>Submit it here. This creates a claim with status review; it does not activate access.</li><li>The merchant checks the transaction in the PayPal account. Access and your seat are activated only after verification.</li></ol>' +
+      (availability.soldOut ? '<div class="alert alert-warn">All 100 Founding seats are taken.</div>' : '') +
+      '<div style="margin-top:12px">' + claimForm + '</div></section>' +
       '<div class="grid grid-2" style="margin-bottom:16px">' +
-      '<section class="panel"><h3>Current plan: ' + esc(data.plan.name) + '</h3><p class="price">$' + data.plan.priceMonthlyUsd + '<small>/month (default price)</small></p><p class="muted small">Billing period ' + esc(data.period.month) + " &middot; resets " + esc(fmtDate(data.period.resetAt)) + "</p></section>" +
+      '<section class="panel"><h3>Current plan: ' + planLabel + '</h3><p class="price">$' + p.priceMonthlyUsd + '<small>/month reference</small></p>' + entitlementLine + '<p class="muted small">Billing period ' + esc(usageData.period.month) + ' &middot; resets ' + esc(fmtDate(usageData.period.resetAt)) + ' &middot; AI runs this month: ' + data.aiUsage.runsThisMonth + ' (estimated tokens ' + data.aiUsage.estimatedTokensThisMonth + ')</p></section>' +
       '<section class="panel"><h3>This month\u2019s usage</h3><div class="table-wrap"><table><thead><tr><th>Metric</th><th>Used</th><th>Limit</th><th>Remaining</th></tr></thead><tbody>' +
-      metrics.map(function (m) { var item = data.usage[m]; return "<tr><td>" + esc(m) + "</td><td>" + item.used + "</td><td>" + item.limit + "</td><td>" + item.remaining + (item.exceeded ? ' <span class="badge badge-danger">exceeded</span>' : "") + "</td></tr>"; }).join("") + "</tbody></table></div></section></div>" +
-      "<h3>Available plans</h3>" +
-      '<div class="grid grid-3">' + data.catalog.map(function (p) {
-        return '<article class="card price-card"><h3>' + esc(p.name) + '</h3><div class="price">$' + p.priceMonthlyUsd + '<small>/month</small></div><ul class="plan-list"><li>' + p.quotas.prospects + " prospects / month</li><li>" + p.quotas.campaignDrafts + " drafts / month</li><li>" + p.quotas.reports + ' reports / month</li></ul><span class="badge">Billing setup required</span></article>';
+      metrics.map(function (m) { var item = usageData.usage[m]; return "<tr><td>" + esc(m) + "</td><td>" + item.used + "</td><td>" + item.limit + "</td><td>" + item.remaining + (item.exceeded ? ' <span class="badge badge-danger">exceeded</span>' : "") + "</td></tr>"; }).join("") + "</tbody></table></div></section></div>" +
+      '<div class="grid grid-2" style="margin-bottom:16px"><section class="panel"><h3>Payment claims</h3>' + paymentRows + '</section><section class="panel"><h3>Invoices</h3>' + invoiceRows + '</section></div>' +
+      "<h3>Monthly plan limits (reference)</h3>" +
+      '<div class="grid grid-3">' + usageData.catalog.map(function (pc) {
+        return '<article class="card price-card"><h3>' + esc(pc.name) + '</h3><div class="price">$' + pc.priceMonthlyUsd + '<small>/month reference</small></div><ul class="plan-list"><li>' + pc.quotas.prospects.toLocaleString("en-US") + " prospects / month</li><li>" + pc.quotas.campaignDrafts.toLocaleString("en-US") + " drafts / month</li><li>" + pc.quotas.reports + " reports / month</li><li>" + pc.quotas.aiRuns.toLocaleString("en-US") + ' AI runs / month</li></ul><span class="badge">Monthly self-serve billing not enabled</span></article>';
       }).join("") + "</div>" +
-      '<p class="muted small" style="margin-top:12px">' + esc(data.note) + "</p>";
+      '<p class="muted small" style="margin-top:12px">' + esc(data.note) + ' ' + esc(usageData.note) + '</p>';
+    bindOptional("payment-claim-form", "submit", async function (ev) {
+      ev.preventDefault();
+      var button = ev.currentTarget.querySelector("button[type=submit]");
+      button.disabled = true;
+      var body = { paypalTransactionId: byId("claim-tx").value.trim() };
+      var paidLocal = byId("claim-paid").value;
+      if (paidLocal) body.paidAt = new Date(paidLocal).toISOString();
+      try {
+        var res = await api("/api/billing/payments/claim", { method: "POST", body: body });
+        state.billingMessage = { text: res.message, kind: "ok" };
+        await views.billing(view);
+      } catch (err) { showMessage("billing-msg", err.message, "error"); button.disabled = false; }
+    });
+    if (state.billingMessage) { showMessage("billing-msg", state.billingMessage.text, state.billingMessage.kind); state.billingMessage = null; }
   };
 
   views.settings = async function (view) {

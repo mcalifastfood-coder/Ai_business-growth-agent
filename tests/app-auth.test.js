@@ -189,12 +189,14 @@ test("authentication fails closed when the session signing key is not configured
 test("email verification uses a single-use expiring token and reports unconfigured delivery honestly", async () => {
   const env = createTestEnv();
   const { client } = await signUp(env, { ip: "203.0.113.80" });
+  // Signup sends the first verification email automatically when delivery is configured.
+  assert.equal(env.EMAIL_CAPTURE.length, 1);
   const request = await client.api("POST", "/api/auth/email/verify/request", { body: {} });
   assert.equal(request.status, 200);
   assert.equal(request.data.sent, true);
-  assert.equal(env.EMAIL_CAPTURE.length, 1);
-  const token = tokenFromCapture(env.EMAIL_CAPTURE[0], "/verify");
-  assert.equal(env.EMAIL_CAPTURE[0].text.includes(token), true);
+  assert.equal(env.EMAIL_CAPTURE.length, 2);
+  const token = tokenFromCapture(env.EMAIL_CAPTURE[1], "/verify");
+  assert.equal(env.EMAIL_CAPTURE[1].text.includes(token), true);
 
   const confirm = await client.api("POST", "/api/auth/email/verify/confirm", { body: { token } });
   assert.equal(confirm.status, 200);
@@ -215,6 +217,7 @@ test("email verification uses a single-use expiring token and reports unconfigur
 test("password reset is single-use, revokes sessions, resists enumeration and respects unconfigured email", async () => {
   const env = createTestEnv();
   const { client, email } = await signUp(env, { ip: "203.0.113.90" });
+  env.EMAIL_CAPTURE.length = 0;
   const anonymous = new TestClient(env, { ip: "203.0.113.91" });
   await anonymous.primeCsrf();
 

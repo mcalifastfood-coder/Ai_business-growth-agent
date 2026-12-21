@@ -1,5 +1,5 @@
 const PLANS = new Set(["starter", "pro", "agency"]);
-const METRICS = Object.freeze(["prospects", "campaignDrafts", "reports"]);
+const METRICS = Object.freeze(["prospects", "campaignDrafts", "reports", "aiRuns"]);
 
 function nonNegativeInteger(value, field) {
   if (!Number.isSafeInteger(value) || value < 0) {

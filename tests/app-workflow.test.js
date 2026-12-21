@@ -398,7 +398,7 @@ test("platform admin controls pause outreach and background jobs, and are audite
   const overview = await admin.api("GET", "/api/admin/overview", { headers });
   assert.equal(overview.data.controls.outreachPaused, true);
   assert.equal(overview.data.integrations.ai, "not_configured");
-  assert.equal(overview.data.integrations.payments, "not_configured");
+  assert.equal(overview.data.integrations.payments, "manual_paypal_verification");
   assert.equal(JSON.stringify(overview.data).includes(env.ADMIN_API_KEY), false);
 
   const resume = await admin.api("POST", "/api/admin/controls", { body: { pauseOutreach: false, pauseJobs: false }, headers });
@@ -484,7 +484,8 @@ test("integrations endpoint reports honest provider status without secret values
   assert.equal(byId.ai.configured, false);
   assert.equal(byId.payments.liveChargesEnabled, false);
   assert.equal(byId.email.outboundSending, "disabled");
-  assert.equal(byId.queue.execution, "metadata_only");
+  assert.equal(byId.queue.execution, "inline");
+  assert.equal(byId.payments.status, "manual_verification");
   const serialized = JSON.stringify(result.data);
   assert.equal(serialized.includes(env.ADMIN_API_KEY), false);
   assert.equal(serialized.includes(env.SESSION_SIGNING_KEY), false);

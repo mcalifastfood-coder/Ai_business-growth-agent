@@ -6,7 +6,7 @@ import { serializeCsrfCookie, createCsrfToken } from "./csrf-protection.js";
 import { persistSession } from "./session-store.js";
 import { authorizeTenantAction } from "./tenant-authorization.js";
 import { resolveActiveMembership, findUserById, getOrganization, getOrgSettings } from "./store.js";
-import { normalizePlan } from "./plan-catalog.js";
+import { resolveEffectivePlan } from "./entitlements.js";
 
 export const SESSION_TTL_SECONDS = 8 * 60 * 60;
 const CSRF_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -92,16 +92,18 @@ export function clearedAuthCookies() {
 }
 
 export async function buildMePayload(env, { userId, tenantId, role }) {
-  const [user, org, settings] = await Promise.all([
+  const [user, org, settings, effective] = await Promise.all([
     findUserById(env.DB, userId),
     getOrganization(env.DB, tenantId),
-    getOrgSettings(env.DB, tenantId)
+    getOrgSettings(env.DB, tenantId),
+    resolveEffectivePlan(env.DB, tenantId)
   ]);
   if (!user || !org) throw new ApiError(401, "unauthenticated", "Sign in to continue.");
   return {
     authenticated: true,
     user: { id: user.id, email: user.email, emailVerified: Number(user.email_verified) === 1 },
-    organization: { id: org.id, name: org.name, plan: normalizePlan(org.plan), role },
+    organization: { id: org.id, name: org.name, plan: effective.plan, planSource: effective.source, role },
+    entitlement: effective.entitlement,
     role,
     automationPaused: Number(settings.automation_paused) === 1
   };

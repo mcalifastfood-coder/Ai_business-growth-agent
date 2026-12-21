@@ -7,7 +7,10 @@ import { APP_JS } from "./ui/app-client.js";
 import { ADMIN_JS } from "./ui/admin-client.js";
 import { ApiError, SECURITY_HEADERS, errorJson, htmlResponse } from "./http.js";
 import { emailDeliveryStatus } from "./email-provider.js";
+import { aiStatus } from "./ai-client.js";
 import { readPlatformFlags } from "./store.js";
+import { billingStatus } from "./plan-catalog.js";
+import { logEvent, newRequestId } from "./logging.js";
 
 export { GrowthOpsAgent };
 
@@ -30,79 +33,120 @@ function assetResponse(request, asset) {
   });
 }
 
+async function routeRequest(request, env, url, method) {
+  // Static assets (strict CSP pages load only same-origin scripts and styles).
+  if (Object.hasOwn(ASSETS, url.pathname)) {
+    if (method !== "GET" && method !== "HEAD") {
+      return new Response(null, { status: 405, headers: { allow: "GET, HEAD", "cache-control": "no-store" } });
+    }
+    return assetResponse(request, ASSETS[url.pathname]);
+  }
+
+  // Durable operations agent: metadata and AI workflow tasks, disabled for WebSocket and pausable platform-wide.
+  if (url.pathname.startsWith("/agents/")) {
+    const flags = await readPlatformFlags(env);
+    if (!flags.available || flags.jobsPaused) {
+      const response = errorJson(503, "jobs_paused", "Background jobs are paused by the platform administrator.");
+      return method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
+    }
+    return routeAgentRequest(request, env, {
+      onBeforeConnect: async () => new Response("WebSocket connections are not enabled yet", {
+        status: 403,
+        headers: { "cache-control": "no-store", ...SECURITY_HEADERS }
+      })
+    }) ?? errorJson(404, "not_found", "Not found");
+  }
+
+  // Health endpoint: minimal, no customer data, no secret values, no storage reads.
+  if (url.pathname === "/api/health") {
+    if (method !== "GET" && method !== "HEAD") {
+      return errorJson(405, "method_not_allowed", "Method not allowed", { allow: "GET, HEAD" });
+    }
+    const ai = aiStatus(env);
+    const response = Response.json({
+      ok: true,
+      service: "AI Business Growth Agent",
+      version: "0.4.0",
+      database: env.DB ? "configured" : "not_configured",
+      kv: env.KV ? "configured" : "not_configured",
+      durableAgent: env.GROWTH_AGENT ? "configured" : "not_configured",
+      auth: typeof env.SESSION_SIGNING_KEY === "string" && env.SESSION_SIGNING_KEY.length >= 32 ? "configured" : "not_configured",
+      integrations: {
+        ai: ai.configured ? "configured" : "not_configured",
+        aiProvider: ai.provider,
+        aiModel: ai.model,
+        email: emailDeliveryStatus(env).configured ? "configured" : "not_configured",
+        payments: "manual_paypal_verification"
+      },
+      features: {
+        accounts: "available",
+        workspaces: "available",
+        outreachSending: "disabled",
+        billing: billingStatus().status,
+        aiMode: ai.configured ? "cloudflare_workers_ai" : "rules_only_until_ai_binding_deployed",
+        aiWorkflows: env.GROWTH_AGENT ? "durable_agent_queue" : "inline_without_durable_binding",
+        observability: "structured_logs"
+      }
+    }, { headers: { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
+    return method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
+  }
+
+  // Authenticated JSON API.
+  if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
+    return await handleApi(request, env, url);
+  }
+
+  // Public pages, auth pages, app shell, admin panel.
+  const page = handlePage(request, env, url);
+  if (page) return page;
+
+  if (method !== "GET" && method !== "HEAD") {
+    return errorJson(404, "not_found", "Not found");
+  }
+  return htmlResponse(request, NOT_FOUND_HTML, 404);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const method = request.method.toUpperCase();
+    const requestId = newRequestId();
+    const startedAt = Date.now();
+    let status = 500;
+    let outcome = "error";
 
     try {
-      // Static assets (strict CSP pages load only same-origin scripts and styles).
-      if (Object.hasOwn(ASSETS, url.pathname)) {
-        if (method !== "GET" && method !== "HEAD") {
-          return new Response(null, { status: 405, headers: { allow: "GET, HEAD", "cache-control": "no-store" } });
-        }
-        return assetResponse(request, ASSETS[url.pathname]);
+      const response = await routeRequest(request, env, url, method);
+      status = response.status;
+      outcome = status >= 500 ? "server_error" : status >= 400 ? "client_error" : "ok";
+      try {
+        response.headers.set("x-request-id", requestId);
+      } catch {
+        // Some synthetic responses have immutable headers; logging still carries the request id.
       }
-
-      // Durable operations agent: metadata-only, disabled for WebSocket and pausable platform-wide.
-      if (url.pathname.startsWith("/agents/")) {
-        const flags = await readPlatformFlags(env);
-        if (!flags.available || flags.jobsPaused) {
-          const response = errorJson(503, "jobs_paused", "Background jobs are paused by the platform administrator.");
-          return method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
-        }
-        return routeAgentRequest(request, env, {
-          onBeforeConnect: async () => new Response("WebSocket connections are not enabled yet", {
-            status: 403,
-            headers: { "cache-control": "no-store", ...SECURITY_HEADERS }
-          })
-        }) ?? errorJson(404, "not_found", "Not found");
-      }
-
-      // Health endpoint: minimal, no customer data, no secret values.
-      if (url.pathname === "/api/health") {
-        if (method !== "GET" && method !== "HEAD") {
-          return errorJson(405, "method_not_allowed", "Method not allowed", { allow: "GET, HEAD" });
-        }
-        const response = Response.json({
-          ok: true,
-          service: "AI Business Growth Agent",
-          version: "0.3.0",
-          database: env.DB ? "configured" : "not_configured",
-          kv: env.KV ? "configured" : "not_configured",
-          durableAgent: env.GROWTH_AGENT ? "configured" : "not_configured",
-          auth: typeof env.SESSION_SIGNING_KEY === "string" && env.SESSION_SIGNING_KEY.length >= 32 ? "configured" : "not_configured",
-          integrations: { ai: "not_configured", email: emailDeliveryStatus(env).configured ? "configured" : "not_configured", payments: "not_configured" },
-          features: {
-            accounts: "available",
-            workspaces: "available",
-            outreachSending: "disabled",
-            billing: "setup_required",
-            aiMode: "deterministic_rules"
-          }
-        }, { headers: { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
-        return method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
-      }
-
-      // Authenticated JSON API.
-      if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
-        return await handleApi(request, env, url);
-      }
-
-      // Public pages, auth pages, app shell, admin panel.
-      const page = handlePage(request, env, url);
-      if (page) return page;
-
-      if (method !== "GET" && method !== "HEAD") {
-        return errorJson(404, "not_found", "Not found");
-      }
-      return htmlResponse(request, NOT_FOUND_HTML, 404);
+      return response;
     } catch (error) {
       if (error instanceof ApiError) {
-        return errorJson(error.status, error.code, error.message);
+        status = error.status;
+        outcome = status >= 500 ? "server_error" : "client_error";
+        const response = errorJson(error.status, error.code, error.message);
+        try { response.headers.set("x-request-id", requestId); } catch { /* immutable headers */ }
+        return response;
       }
       console.error("worker_error", error?.name ?? "Error");
-      return errorJson(500, "internal_error", "Something went wrong. Try again.");
+      logEvent("error", "worker_exception", { requestId, errorName: error?.name ?? "Error" });
+      const response = errorJson(500, "internal_error", "Something went wrong. Try again.");
+      try { response.headers.set("x-request-id", requestId); } catch { /* immutable headers */ }
+      return response;
+    } finally {
+      logEvent(status >= 500 ? "error" : "info", "request", {
+        requestId,
+        method,
+        path: url.pathname,
+        status,
+        durationMs: Date.now() - startedAt,
+        outcome
+      });
     }
   }
 };

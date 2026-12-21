@@ -12,11 +12,12 @@ const storeSource = await readFile(new URL("../src/store.js", import.meta.url), 
 test("health route is implemented with no-store and honest integration status", () => {
   assert.match(source, /url\.pathname === "\/api\/health"/);
   assert.match(source, /"cache-control": "no-store"/);
-  assert.match(source, /integrations: \{ ai: "not_configured", email: /);
+  assert.match(source, /integrations: \{[\s\S]*ai: ai\.configured \? "configured" : "not_configured"/);
   assert.match(source, /outreachSending: "disabled"/);
-  assert.match(source, /billing: "setup_required"/);
+  assert.match(source, /billing: billingStatus\(\)\.status/);
+  assert.match(source, /payments: "manual_paypal_verification"/);
   assert.match(source, /ok: true/);
-  assert.match(source, /version: "0\.3\.0"/);
+  assert.match(source, /version: "0\.4\.0"/);
   // Health check must not touch customer storage or leak configuration.
   const healthBlock = source.slice(source.indexOf('url.pathname === "/api/health"'), source.indexOf("// Authenticated JSON API."));
   assert.doesNotMatch(healthBlock, /env\.DB\.(?:prepare|exec|batch)/);

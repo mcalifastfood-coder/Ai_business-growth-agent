@@ -7,6 +7,7 @@ import { readSessionCookie } from "../session-cookie.js";
 import { revokeSession } from "../session-store.js";
 import { recordAudit } from "../audit.js";
 import { deliverAccountEmail, emailDeliveryStatus } from "../email-provider.js";
+import { issueAccountToken, consumeAccountToken } from "../account-token-store.js";
 import { findUserByEmail, findUserById, resolveActiveMembership } from "../store.js";
 import {
   requireAuthConfigured, requireSession, issueSession, sessionCookies,
@@ -94,10 +95,26 @@ export async function handleSignup(request, env, url) {
   });
 
   const emailStatus = emailDeliveryStatus(env);
+  let verificationSent = false;
+  let verificationDelivery = emailStatus.configured ? "configured" : "not_configured";
+  if (emailStatus.configured) {
+    const issued = await issueAccountToken(env.DB, {
+      userId, purpose: "verify_email", now: now.getTime(), ttlSeconds: 24 * 3600
+    });
+    const delivery = await deliverAccountEmail(env, {
+      to: email,
+      subject: "Verify your email for AI Business Growth Agent",
+      text: `Confirm your email address with this single-use link (valid 24 hours):\n\n${url.origin}/verify?token=${encodeURIComponent(issued.token)}\n\nIf you did not create this account, ignore this message.`
+    });
+    verificationSent = delivery.delivered;
+    verificationDelivery = delivery.reason === "captured" ? "configured" : delivery.reason;
+  }
   return jsonWithCookies({
     ok: true,
     ...(await buildMePayload(env, { userId, tenantId: orgId, role: "owner" })),
-    emailDelivery: emailStatus.configured ? "configured" : "not_configured"
+    emailDelivery: emailStatus.configured ? "configured" : "not_configured",
+    verificationSent,
+    verificationDelivery
   }, 201, sessionCookies(session.token));
 }
 
@@ -194,18 +211,13 @@ export async function handlePasswordForgot(request, env, url) {
   const status = emailDeliveryStatus(env);
   const user = await findUserByEmail(env.DB, email);
   if (user && status.configured) {
-    const rawToken = randomToken(32);
-    const now = Date.now();
-    const id = newId("tok");
-    const createdAt = new Date(now).toISOString();
-    const expiresAt = new Date(now + 30 * 60 * 1000).toISOString();
-    await env.DB.prepare(
-      "INSERT INTO auth_tokens (id, user_id, purpose, token_hash, expires_at, consumed_at, created_at) VALUES (?, ?, 'reset_password', ?, ?, NULL, ?)"
-    ).bind(id, user.id, await sha256Hex(rawToken), expiresAt, createdAt).run();
+    const issued = await issueAccountToken(env.DB, {
+      userId: user.id, purpose: "reset_password", ttlSeconds: 30 * 60
+    });
     await deliverAccountEmail(env, {
       to: user.email,
       subject: "Reset your AI Business Growth Agent password",
-      text: `Use this single-use link within 30 minutes to reset your password:\n\n${url.origin}/reset?token=${encodeURIComponent(rawToken)}\n\nIf you did not request this, ignore this message.`
+      text: `Use this single-use link within 30 minutes to reset your password:\n\n${url.origin}/reset?token=${encodeURIComponent(issued.token)}\n\nIf you did not request this, ignore this message.`
     });
     await recordAudit(env.DB, {
       organizationId: null,
@@ -233,31 +245,26 @@ export async function handlePasswordReset(request, env) {
   }
   const now = new Date();
   const nowIso = now.toISOString();
-  const tokenHash = await sha256Hex(body.token);
-  const row = await env.DB.prepare(
-    "SELECT id, user_id FROM auth_tokens WHERE token_hash = ? AND purpose = 'reset_password' AND consumed_at IS NULL AND expires_at > ? LIMIT 1"
-  ).bind(tokenHash, nowIso).first();
-  if (!row) throw new ApiError(400, "invalid_token", "This reset link is invalid or has expired.");
-
-  const passwordHash = await hashPassword(password);
-  const consumed = await env.DB.prepare(
-    "UPDATE auth_tokens SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL"
-  ).bind(nowIso, row.id).run();
-  if (Number(consumed?.meta?.changes ?? 0) !== 1) {
+  let consumed;
+  try {
+    consumed = await consumeAccountToken(env.DB, { token: body.token, purpose: "reset_password", now: now.getTime() });
+  } catch {
     throw new ApiError(400, "invalid_token", "This reset link is invalid or has expired.");
   }
+  if (!consumed) throw new ApiError(400, "invalid_token", "This reset link is invalid or has expired.");
+  const passwordHash = await hashPassword(password);
   await env.DB.batch([
-    env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?").bind(passwordHash, row.user_id),
-    env.DB.prepare("UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").bind(nowIso, row.user_id)
+    env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?").bind(passwordHash, consumed.userId),
+    env.DB.prepare("UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").bind(nowIso, consumed.userId)
   ]);
-  const membership = await resolveActiveMembership(env.DB, row.user_id);
+  const membership = await resolveActiveMembership(env.DB, consumed.userId);
   await recordAudit(env.DB, {
     organizationId: membership?.tenantId ?? null,
     actorType: "user",
-    actorUserId: row.user_id,
+    actorUserId: consumed.userId,
     action: "auth.password_reset_completed",
     resourceType: "user",
-    resourceId: row.user_id
+    resourceId: consumed.userId
   });
   return json({ ok: true, message: "Password updated. Sign in with your new password." });
 }
@@ -280,16 +287,13 @@ export async function handleVerifyEmailRequest(request, env, url) {
       message: "Email delivery is not configured by the platform operator yet. Verification links cannot be sent."
     });
   }
-  const rawToken = randomToken(32);
-  const now = Date.now();
-  const id = newId("tok");
-  await env.DB.prepare(
-    "INSERT INTO auth_tokens (id, user_id, purpose, token_hash, expires_at, consumed_at, created_at) VALUES (?, ?, 'verify_email', ?, ?, NULL, ?)"
-  ).bind(id, userId, await sha256Hex(rawToken), new Date(now + 24 * 3600 * 1000).toISOString(), new Date(now).toISOString()).run();
+  const issued = await issueAccountToken(env.DB, {
+    userId, purpose: "verify_email", ttlSeconds: 24 * 3600
+  });
   const delivery = await deliverAccountEmail(env, {
     to: user.email,
     subject: "Verify your email for AI Business Growth Agent",
-    text: `Confirm your email address with this single-use link (valid 24 hours):\n\n${url.origin}/verify?token=${encodeURIComponent(rawToken)}\n\nIf you did not create this account, ignore this message.`
+    text: `Confirm your email address with this single-use link (valid 24 hours):\n\n${url.origin}/verify?token=${encodeURIComponent(issued.token)}\n\nIf you did not create this account, ignore this message.`
   });
   return json({ ok: true, sent: delivery.delivered, delivery: delivery.reason === "captured" ? "configured" : delivery.reason });
 }
@@ -301,26 +305,22 @@ export async function handleVerifyEmailConfirm(request, env) {
   if (typeof body.token !== "string" || body.token.length < 20 || body.token.length > 256) {
     throw new ApiError(400, "invalid_token", "This verification link is invalid or has expired.");
   }
-  const nowIso = new Date().toISOString();
-  const row = await env.DB.prepare(
-    "SELECT id, user_id FROM auth_tokens WHERE token_hash = ? AND purpose = 'verify_email' AND consumed_at IS NULL AND expires_at > ? LIMIT 1"
-  ).bind(await sha256Hex(body.token), nowIso).first();
-  if (!row) throw new ApiError(400, "invalid_token", "This verification link is invalid or has expired.");
-  const consumed = await env.DB.prepare(
-    "UPDATE auth_tokens SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL"
-  ).bind(nowIso, row.id).run();
-  if (Number(consumed?.meta?.changes ?? 0) !== 1) {
+  let consumed;
+  try {
+    consumed = await consumeAccountToken(env.DB, { token: body.token, purpose: "verify_email" });
+  } catch {
     throw new ApiError(400, "invalid_token", "This verification link is invalid or has expired.");
   }
-  await env.DB.prepare("UPDATE users SET email_verified = 1 WHERE id = ?").bind(row.user_id).run();
-  const membership = await resolveActiveMembership(env.DB, row.user_id);
+  if (!consumed) throw new ApiError(400, "invalid_token", "This verification link is invalid or has expired.");
+  await env.DB.prepare("UPDATE users SET email_verified = 1 WHERE id = ?").bind(consumed.userId).run();
+  const membership = await resolveActiveMembership(env.DB, consumed.userId);
   await recordAudit(env.DB, {
     organizationId: membership?.tenantId ?? null,
     actorType: "user",
-    actorUserId: row.user_id,
+    actorUserId: consumed.userId,
     action: "auth.email_verified",
     resourceType: "user",
-    resourceId: row.user_id
+    resourceId: consumed.userId
   });
   return json({ ok: true, message: "Email verified." });
 }

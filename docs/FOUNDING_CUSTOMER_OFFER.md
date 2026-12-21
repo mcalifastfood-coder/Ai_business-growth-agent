@@ -1,49 +1,59 @@
 # Founding 100 annual launch offer
 
-Status: **decision helper and tests only; not a live checkout or entitlement system**.
+Status: **implemented in the Worker, admin panel, and billing API; migration `0005_founding_offer_payments.sql` has not been applied to the live D1 database yet.**
 
 ## Commercial offer
 
 - Product: AI Business Growth Agent — Founding Company annual access.
-- Price: USD 149, one-time payment.
-- Capacity: first 100 companies with verified, completed payments.
-- Term: 365 days from the confirmed payment timestamp.
-- Renewal: none; any renewal requires a separate customer purchase and clear notice.
-- Payment URL supplied by the owner: https://www.paypal.com/paypalme/Sellbird/149USD
+- Price: USD 149, one-time payment (`amount_minor = 14900`).
+- Term: 365 days from the verified payment timestamp.
+- Renewal: none. No auto-renew. When access expires the workspace returns to its stored plan (Starter by default).
+- Capacity: first 100 companies with merchant-verified, completed payments. Public availability is derived only from persisted completed ledger rows.
+- Entitlement: Agency-level monthly limits (10,000 prospects, 2,500 drafts, 500 reports, 5,000 AI runs) while the Founding access is active.
+- Payment URL: https://www.paypal.com/paypalme/Sellbird/149USD
 
-## Counting rules
+## PayPal.Me limitation and verification policy
 
-A seat may count only when a trusted server-side reconciliation process has verified the provider transaction and stored a completed payment record with the exact offer code, USD currency, and 14,900 minor units. Pending, denied, reversed, refunded, malformed, unverified, and duplicate transaction records must not consume a seat.
+PayPal.Me is a fixed-amount request link. It does not provide signed webhooks or an automatic transaction lookup for this application. Therefore:
 
-The public remaining-seat number must be derived from authoritative persisted records. Never use a browser counter, client-submitted payment status, a return URL, or a screenshot as proof of payment.
+1. A browser redirect, receipt screenshot, or submitted claim is **never** proof of payment.
+2. After paying, the workspace owner copies the PayPal transaction ID and submits it in Billing. This creates a ledger row with status `review`. It grants no plan, seat, or entitlement.
+3. An authorized operator (`ADMIN_API_KEY`) opens the merchant PayPal account, matches the transaction ID, confirms the amount is USD 149.00, confirms the payment date, and then uses **Super Admin → Payments → Verify payment**. The API requires all three confirmations (`confirmedInPaypal`, `amountMatches`, `noAutoRenewAcknowledged`).
+4. Verification promotes the row atomically in one conditional `UPDATE`: it assigns the lowest free seat 1–100, sets `verified_at`, `verified_by`, `access_starts_at = paid_at`, `access_expires_at = paid_at + 365 days`, and issues one paid invoice (`billing_invoices`).
+5. If 100 completed seats exist, verification and new claims fail with `offer_sold_out`.
+6. A verified refund, reversal, or dispute is recorded with **Release seat** (`status` = `refunded`, `reversed`, or `disputed`). The seat is released for another buyer, the invoice is marked `void`, and the entitlement ends. Historical rows keep their original seat number for audit; a partial unique index reserves only active completed seats.
+7. Every claim, verification, and release writes an audit event without the full transaction ID.
 
-## Required production implementation
+This manual procedure is the documented safe verification path until a PayPal product with server-side event verification is approved and configured by the owner.
 
-1. Choose an approved PayPal product/API path that provides reliable transaction identifiers and event verification for this seller account.
-2. Reconcile PayPal transaction details server-side; verify event authenticity and fetch the transaction from PayPal where supported.
-3. Add a D1 payment ledger with unique provider transaction ID, offer code, amount, currency, status, verified timestamp, and customer/workspace association.
-4. Assign the seat in one atomic D1 transaction or conditional write so concurrent buyers cannot exceed 100.
-5. Process webhook retries idempotently; record refunds, reversals, disputes, and manual review states.
-6. Grant the 365-day entitlement only after the atomic assignment succeeds.
-7. Expose a read-only public availability endpoint that reports remaining seats from the ledger.
-8. Add audit logs, privacy notice, refund/support terms, and tests for race conditions and webhook replay.
-9. Keep the offer closed when 100 valid seats are assigned.
+## API surface
 
-## Important PayPal.Me limitation
+Public:
 
-PayPal.Me is a fixed-amount request link, not a verified webhook integration for this application. It may be used as the manual payment destination during early access, but the application must not automatically grant access from a browser redirect. Until a supported server-side verification workflow is configured, an authorized operator must reconcile each payment against the PayPal account and record it through a protected admin workflow.
+- `GET /api/billing/offer` — offer terms, PayPal.Me URL, availability from ledger rows, verification note.
 
-## Safety
+Authenticated (session + CSRF on unsafe methods):
 
-- No production D1 migration or Worker deployment is performed by this change.
-- No PayPal transaction is created, captured, or refunded.
-- No email or outreach is sent.
-- Never store PayPal credentials or API secrets in source control.
-- A 100-seat cap requires atomic persistence; the pure helper in this branch is not sufficient by itself to prevent concurrent overselling.
+- `GET /api/billing` — effective plan, entitlement, usage, offer, availability, workspace payments (transaction ID masked), invoices.
+- `POST /api/billing/payments/claim` — owner only (`manage_billing`); body `{ paypalTransactionId, paidAt? }`; rate limited 10/hour/workspace; returns `accessGranted: false`.
 
+Admin (`ADMIN_API_KEY`):
 
-## D1 ledger implementation (branch-only)
+- `GET /api/admin/payments` — payments with workspace/owner, availability, paid invoice count.
+- `POST /api/admin/payments/:id/verify` — manual verification; requires the three confirmations; optional `paidAt`, `note`.
+- `POST /api/admin/payments/:id/release` — body `{ status, note? }`.
+- `PATCH /api/admin/organizations/:id/plan` — change stored plan (reference/manual plan management).
 
-An additive migration `0004_founding_offer_payments.sql` and a D1 store helper define the persistence contract. The store helper accepts only a server-verified completed PayPal transaction, validates the exact USD 149 offer, and assigns the lowest free seat from 1–100 in one INSERT statement. Unique provider transaction IDs and a partial unique index on currently completed seat assignments defend against duplicate writes. A verified refund/reversal can release a seat for resale while the historical payment row retains its original seat number for audit. Availability is derived from completed verified ledger rows.
+## Schema
 
-**Not production-connected:** this helper is not called by an HTTP route, does not verify PayPal credentials/events itself, and has not been applied to the live D1 database. A trusted PayPal reconciliation/webhook or authorized manual verification workflow, authenticated customer identity, route authorization, real D1 integration tests, and explicit deployment approval remain required.
+`migrations/0005_founding_offer_payments.sql` (additive):
+
+- `founding_offer_payments` — provider, unique provider transaction ID, offer code, user, organization, amount/currency checks, status (`completed`, `refunded`, `reversed`, `disputed`, `review`), verification fields, paid/access timestamps, seat 1–100, and a CHECK that `completed` rows have verification, seat, and access timestamps.
+- `uq_founding_offer_active_seat` — unique partial index on `seat_number` where `status = 'completed'`.
+- `billing_invoices` — paid/void invoices linked to organization and payment.
+
+The file was renamed from `0004_founding_offer_payments.sql` because `0004_application.sql` already exists and is applied live. See [OPERATIONS_AND_COSTS.md](OPERATIONS_AND_COSTS.md) for the manual verification runbook and deployment steps.
+
+## Tests
+
+`tests/founding-payments.test.js` covers the public offer, claim validation, duplicate protection, admin authorization, manual confirmation requirement, seat assignment, 365-day expiry, invoice creation, entitlement and quota changes, account-deletion protection, release and seat reuse, sold-out closure, plan changes, and admin AI usage. `tests/founding-offer.test.js` and `tests/founding-payment-store.test.js` cover the pure eligibility rules and atomic store contract.

@@ -1,4 +1,4 @@
-const METRICS = new Set(["prospects", "campaignDrafts", "reports"]);
+const METRICS = new Set(["prospects", "campaignDrafts", "reports", "aiRuns"]);
 const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
@@ -28,7 +28,7 @@ export function appendUsageEvent(existingEvents, candidate) {
   }
   validateEvent(candidate, "candidate");
   const ids = new Set();
-  const totals = { prospects: 0, campaignDrafts: 0, reports: 0 };
+  const totals = { prospects: 0, campaignDrafts: 0, reports: 0, aiRuns: 0 };
   for (let i = 0; i < existingEvents.length; i += 1) {
     const event = existingEvents[i];
     validateEvent(event, "existingEvents[" + i + "]");

@@ -1,30 +1,47 @@
 /**
- * Configurable default plan catalog. These values are product configuration,
- * not billing truth: billing is not configured and no payment is collected.
- * Server-side quota checks read this module only; client values are ignored.
+ * Product plan configuration. Monthly plan prices are reference prices:
+ * self-serve monthly billing is not enabled, so no monthly charge is collected.
+ * The live purchase path is the Founding 100 annual offer (one-time $149,
+ * 365 days, first 100 verified companies, no auto-renew) with manual merchant
+ * verification of PayPal.Me payments. Server-side checks read this module only.
  */
 export const PLAN_CATALOG = Object.freeze({
   starter: Object.freeze({
     key: "starter",
     name: "Starter",
     priceMonthlyUsd: 49,
-    quotas: Object.freeze({ prospects: 250, campaignDrafts: 50, reports: 20 })
+    quotas: Object.freeze({ prospects: 250, campaignDrafts: 50, reports: 20, aiRuns: 100 })
   }),
   pro: Object.freeze({
     key: "pro",
     name: "Pro",
     priceMonthlyUsd: 99,
-    quotas: Object.freeze({ prospects: 2500, campaignDrafts: 500, reports: 100 })
+    quotas: Object.freeze({ prospects: 2500, campaignDrafts: 500, reports: 100, aiRuns: 1000 })
   }),
   agency: Object.freeze({
     key: "agency",
     name: "Agency",
     priceMonthlyUsd: 499,
-    quotas: Object.freeze({ prospects: 10000, campaignDrafts: 2500, reports: 500 })
+    quotas: Object.freeze({ prospects: 10000, campaignDrafts: 2500, reports: 500, aiRuns: 5000 })
   })
 });
 
 export const DEFAULT_PLAN = "starter";
+
+export const FOUNDING_OFFER = Object.freeze({
+  code: "FOUNDING_100_ANNUAL",
+  name: "Founding 100 annual access",
+  priceUsd: 149,
+  amountMinor: 14900,
+  currency: "USD",
+  accessDays: 365,
+  capacity: 100,
+  autoRenew: false,
+  monthlySelfServe: false,
+  paymentUrl: "https://www.paypal.com/paypalme/Sellbird/149USD",
+  verification: "manual_merchant_verification",
+  grantsPlan: "agency"
+});
 
 export function quotasForPlan(plan) {
   return (PLAN_CATALOG[plan] ?? PLAN_CATALOG[DEFAULT_PLAN]).quotas;
@@ -43,11 +60,20 @@ export function publicPlanCatalog() {
   }));
 }
 
+export function publicFoundingOffer() {
+  return {
+    ...FOUNDING_OFFER,
+    quotas: { ...PLAN_CATALOG[FOUNDING_OFFER.grantsPlan].quotas }
+  };
+}
+
 export function billingStatus() {
   return {
-    configured: false,
-    status: "billing_setup_required",
+    configured: true,
+    status: "founding_offer_manual_verification",
     liveChargesEnabled: false,
-    message: "Billing is not configured. No payment method is collected and paid plans are not active. Plan limits shown are trial defaults."
+    monthlySelfServe: false,
+    verification: FOUNDING_OFFER.verification,
+    message: "Founding 100 annual access: $149 one-time for 365 days, limited to the first 100 verified companies, with no auto-renew. Pay through PayPal.Me, then submit your PayPal transaction ID in Billing. Access is activated only after the merchant verifies the payment against the PayPal account. Monthly Starter, Pro, and Agency prices are reference limits; monthly self-serve billing is not enabled."
   };
 }

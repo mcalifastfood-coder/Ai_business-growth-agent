@@ -13,6 +13,7 @@ import {
   resolveActiveMembership
 } from "../store.js";
 import { normalizePlan } from "../plan-catalog.js";
+import { resolveEffectivePlan } from "../entitlements.js";
 import {
   requireSession, requireAction, requireRole, buildMePayload, clearedAuthCookies, csrfCookieIfMissing
 } from "../session-guard.js";
@@ -55,9 +56,10 @@ export async function handleWorkspaceGet(request, env) {
   const auth = await requireSession(request, env);
   requireAction(auth, "read");
   const { tenantId, role } = auth.principal;
-  const [org, settings, membersResult, invitationsResult, flags] = await Promise.all([
+  const [org, settings, effective, membersResult, invitationsResult, flags] = await Promise.all([
     getOrganization(env.DB, tenantId),
     getOrgSettings(env.DB, tenantId),
+    resolveEffectivePlan(env.DB, tenantId),
     env.DB.prepare(`
       SELECT m.user_id AS userId, m.role, m.status, m.created_at AS createdAt, u.email
       FROM organization_memberships m INNER JOIN users u ON u.id = m.user_id
@@ -74,7 +76,9 @@ export async function handleWorkspaceGet(request, env) {
     organization: {
       id: org.id,
       name: org.name,
-      plan: normalizePlan(org.plan),
+      plan: effective.plan,
+      planSource: effective.source,
+      entitlement: effective.entitlement,
       createdAt: org.created_at,
       role
     },
@@ -527,6 +531,15 @@ export async function handleAccountDelete(request, env) {
   const valid = await verifyPassword(typeof body.password === "string" ? body.password : "", user.password_hash);
   if (!valid) throw new ApiError(401, "invalid_password", "Password is incorrect.");
 
+  // Payment records are retained for accounting and tax obligations and are
+  // linked to the user with ON DELETE RESTRICT. Such accounts cannot be deleted in-app.
+  const paymentRecord = await env.DB.prepare(
+    "SELECT id FROM founding_offer_payments WHERE user_id = ? LIMIT 1"
+  ).bind(userId).first();
+  if (paymentRecord) {
+    throw new ApiError(409, "payment_records_exist", "This account has payment records. Contact support to delete it so payment records can be retained as required by law.");
+  }
+
   const membershipsResult = await env.DB.prepare(
     "SELECT organization_id, role FROM organization_memberships WHERE user_id = ?"
   ).bind(userId).all();
@@ -549,6 +562,7 @@ export async function handleAccountDelete(request, env) {
       for (const table of [
         "organization_invitations", "prospect_notes", "prospect_activities", "campaign_messages",
         "follow_up_tasks", "suppressions", "organization_usage", "growth_campaigns", "prospects",
+        "ai_workflow_steps", "ai_agent_runs", "ai_workflows", "billing_invoices",
         "organization_settings", "organization_memberships"
       ]) {
         statements.push(env.DB.prepare(`DELETE FROM ${table} WHERE organization_id = ?`).bind(orgId));
@@ -563,6 +577,8 @@ export async function handleAccountDelete(request, env) {
       statements.push(env.DB.prepare("UPDATE growth_campaigns SET created_by_user_id = ? WHERE organization_id = ? AND created_by_user_id = ?").bind(replacementOwner, orgId, userId));
       statements.push(env.DB.prepare("UPDATE follow_up_tasks SET created_by_user_id = ? WHERE organization_id = ? AND created_by_user_id = ?").bind(replacementOwner, orgId, userId));
       statements.push(env.DB.prepare("UPDATE prospect_notes SET author_user_id = ? WHERE organization_id = ? AND author_user_id = ?").bind(replacementOwner, orgId, userId));
+      statements.push(env.DB.prepare("UPDATE ai_workflows SET created_by_user_id = ? WHERE organization_id = ? AND created_by_user_id = ?").bind(replacementOwner, orgId, userId));
+      statements.push(env.DB.prepare("UPDATE ai_agent_runs SET user_id = NULL WHERE organization_id = ? AND user_id = ?").bind(orgId, userId));
       statements.push(env.DB.prepare("DELETE FROM organization_memberships WHERE organization_id = ? AND user_id = ?").bind(orgId, userId));
     }
   }

@@ -5,8 +5,14 @@ import { recordAudit } from "../audit.js";
 import { emailDeliveryStatus } from "../email-provider.js";
 import { isValidId, readPlatformFlags } from "../store.js";
 import { requireSession } from "../session-guard.js";
+import { aiStatus } from "../ai-client.js";
 
-const REQUIRED_TABLES = ["users", "organizations", "organization_memberships", "organization_invitations", "auth_sessions", "prospects", "growth_campaigns", "campaign_messages", "follow_up_tasks", "suppressions", "audit_logs", "organization_usage", "auth_tokens"];
+const REQUIRED_TABLES = [
+  "users", "organizations", "organization_memberships", "organization_invitations", "auth_sessions",
+  "prospects", "growth_campaigns", "campaign_messages", "follow_up_tasks", "suppressions", "audit_logs",
+  "organization_usage", "auth_tokens", "founding_offer_payments", "billing_invoices",
+  "ai_workflows", "ai_workflow_steps", "ai_agent_runs"
+];
 
 async function requireAdmin(request, env) {
   await enforceRateLimit(env, { bucket: "admin_ip", key: clientIp(request), limit: 120, windowSeconds: 900 });
@@ -49,7 +55,11 @@ export async function handleAdminOverview(request, env) {
         (SELECT COUNT(*) FROM campaign_messages) AS campaignMessages,
         (SELECT COUNT(*) FROM follow_up_tasks) AS tasks,
         (SELECT COUNT(*) FROM suppressions) AS suppressions,
-        (SELECT COUNT(*) FROM prospect_activities WHERE type = 'incoming_reply') AS replies
+        (SELECT COUNT(*) FROM prospect_activities WHERE type = 'incoming_reply') AS replies,
+        (SELECT COUNT(*) FROM founding_offer_payments WHERE status = 'completed') AS foundingPaid,
+        (SELECT COUNT(*) FROM founding_offer_payments WHERE status = 'review') AS foundingClaims,
+        (SELECT COUNT(*) FROM ai_workflows) AS aiWorkflows,
+        (SELECT COUNT(*) FROM ai_agent_runs) AS aiRuns
     `).first(),
     env.DB.prepare("SELECT COUNT(*) AS total FROM auth_sessions WHERE revoked_at IS NULL AND expires_at > ?").bind(nowIso).first(),
     env.DB.prepare("SELECT COUNT(*) AS total FROM audit_logs").first(),
@@ -60,7 +70,7 @@ export async function handleAdminOverview(request, env) {
   ]);
   const presentTables = new Set((tables?.results ?? []).map((row) => row.name));
   const missingTables = REQUIRED_TABLES.filter((name) => !presentTables.has(name));
-  const usage = { prospects: 0, campaignDrafts: 0, reports: 0 };
+  const usage = { prospects: 0, campaignDrafts: 0, reports: 0, aiRuns: 0 };
   for (const row of usageRows?.results ?? []) usage[row.metric] = Number(row.used ?? 0);
   return json({
     system: {
@@ -82,7 +92,11 @@ export async function handleAdminOverview(request, env) {
       suppressions: Number(counts?.suppressions ?? 0),
       replies: Number(counts?.replies ?? 0),
       activeSessions: Number(activeSessions?.total ?? 0),
-      auditEvents: Number(auditCount?.total ?? 0)
+      auditEvents: Number(auditCount?.total ?? 0),
+      foundingPaid: Number(counts?.foundingPaid ?? 0),
+      foundingClaims: Number(counts?.foundingClaims ?? 0),
+      aiWorkflows: Number(counts?.aiWorkflows ?? 0),
+      aiRuns: Number(counts?.aiRuns ?? 0)
     },
     usageThisMonth: { month, ...usage },
     controls: {
@@ -91,9 +105,10 @@ export async function handleAdminOverview(request, env) {
       available: flags.available
     },
     integrations: {
-      ai: "not_configured",
+      ai: aiStatus(env).configured ? "configured" : "not_configured",
+      aiModel: aiStatus(env).model,
       email: email.configured ? "configured" : "not_configured",
-      payments: "not_configured",
+      payments: "manual_paypal_verification",
       durableAgent: env.GROWTH_AGENT ? "configured" : "not_configured"
     }
   });
@@ -117,7 +132,7 @@ export async function handleAdminOrganizations(request, env, url) {
   ).bind(month).all();
   const usageByOrg = new Map();
   for (const row of usageResult?.results ?? []) {
-    if (!usageByOrg.has(row.organization_id)) usageByOrg.set(row.organization_id, { prospects: 0, campaignDrafts: 0, reports: 0 });
+    if (!usageByOrg.has(row.organization_id)) usageByOrg.set(row.organization_id, { prospects: 0, campaignDrafts: 0, reports: 0, aiRuns: 0 });
     usageByOrg.get(row.organization_id)[row.metric] = Number(row.used ?? 0);
   }
   return json({
@@ -132,7 +147,7 @@ export async function handleAdminOrganizations(request, env, url) {
       prospects: Number(row.prospects ?? 0),
       campaigns: Number(row.campaigns ?? 0),
       tasks: Number(row.tasks ?? 0),
-      usage: usageByOrg.get(row.id) ?? { prospects: 0, campaignDrafts: 0, reports: 0 }
+      usage: usageByOrg.get(row.id) ?? { prospects: 0, campaignDrafts: 0, reports: 0, aiRuns: 0 }
     }))
   });
 }
@@ -252,4 +267,4 @@ export async function handleAdminVerifyUser(request, env, userId) {
   return json({ ok: true, userId, emailVerified: true });
 }
 
-export { requireSession };
+export { requireSession, requireAdmin };

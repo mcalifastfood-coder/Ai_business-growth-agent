@@ -57,22 +57,39 @@ export const ADMIN_JS = String.raw`
           '<div class="metric"><small>Tasks</small><strong>' + c.tasks + "</strong></div>" +
           '<div class="metric"><small>Suppressions</small><strong>' + c.suppressions + "</strong></div>" +
           '<div class="metric"><small>Replies</small><strong>' + c.replies + "</strong></div>" +
-          '<div class="metric"><small>Active sessions</small><strong>' + c.activeSessions + "</strong></div></div>" +
+          '<div class="metric"><small>Active sessions</small><strong>' + c.activeSessions + "</strong></div>" +
+          '<div class="metric"><small>Founding seats verified</small><strong>' + c.foundingPaid + "</strong></div>" +
+          '<div class="metric"><small>Payment claims pending</small><strong>' + c.foundingClaims + "</strong></div>" +
+          '<div class="metric"><small>AI workflows</small><strong>' + c.aiWorkflows + "</strong></div>" +
+          '<div class="metric"><small>AI agent runs</small><strong>' + c.aiRuns + "</strong></div></div>" +
           '<div class="grid grid-2"><section class="panel"><h3>System health</h3><ul class="list">' +
           "<li>Database: <strong>" + esc(data.system.database) + "</strong></li><li>KV: <strong>" + esc(data.system.kv) + "</strong></li>" +
           "<li>Durable agent: <strong>" + esc(data.system.durableAgent) + "</strong></li><li>Schema: <strong>" + esc(data.system.schema) + "</strong>" + (data.system.missingTables.length ? " (" + esc(data.system.missingTables.join(", ")) + ")" : "") + "</li>" +
           "<li>Outreach pause: <strong>" + (data.controls.outreachPaused ? "paused" : "active") + "</strong></li><li>Background jobs: <strong>" + (data.controls.jobsPaused ? "paused" : "active") + "</strong></li></ul></section>" +
           '<section class="panel"><h3>Integrations (status only, no secrets)</h3><ul class="list">' +
-          "<li>AI: " + esc(data.integrations.ai) + "</li><li>Email: " + esc(data.integrations.email) + "</li><li>Payments: " + esc(data.integrations.payments) + "</li><li>Durable agent: " + esc(data.integrations.durableAgent) + "</li></ul>" +
+          "<li>AI: " + esc(data.integrations.ai) + " (model: " + esc(data.integrations.aiModel) + ")</li><li>Email: " + esc(data.integrations.email) + "</li><li>Payments: " + esc(data.integrations.payments) + "</li><li>Durable agent: " + esc(data.integrations.durableAgent) + "</li></ul>" +
           "<p class=\"muted small\">Usage " + esc(data.usageThisMonth.month) + ": prospects " + data.usageThisMonth.prospects + ", drafts " + data.usageThisMonth.campaignDrafts + ", reports " + data.usageThisMonth.reports + ". Audit events: " + c.auditEvents + ".</p></section></div>";
       } else if (currentTab === "organizations") {
         var orgs = await adminApi("/api/admin/organizations?limit=100");
         content.innerHTML = "<h3>Organizations (usage for " + esc(orgs.month) + ")</h3>" + table(
-          ["Organization", "Plan", "Owner", "Members", "Prospects", "Campaigns", "Usage (prospects / drafts / reports)"],
+          ["Organization", "Plan", "Owner", "Members", "Prospects", "Campaigns", "Usage (prospects / drafts / reports / AI runs)", "Change plan"],
           orgs.organizations.map(function (o) {
-            return ["<strong>" + esc(o.name) + '</strong><br><span class="muted small">' + esc(o.id) + "</span>", esc(o.plan), esc(o.ownerEmail || "—"), o.activeMembers, o.prospects, o.campaigns, o.usage.prospects + " / " + o.usage.campaignDrafts + " / " + o.usage.reports];
+            var select = '<select data-plan-for="' + esc(o.id) + '"><option value="starter"' + (o.plan === "starter" ? " selected" : "") + '>starter</option><option value="pro"' + (o.plan === "pro" ? " selected" : "") + '>pro</option><option value="agency"' + (o.plan === "agency" ? " selected" : "") + '>agency</option></select> <button class="btn btn-secondary btn-small" type="button" data-plan-set="' + esc(o.id) + '">Save</button>';
+            return ["<strong>" + esc(o.name) + '</strong><br><span class="muted small">' + esc(o.id) + "</span>", esc(o.plan), esc(o.ownerEmail || "—"), o.activeMembers, o.prospects, o.campaigns, o.usage.prospects + " / " + o.usage.campaignDrafts + " / " + o.usage.reports + " / " + (o.usage.aiRuns || 0), select];
           })
-        );
+        ) + '<p class="muted small">Founding 100 access grants Agency limits until it expires, even if the stored plan is lower.</p>';
+        var planButtons = content.querySelectorAll("[data-plan-set]");
+        for (var pj = 0; pj < planButtons.length; pj++) {
+          planButtons[pj].addEventListener("click", async function (ev) {
+            var orgId = ev.currentTarget.getAttribute("data-plan-set");
+            var selectEl = content.querySelector('[data-plan-for="' + orgId + '"]');
+            if (!selectEl) return;
+            try {
+              var res = await adminApi("/api/admin/organizations/" + encodeURIComponent(orgId) + "/plan", { method: "PATCH", body: { plan: selectEl.value } });
+              message(res.message || "Plan updated.", "ok"); loadTab();
+            } catch (err) { message(err.message, "error"); }
+          });
+        }
       } else if (currentTab === "users") {
         var users = await adminApi("/api/admin/users?limit=100");
         content.innerHTML = "<h3>Users</h3>" + table(
@@ -89,6 +106,63 @@ export const ADMIN_JS = String.raw`
             catch (err) { message(err.message, "error"); }
           });
         }
+      } else if (currentTab === "payments") {
+        var pay = await adminApi("/api/admin/payments?limit=200");
+        content.innerHTML = '<div class="alert alert-info">Founding 100 seats: ' + pay.availability.confirmedPaid + ' / ' + pay.availability.capacity + ' verified, ' + pay.availability.remaining + ' remaining. Paid invoices: ' + pay.paidInvoices + '.</div>' +
+          '<p class="muted small">Manual PayPal.Me verification: before clicking Verify, open the merchant PayPal account and match the transaction ID, amount USD 149.00, and payment date. Clicking Verify is your attestation that you checked all three. A claim never grants access on its own.</p>' +
+          table(["Submitted", "Workspace", "Owner", "PayPal transaction ID", "Status", "Seat", "Access until", "Actions"],
+            pay.payments.map(function (p) {
+              var actions = "";
+              if (p.status === "review") actions += '<button class="btn btn-small" type="button" data-pay-verify="' + esc(p.id) + '">Verify payment</button> ';
+              if (p.status === "completed") actions += '<button class="btn btn-danger btn-small" type="button" data-pay-release="' + esc(p.id) + '">Release seat</button>';
+              return [esc(fmt(p.createdAt)), esc(p.organizationName || "—") + '<br><span class="muted small">' + esc(p.organizationId || "") + '</span>', esc(p.ownerEmail || "—"), '<span class="code-box">' + esc(p.providerTransactionId) + '</span><br><span class="muted small">Paid claim: ' + esc(fmt(p.paidAt)) + '</span>', statusBadge(p.status), p.seatNumber === null ? "—" : p.seatNumber, p.accessExpiresAt ? esc(fmt(p.accessExpiresAt)) : "—", actions];
+            })
+          );
+        var verifyButtons = content.querySelectorAll("[data-pay-verify]");
+        for (var vj = 0; vj < verifyButtons.length; vj++) {
+          verifyButtons[vj].addEventListener("click", async function (ev) {
+            var id = ev.currentTarget.getAttribute("data-pay-verify");
+            var paidAt = window.prompt("Optional: verified PayPal payment date-time in ISO format (leave empty to use the claimed date)", "");
+            if (paidAt === null) return;
+            var note = window.prompt("Verification note (optional)", "") || "";
+            var ok = window.confirm("Confirm ALL three checks: (1) I matched this transaction ID in the merchant PayPal account, (2) the amount received is USD 149.00, (3) Founding 100 is one-time with no auto-renew. Grant the seat?");
+            if (!ok) return;
+            try {
+              var body = { confirmedInPaypal: true, amountMatches: true, noAutoRenewAcknowledged: true, note: note };
+              if (paidAt.trim()) body.paidAt = paidAt.trim();
+              var res = await adminApi("/api/admin/payments/" + encodeURIComponent(id) + "/verify", { method: "POST", body: body });
+              message(res.message, "ok"); loadTab();
+            } catch (err) { message(err.message, "error"); }
+          });
+        }
+        var releaseButtons = content.querySelectorAll("[data-pay-release]");
+        for (var rj = 0; rj < releaseButtons.length; rj++) {
+          releaseButtons[rj].addEventListener("click", async function (ev) {
+            var id = ev.currentTarget.getAttribute("data-pay-release");
+            var status = window.prompt("Release status: refunded, reversed, or disputed", "refunded");
+            if (!status) return;
+            var rnote = window.prompt("Note (optional)", "") || "";
+            if (!window.confirm("Release this seat, void the invoice, and end Founding access for this workspace?")) return;
+            try {
+              var res = await adminApi("/api/admin/payments/" + encodeURIComponent(id) + "/release", { method: "POST", body: { status: status.trim(), note: rnote } });
+              message(res.message, "ok"); loadTab();
+            } catch (err) { message(err.message, "error"); }
+          });
+        }
+      } else if (currentTab === "ai") {
+        var ai = await adminApi("/api/admin/ai-usage");
+        var t = ai.totals;
+        content.innerHTML = '<div class="metric-grid">' +
+          '<div class="metric"><small>Agent runs</small><strong>' + t.runs + '</strong></div>' +
+          '<div class="metric"><small>Completed</small><strong>' + t.completed + '</strong></div>' +
+          '<div class="metric"><small>Failed</small><strong>' + t.failed + '</strong></div>' +
+          '<div class="metric"><small>Estimated tokens</small><strong>' + t.estimatedTokens + '</strong></div>' +
+          '<div class="metric"><small>Avg latency (ms)</small><strong>' + t.avgLatencyMs + '</strong></div>' +
+          '<div class="metric"><small>Workflows (done / failed / active)</small><strong>' + ai.workflows.completed + " / " + ai.workflows.failed + " / " + ai.workflows.inProgress + '</strong></div></div>' +
+          '<div class="grid grid-2"><section class="panel"><h3>By agent and model</h3>' + table(["Agent", "Model", "Runs", "Failed", "Est. tokens", "Avg ms"], (ai.byAgent || []).map(function (a) { return [esc(a.agentKey), esc(a.model), a.runs, a.failed, a.estimatedTokens, a.avgLatencyMs]; })) + '</section>' +
+          '<section class="panel"><h3>By workspace</h3>' + table(["Workspace", "Runs", "Failed", "Est. tokens"], (ai.byOrganization || []).map(function (o) { return [esc(o.organizationName || o.organizationId), o.runs, o.failed, o.estimatedTokens]; })) + '</section></div>' +
+          '<section class="panel" style="margin-top:16px"><h3>Recent failures</h3>' + table(["Time", "Workspace", "Agent", "Model", "Error code", "Latency ms"], (ai.recentFailures || []).map(function (f) { return [esc(fmt(f.createdAt)), esc(f.organizationId), esc(f.agentKey), esc(f.model), esc(f.errorCode || "—"), f.latencyMs]; })) + '</section>' +
+          '<p class="muted small">' + esc(ai.tokenNote) + ' Month ' + esc(ai.month) + ' metered AI runs: ' + ai.monthUsage.used + '. Cloudflare Observability logs carry request ids, status, duration, and error names; no secrets or prospect data are logged.</p>';
       } else if (currentTab === "audit") {
         var audit = await adminApi("/api/admin/audit?limit=200");
         content.innerHTML = "<h3>Audit events</h3>" + table(

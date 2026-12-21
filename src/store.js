@@ -116,7 +116,7 @@ export async function consumeUsage(db, { organizationId, metric, quantity = 1, p
 }
 
 export async function getUsageMap(db, organizationId, month = utcMonth()) {
-  const usage = { prospects: 0, campaignDrafts: 0, reports: 0 };
+  const usage = { prospects: 0, campaignDrafts: 0, reports: 0, aiRuns: 0 };
   const result = await db.prepare(
     "SELECT metric, used FROM organization_usage WHERE organization_id = ? AND month = ?"
   ).bind(organizationId, month).all();

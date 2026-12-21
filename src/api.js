@@ -5,6 +5,8 @@ import * as workspaceHandlers from "./handlers/workspace.js";
 import * as prospectHandlers from "./handlers/prospects.js";
 import * as campaignHandlers from "./handlers/campaigns.js";
 import * as adminHandlers from "./handlers/admin.js";
+import * as aiHandlers from "./handlers/ai.js";
+import * as paymentHandlers from "./handlers/payments.js";
 
 function decodeSegment(value) {
   try {
@@ -103,6 +105,20 @@ async function route(request, env, url, method, path) {
   // ---- Overview ----
   if (method === "GET" && path === "/api/overview") return prospectHandlers.handleOverview(request, env, url);
 
+  // ---- AI agents and durable workflows (Cloudflare Workers AI + Agents SDK) ----
+  if (method === "POST" && path === "/api/ai/workflows") return aiHandlers.handleAiWorkflowCreate(request, env);
+  if (method === "GET" && path === "/api/ai/workflows") return aiHandlers.handleAiWorkflowsList(request, env);
+  const aiResumeId = matchId(path, /^\/api\/ai\/workflows\/([^/]+)\/resume$/);
+  if (method === "POST" && aiResumeId !== null) return aiHandlers.handleAiWorkflowResume(request, env, aiResumeId);
+  const aiWorkflowId = matchId(path, /^\/api\/ai\/workflows\/([^/]+)$/);
+  if (method === "GET" && aiWorkflowId !== null) return aiHandlers.handleAiWorkflowDetail(request, env, aiWorkflowId);
+  if (method === "POST" && path === "/api/ai/extract") return aiHandlers.handleAiExtractionPreview(request, env);
+
+  // ---- Billing: Founding 100 offer, payment claims, invoices ----
+  if (method === "GET" && path === "/api/billing/offer") return paymentHandlers.handleFoundingOffer(request, env);
+  if (method === "GET" && path === "/api/billing") return paymentHandlers.handleBillingSummary(request, env);
+  if (method === "POST" && path === "/api/billing/payments/claim") return paymentHandlers.handlePaymentClaim(request, env);
+
   // ---- Prospects ----
   if (method === "GET" && path === "/api/leads") return prospectHandlers.handleProspectsList(request, env, url);
   if (method === "POST" && path === "/api/leads") return prospectHandlers.handleProspectCreate(request, env);
@@ -158,6 +174,14 @@ async function route(request, env, url, method, path) {
   if (method === "POST" && path === "/api/admin/controls") return adminHandlers.handleAdminControlsUpdate(request, env);
   const adminVerifyId = matchId(path, /^\/api\/admin\/users\/([^/]+)\/verify-email$/);
   if (method === "POST" && adminVerifyId !== null) return adminHandlers.handleAdminVerifyUser(request, env, adminVerifyId);
+  if (method === "GET" && path === "/api/admin/payments") return paymentHandlers.handleAdminPaymentsList(request, env, url);
+  const adminPaymentVerifyId = matchId(path, /^\/api\/admin\/payments\/([^/]+)\/verify$/);
+  if (method === "POST" && adminPaymentVerifyId !== null) return paymentHandlers.handleAdminPaymentVerify(request, env, adminPaymentVerifyId);
+  const adminPaymentReleaseId = matchId(path, /^\/api\/admin\/payments\/([^/]+)\/release$/);
+  if (method === "POST" && adminPaymentReleaseId !== null) return paymentHandlers.handleAdminPaymentRelease(request, env, adminPaymentReleaseId);
+  const adminOrgPlanId = matchId(path, /^\/api\/admin\/organizations\/([^/]+)\/plan$/);
+  if (method === "PATCH" && adminOrgPlanId !== null) return paymentHandlers.handleAdminOrganizationPlan(request, env, adminOrgPlanId);
+  if (method === "GET" && path === "/api/admin/ai-usage") return paymentHandlers.handleAdminAiUsage(request, env, url);
 
   throw new ApiError(404, "not_found", "Not found");
 }

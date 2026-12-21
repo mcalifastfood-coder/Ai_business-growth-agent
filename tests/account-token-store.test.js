@@ -1,62 +1,79 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { issueAccountToken, consumeAccountToken } from "../src/account-token-store.js";
+import { readFile } from "node:fs/promises";
+import { issueAccountToken, consumeAccountToken, revokeAccountTokens } from "../src/account-token-store.js";
+import { createTestEnv } from "./helpers/harness.js";
 
-function fakeDb({ row = null, success = true } = {}) {
-  const calls = [];
-  return { calls, prepare(sql) { return { bind(...args) { calls.push({ sql, args }); return {
-    async run() { return { success }; }, async first() { return row; }
-  }; } }; } };
+async function userIn(env) {
+  const now = new Date().toISOString();
+  await env.DB.prepare("INSERT INTO users (id, email, password_hash, plan, created_at, email_verified, active_organization_id) VALUES ('usr_token1', 'tokens@test-mail.invalid', 'x', 'free', ?, 0, NULL)").bind(now).run();
 }
 
-test("issue persists only a token digest and returns the raw token once", async () => {
-  const db = fakeDb();
-  const issued = await issueAccountToken(db, { userId: "user-1", purpose: "email_verification", now: 1797876000000, ttlSeconds: 900 });
+test("issue persists only a SHA-256 digest in the unified auth_tokens table and returns the raw token once", async () => {
+  const env = createTestEnv();
+  await userIn(env);
+  const issued = await issueAccountToken(env.DB, { userId: "usr_token1", purpose: "verify_email", now: 1797876000000, ttlSeconds: 900 });
   assert.match(issued.token, /^[A-Za-z0-9_-]{43}$/);
-  assert.equal(issued.purpose, "email_verification");
-  assert.equal(db.calls.length, 1);
-  assert.match(db.calls[0].sql, /INSERT INTO account_tokens/);
-  assert.equal(db.calls[0].args[1], "user-1");
-  assert.equal(db.calls[0].args[2], "email_verification");
-  assert.notEqual(db.calls[0].args[3], issued.token);
-  assert.equal(db.calls[0].args[5], issued.expiresAt);
+  assert.equal(issued.purpose, "verify_email");
+  const row = await env.DB.prepare("SELECT user_id, purpose, token_hash, consumed_at, expires_at FROM auth_tokens WHERE user_id = 'usr_token1'").first();
+  assert.equal(row.purpose, "verify_email");
+  assert.equal(row.consumed_at, null);
+  assert.notEqual(row.token_hash, issued.token);
+  assert.equal(row.token_hash.length, 64);
+  assert.equal(row.expires_at, issued.expiresAt);
 });
 
 test("issue rejects invalid identity, purpose, and lifetime before writing", async () => {
-  const db = fakeDb();
-  await assert.rejects(issueAccountToken(db, { userId: "../bad", purpose: "password_reset" }), /invalid_user_id/);
-  await assert.rejects(issueAccountToken(db, { userId: "user-1", purpose: "admin_login" }), /invalid_account_token_purpose/);
-  await assert.rejects(issueAccountToken(db, { userId: "user-1", purpose: "password_reset", ttlSeconds: 30 }), /invalid_account_token_lifetime/);
-  assert.equal(db.calls.length, 0);
+  const env = createTestEnv();
+  await userIn(env);
+  await assert.rejects(issueAccountToken(env.DB, { userId: "../bad", purpose: "reset_password" }), /invalid_user_id/);
+  await assert.rejects(issueAccountToken(env.DB, { userId: "usr_token1", purpose: "admin_login" }), /invalid_account_token_purpose/);
+  await assert.rejects(issueAccountToken(env.DB, { userId: "usr_token1", purpose: "reset_password", ttlSeconds: 30 }), /invalid_account_token_lifetime/);
+  const count = await env.DB.prepare("SELECT COUNT(*) AS total FROM auth_tokens").first();
+  assert.equal(Number(count.total), 0);
 });
 
-test("consume uses one atomic conditional update", async () => {
-  const db = fakeDb({ row: { user_id: "user-1", purpose: "password_reset", expires_at: "2027-01-01T00:00:00.000Z" } });
-  const result = await consumeAccountToken(db, { token: "A".repeat(43), purpose: "password_reset", now: 1797876000000 });
-  assert.equal(result.userId, "user-1");
-  assert.match(db.calls[0].sql, /UPDATE account_tokens/);
-  assert.match(db.calls[0].sql, /consumed_at IS NULL/);
-  assert.match(db.calls[0].sql, /expires_at > \?/);
-  assert.match(db.calls[0].sql, /RETURNING user_id, purpose, expires_at/);
+test("consume atomically marks a single unexpired token and rejects reuse, wrong purpose, and expiry", async () => {
+  const env = createTestEnv();
+  await userIn(env);
+  const issued = await issueAccountToken(env.DB, { userId: "usr_token1", purpose: "reset_password", now: 1797876000000, ttlSeconds: 900 });
+  const wrongPurpose = await consumeAccountToken(env.DB, { token: issued.token, purpose: "verify_email", now: 1797876100000 });
+  assert.equal(wrongPurpose, null);
+  const expired = await consumeAccountToken(env.DB, { token: issued.token, purpose: "reset_password", now: 1797877000000 });
+  assert.equal(expired, null);
+  const consumed = await consumeAccountToken(env.DB, { token: issued.token, purpose: "reset_password", now: 1797876100000 });
+  assert.equal(consumed.userId, "usr_token1");
+  assert.equal(consumed.purpose, "reset_password");
+  const replay = await consumeAccountToken(env.DB, { token: issued.token, purpose: "reset_password", now: 1797876200000 });
+  assert.equal(replay, null);
+  const row = await env.DB.prepare("SELECT consumed_at FROM auth_tokens WHERE user_id = 'usr_token1'").first();
+  assert.ok(row.consumed_at);
 });
 
-test("consume returns null for unknown, expired, reused, or wrong-purpose tokens", async () => {
-  const db = fakeDb();
-  const result = await consumeAccountToken(db, { token: "B".repeat(43), purpose: "email_verification", now: 1797876000000 });
-  assert.equal(result, null);
+test("revokeAccountTokens invalidates outstanding tokens for one purpose only", async () => {
+  const env = createTestEnv();
+  await userIn(env);
+  const verify = await issueAccountToken(env.DB, { userId: "usr_token1", purpose: "verify_email", now: 1797876000000, ttlSeconds: 900 });
+  const reset = await issueAccountToken(env.DB, { userId: "usr_token1", purpose: "reset_password", now: 1797876000000, ttlSeconds: 900 });
+  await revokeAccountTokens(env.DB, { userId: "usr_token1", purpose: "verify_email", now: 1797876100000 });
+  assert.equal(await consumeAccountToken(env.DB, { token: verify.token, purpose: "verify_email", now: 1797876200000 }), null);
+  assert.equal((await consumeAccountToken(env.DB, { token: reset.token, purpose: "reset_password", now: 1797876200000 })).userId, "usr_token1");
 });
 
 test("consume rejects malformed token without database access", async () => {
-  const db = fakeDb();
-  await assert.rejects(consumeAccountToken(db, { token: "not-a-token", purpose: "password_reset" }), /invalid_account_token/);
-  assert.equal(db.calls.length, 0);
+  const calls = [];
+  const db = { prepare(sql) { calls.push(sql); return { bind() { return { async first() { return null; } }; } }; } };
+  await assert.rejects(consumeAccountToken(db, { token: "not-a-token", purpose: "reset_password" }), /invalid_account_token/);
+  assert.equal(calls.length, 0);
 });
 
-test("schema enforces allowed purposes, unique hashes, expiry and user ownership", async () => {
-  const { readFile } = await import("node:fs/promises");
-  const sql = await readFile(new URL("../migrations/0005_account_tokens.sql", import.meta.url), "utf8");
-  assert.ok(sql.includes("purpose IN (" + String.fromCharCode(39) + "email_verification" + String.fromCharCode(39) + ", " + String.fromCharCode(39) + "password_reset" + String.fromCharCode(39) + ")"));
+test("single auth_tokens schema enforces allowed purposes, unique hashes, expiry and user ownership", async () => {
+  const sql = await readFile(new URL("../migrations/0004_application.sql", import.meta.url), "utf8");
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS auth_tokens/);
+  assert.match(sql, /purpose TEXT NOT NULL CHECK \(purpose IN \('verify_email', 'reset_password'\)\)/);
   assert.match(sql, /token_hash TEXT NOT NULL UNIQUE/);
   assert.match(sql, /expires_at TEXT NOT NULL/);
-  assert.ok(sql.includes("FOREIGN KEY (user_id) REFERENCES users(id)"));
+  assert.match(sql, /FOREIGN KEY \(user_id\) REFERENCES users\(id\) ON DELETE CASCADE/);
+  const other = await readFile(new URL("../migrations/0005_founding_offer_payments.sql", import.meta.url), "utf8");
+  assert.doesNotMatch(other, /CREATE TABLE[^;]*tokens/i);
 });

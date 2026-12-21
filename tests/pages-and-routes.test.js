@@ -28,7 +28,12 @@ test("public marketing pages include features, workflow, pricing, FAQ, legal, co
   assert.match(html, /\$99/);
   assert.match(html, /\$499/);
   assert.match(html, /does not promise or guarantee leads, sales, or revenue/i);
-  assert.match(html, /Billing setup required/);
+  assert.match(html, /Founding 100 annual access/);
+  assert.match(html, /\$149/);
+  assert.match(html, /PayPal\.Me/);
+  assert.match(html, /no auto-renew/i);
+  assert.match(html, /first 100/i);
+  assert.match(html, /manual/i);
   assert.match(html, /Sending is disabled|no outreach is sent/i);
   assert.match(landing.headers.get("content-security-policy"), /default-src 'none'/);
   assert.match(landing.headers.get("content-security-policy"), /frame-ancestors 'none'/);
@@ -53,7 +58,9 @@ test("public marketing pages include features, workflow, pricing, FAQ, legal, co
   assert.match(terms, /No guaranteed results/i);
   assert.match(terms, /Acceptable use/i);
   const pricing = await (await handlePage(pageRequest("/pricing"), env, new URL("https://app.test/pricing"))).text();
-  assert.match(pricing, /Billing is not configured/);
+  assert.match(pricing, /Founding 100/);
+  assert.match(pricing, /https:\/\/www\.paypal\.com\/paypalme\/Sellbird\/149USD/);
+  assert.match(pricing, /Manual verification|manually/i);
 });
 
 test("authentication pages render with CSRF cookie and app shell requires a session cookie", async () => {
@@ -71,7 +78,7 @@ test("authentication pages render with CSRF cookie and app shell requires a sess
   const appWithSession = handlePage(pageRequest("/app", "__Host-sid=fake"), env, new URL("https://app.test/app"));
   assert.equal(appWithSession.status, 200);
   const appHtml = await appWithSession.text();
-  for (const route of ["overview", "prospects", "campaigns", "inbox", "tasks", "reports", "integrations", "billing", "settings"]) {
+  for (const route of ["overview", "prospects", "campaigns", "inbox", "tasks", "reports", "agents", "integrations", "billing", "settings"]) {
     assert.match(appHtml, new RegExp('data-route="' + route + '"'));
   }
   const admin = handlePage(pageRequest("/admin"), env, new URL("https://app.test/admin"));
@@ -82,9 +89,9 @@ test("authentication pages render with CSRF cookie and app shell requires a sess
 
 test("worker entry wires health, assets, pages, API, durable agent pause controls and safe 404s", () => {
   assert.match(indexSource, /url\.pathname === "\/api\/health"/);
-  assert.match(indexSource, /integrations: \{ ai: "not_configured", email: /);
+  assert.match(indexSource, /ai: ai\.configured \? "configured" : "not_configured"/);
   assert.match(indexSource, /outreachSending: "disabled"/);
-  assert.match(indexSource, /billing: "setup_required"/);
+  assert.match(indexSource, /billing: billingStatus\(\)\.status/);
   assert.match(indexSource, /handleApi\(request, env, url\)/);
   assert.match(indexSource, /handlePage\(request, env, url\)/);
   assert.match(indexSource, /onBeforeConnect/);

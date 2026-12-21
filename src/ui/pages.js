@@ -1,6 +1,6 @@
 import { htmlResponse, withSetCookies, redirect } from "../http.js";
 import { csrfCookieIfMissing } from "../session-guard.js";
-import { PLAN_CATALOG, billingStatus } from "../plan-catalog.js";
+import { PLAN_CATALOG, FOUNDING_OFFER, billingStatus, publicPlanCatalog } from "../plan-catalog.js";
 
 const SUPPORT_URL = "https://github.com/mcalifastfood-coder/Ai_business-growth-agent/issues";
 
@@ -32,7 +32,7 @@ function publicFooter() {
     <a href="/contact">Contact &amp; support</a>
     <a href="/login">Sign in</a>
   </div>
-  <p>AI Business Growth Agent helps teams find better leads, understand their needs, and turn qualified conversations into growth. It does not promise or guarantee leads, sales, or revenue. AI, email delivery, and payment integrations are not configured yet, and no outreach is sent.</p>
+  <p>AI Business Growth Agent helps teams find better leads, understand their needs, and turn qualified conversations into growth. It does not promise or guarantee leads, sales, or revenue. AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Email delivery for account emails depends on operator configuration. The Founding 100 annual offer is USD 149 one-time for 365 days, limited to the first 100 verified companies, with manual merchant verification of PayPal.Me payments. Outreach sending is disabled.</p>
   <p>&copy; 2026 AI Business Growth Agent. All rights reserved.</p>
 </div></footer>`;
 }
@@ -58,18 +58,38 @@ ${publicFooter()}
 }
 
 function planCards() {
-  return Object.values(PLAN_CATALOG).map((plan) => `<article class="card price-card">
-    <div class="row-between"><h3>${plan.name}</h3><span class="badge">Billing setup required</span></div>
+  return publicPlanCatalog().map((plan) => `<article class="card price-card">
+    <div class="row-between"><h3>${plan.name}</h3><span class="badge">Monthly reference price</span></div>
     <div class="price">$${plan.priceMonthlyUsd}<small>/month</small></div>
-    <p class="muted small">Configurable default price. No payment is collected while billing is not configured.</p>
+    <p class="muted small">Reference limits only. Self-serve monthly billing is not enabled.</p>
     <ul class="plan-list">
       <li>${plan.quotas.prospects.toLocaleString("en-US")} prospects / month</li>
       <li>${plan.quotas.campaignDrafts.toLocaleString("en-US")} outreach drafts / month</li>
       <li>${plan.quotas.reports.toLocaleString("en-US")} reports / month</li>
+      <li>${plan.quotas.aiRuns.toLocaleString("en-US")} AI agent runs / month</li>
       <li>Workspace roles, invitations, and audit history</li>
     </ul>
-    <a class="btn btn-secondary" href="/signup">Start free trial</a>
+    <a class="btn btn-secondary" href="/signup">Create a free account</a>
   </article>`).join("");
+}
+
+function foundingOfferCard() {
+  return `<article class="card" id="founding" style="margin-top:24px;border-color:#3f7bff">
+    <div class="row-between"><h3>${FOUNDING_OFFER.name}</h3><span class="badge">First 100 verified companies</span></div>
+    <div class="price">$${FOUNDING_OFFER.priceUsd}<small> one-time / 365 days</small></div>
+    <ul class="plan-list">
+      <li>USD ${FOUNDING_OFFER.priceUsd} paid once through PayPal.Me; no auto-renew.</li>
+      <li>365 days of access from the verified payment time.</li>
+      <li>Grants Agency-level limits (${PLAN_CATALOG.agency.quotas.prospects.toLocaleString("en-US")} prospects, ${PLAN_CATALOG.agency.quotas.campaignDrafts.toLocaleString("en-US")} drafts, ${PLAN_CATALOG.agency.quotas.reports} reports, ${PLAN_CATALOG.agency.quotas.aiRuns.toLocaleString("en-US")} AI runs per month).</li>
+      <li>Limited to the first 100 companies with merchant-verified payments.</li>
+      <li>Manual verification: pay, then submit your PayPal transaction ID in Billing after signup. Access is activated only after the merchant confirms the payment in the PayPal account.</li>
+    </ul>
+    <div class="actions">
+      <a class="btn" href="${FOUNDING_OFFER.paymentUrl}" rel="noopener noreferrer" target="_blank">Pay USD ${FOUNDING_OFFER.priceUsd} with PayPal.Me</a>
+      <a class="btn btn-secondary" href="/signup">Create an account, then submit your transaction ID</a>
+    </div>
+    <p class="muted small" style="margin-top:12px">PayPal.Me does not provide payment webhooks for this app. A browser redirect or a submitted claim never grants access. Prices are in USD and exclude any taxes your jurisdiction may require.</p>
+  </article>`;
 }
 
 function landingBody() {
@@ -82,7 +102,7 @@ function landingBody() {
     <a class="btn" href="/signup">Create a free account</a>
     <a class="btn btn-secondary" href="#workflow">See how it works</a>
   </div>
-  <p class="muted small" style="margin-top:18px">No guaranteed leads, sales, or revenue. Sending, paid AI, and billing are not enabled. Nothing is sent to your prospects without your review.</p>
+  <p class="muted small" style="margin-top:18px">No guaranteed leads, sales, or revenue. Outreach sending is disabled. AI agents run on Cloudflare Workers AI when the deployment binding is enabled, and every draft needs your review. Founding 100 annual access is USD 149 one-time for 365 days with manual merchant verification.</p>
 </div></section>
 
 <section class="section" id="features"><div class="container">
@@ -96,6 +116,7 @@ function landingBody() {
     <article class="card"><h3>Honest reporting</h3><p>Track imported, qualified, replied, interested, converted, suppressed, and excluded records from your own workspace rows. No fabricated analytics or attribution.</p></article>
     <article class="card"><h3>Multi-tenant workspaces</h3><p>Each workspace has its own data boundary. Roles (owner, admin, member, viewer) and secure single-use invitations control access.</p></article>
     <article class="card"><h3>Usage and plan limits</h3><p>Monthly usage is metered server-side per workspace so you always see limits, usage, and reset dates before you hit them.</p></article>
+    <article class="card"><h3>Specialized AI agents</h3><p>Six agents handle market analysis, prospect discovery, data extraction, growth strategy, campaign copy, and follow-ups on Cloudflare Workers AI. Workflows save state step by step and resume after a restart.</p></article>
     <article class="card"><h3>Privacy controls</h3><p>Export your data, delete your account, and keep audit records of sensitive actions. Secrets are never shown in the app or logs.</p></article>
   </div>
 </div></section>
@@ -105,15 +126,16 @@ function landingBody() {
   <div class="grid grid-2">
     <article class="card"><h3>01 &middot; Add or import prospects</h3><p>Add prospects manually or import a JSON list from your own lawful sources. Every record keeps its source, source URL, collection time, lawful basis, and contact permission status.</p></article>
     <article class="card"><h3>02 &middot; Understand and score needs</h3><p>Summarize observed business needs and score fit from explicit signals. The product distinguishes observed facts from inferences and shows missing evidence.</p></article>
-    <article class="card"><h3>03 &middot; Draft and approve outreach</h3><p>Select permitted prospects and generate deterministic drafts. Submit for review, then approve as an owner or admin. Sending is not configured, so approved drafts remain unsent.</p></article>
+    <article class="card"><h3>03 &middot; Draft and approve outreach</h3><p>Run the AI agent workflow for market insight, strategy, and campaign copy, or use the deterministic template drafts. Submit for review, then approve as an owner or admin. Sending is disabled, so approved drafts remain unsent.</p></article>
     <article class="card"><h3>04 &middot; Handle replies and follow up</h3><p>Log replies manually, classify them, and suppress opt-outs immediately. Plan follow-ups with clear next actions and blocking reasons; pause automation at any time.</p></article>
   </div>
 </div></section>
 
 <section class="section" id="pricing"><div class="container">
   <div class="section-head"><h2>Simple plans</h2><p class="muted">${billingStatus().message}</p></div>
-  <div class="grid grid-3">${planCards()}</div>
-  <p class="muted small" style="margin-top:16px">Prices are configurable defaults, not an active billing offer. New workspaces start on Starter trial limits. See <a href="/pricing">pricing details</a>.</p>
+  ${foundingOfferCard()}
+  <div class="grid grid-3" style="margin-top:16px">${planCards()}</div>
+  <p class="muted small" style="margin-top:16px">Monthly plan prices are reference limits, not an active monthly billing offer. New workspaces start on Starter limits. See <a href="/pricing">pricing details</a>.</p>
 </div></section>
 
 <section class="section" id="faq"><div class="container">
@@ -121,10 +143,10 @@ function landingBody() {
   <div class="prose">
     <details open><summary>Does the product send emails or messages to prospects?</summary><p>No. Outreach is draft-only. Sending is disabled and no email provider is configured for outreach. Approved campaigns stay unsent until a reviewed sending integration is enabled by the operator.</p></details>
     <details><summary>Where does prospect data come from?</summary><p>Only from what you add or import from lawful sources you choose. The product does not scrape websites, bypass access controls, or buy contact lists. Every prospect keeps its source, source URL, collection time, lawful basis, and permission status.</p></details>
-    <details><summary>Does AI invent facts about prospects?</summary><p>No external AI provider is configured. Summaries, scores, draft templates, reply classification, and recommendations are produced by transparent deterministic rules using only the facts you supplied.</p></details>
+    <details><summary>Does AI invent facts about prospects?</summary><p>AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Each request uses only your workspace facts and the text you supply, and every AI output is validated by the server before it is saved. Agents are instructed not to invent contact details or results. Lead scoring, template drafts, reply classification, and recommendations use transparent deterministic rules. You can also run the product without AI.</p></details>
     <details><summary>Can I stop all outreach or background work?</summary><p>Yes. Workspace owners and admins can pause workspace automation and campaign actions. The platform operator can pause outreach and background jobs for the whole service.</p></details>
     <details><summary>Can I export or delete my data?</summary><p>Yes. Workspace owners and admins can export workspace data as JSON, prospects as CSV, and delete their account from Workspace settings. Account deletion requires your password and a typed confirmation.</p></details>
-    <details><summary>Is billing active?</summary><p>No. Billing is not configured, no payment method is collected, and paid plans are not active. Plan prices shown are configurable defaults.</p></details>
+    <details><summary>How do I buy the Founding 100 annual offer?</summary><p>The Founding 100 offer is USD 149 paid once through PayPal.Me for 365 days of access, limited to the first 100 verified companies, with no auto-renew. After signup, open Billing and submit your PayPal transaction ID. Access is activated only after the merchant verifies the payment against the PayPal account. Monthly Starter, Pro, and Agency prices are reference limits, and self-serve monthly billing is not enabled.</p></details>
     <details><summary>Do you guarantee leads, sales, or revenue?</summary><p>No. The product helps you organize and review prospecting work. It does not promise or guarantee any business result.</p></details>
   </div>
 </div></section>`;
@@ -134,9 +156,12 @@ function pricingBody() {
   return `<section class="hero"><div class="container">
     <p class="eyebrow">Pricing</p>
     <h1>Plans that scale with your workspace</h1>
-    <p class="lead">${billingStatus().message}</p>
+    <p class="lead">Start with a free account, or buy Founding 100 annual access for USD 149 one-time.</p>
   </div></section>
   <section class="section"><div class="container">
+    <p class="muted">${billingStatus().message}</p>
+    ${foundingOfferCard()}
+    <h2 style="margin-top:32px">Monthly plan limits (reference)</h2>
     <div class="grid grid-3">${planCards()}</div>
     <div class="card" style="margin-top:24px">
       <h3>What every plan includes</h3>
@@ -150,9 +175,10 @@ function pricingBody() {
     </div>
     <h2 style="margin-top:32px">Billing questions</h2>
     <div class="prose">
-      <details open><summary>When will payments be enabled?</summary><p>Only after the operator approves a payment provider, verifies checkout, and validates signed webhooks in sandbox mode. Until then, no payment is collected and no plan upgrade is active.</p></details>
-      <details><summary>What happens when I reach a plan limit?</summary><p>New prospect imports, outreach drafts, and report generation are blocked with a clear message when the monthly limit is reached. Existing data stays readable and exportable.</p></details>
-      <details><summary>Can I cancel or get a refund?</summary><p>No subscription is active yet, so there is nothing to cancel. Cancellation and refund terms will be published before billing is enabled.</p></details>
+      <details open><summary>How is a payment verified?</summary><p>PayPal.Me does not provide payment webhooks for this application. After you pay and submit the PayPal transaction ID in Billing, the merchant checks that transaction in the PayPal account. Only then is a seat assigned and 365-day access activated. A browser redirect or a submitted claim never grants access on its own.</p></details>
+      <details><summary>Does Founding 100 renew automatically?</summary><p>No. It is a one-time payment for 365 days with no auto-renew. When it expires, the workspace returns to its stored plan (Starter by default).</p></details>
+      <details><summary>What happens when I reach a plan limit?</summary><p>New prospect imports, outreach drafts, reports, and AI agent runs are blocked with a clear message when the monthly limit is reached. Existing data stays readable and exportable. A Founding 100 purchase grants Agency-level limits for 365 days.</p></details>
+      <details><summary>What if a payment is refunded or reversed?</summary><p>If a verified payment is refunded, reversed, or disputed, the seat is released for another buyer, the paid invoice is marked void, and the Founding access ends. Contact support for refund requests before filing a dispute.</p></details>
     </div>
   </div></section>`;
 }
@@ -163,7 +189,7 @@ function faqBody() {
     <p class="lead">How the product works today, what is not enabled yet, and how your data is handled.</p>
   </div></section>
   <section class="section"><div class="container prose">
-    <details open><summary>Is the product ready for paying customers?</summary><p>The workspace, authentication, multi-tenant isolation, prospects, draft campaigns, reply suppression, follow-ups, reporting, and admin controls are implemented. Billing, outbound email sending, and external AI are not configured and stay disabled until the owner approves and configures them.</p></details>
+    <details open><summary>Is the product ready for paying customers?</summary><p>The workspace, authentication, multi-tenant isolation, prospects, draft campaigns, reply suppression, follow-ups, reporting, admin controls, and the Founding 100 payment claim flow are implemented. AI agents use Cloudflare Workers AI when the deployment binding is enabled. Outbound outreach sending remains disabled. Account email delivery depends on an operator-approved provider, and Founding 100 payments are verified manually against the merchant PayPal account.</p></details>
     <details><summary>How is my workspace data isolated?</summary><p>Every customer query resolves your identity from a signed session cookie plus an active membership record, then filters SQL by your workspace ID. Requests for other workspaces return a generic not-found response.</p></details>
     <details><summary>What happens when a prospect opts out?</summary><p>Any reply with opt-out language suppresses the contact immediately. Suppression overrides every draft, follow-up, and future import for that workspace, and suppressed contacts cannot be re-added.</p></details>
     <details><summary>What data do you collect?</summary><p>Your account email, a salted password hash, workspace records you create, usage counters, and security audit records. See the <a href="/privacy">privacy policy</a> for details.</p></details>
@@ -187,11 +213,11 @@ function privacyBody() {
     <h2>How we use it</h2>
     <p>We use this data only to provide the service: authenticate you, isolate your workspace, meter plan usage, keep security audit records, and comply with legal obligations. We do not sell personal data.</p>
     <h2>Third parties</h2>
-    <p>The service is hosted on Cloudflare Workers, D1, and KV. No external AI provider, email delivery provider, or payment processor is configured. If the operator enables one in the future, this policy will be updated first and only the minimum necessary data will be shared.</p>
+    <p>The service is hosted on Cloudflare Workers, D1, KV, Durable Objects, and Cloudflare Workers AI. AI agent requests send only workspace facts you supplied (business profile, aggregate counts, and up to five eligible company summaries without email addresses) and text you paste for extraction to Workers AI for processing; results are stored in your workspace. Payments for the Founding 100 offer are made through PayPal.Me; we store the PayPal transaction ID, seat, amount, status, and invoice record, and do not receive your card or bank details. Transactional account email uses an operator-configured email provider when enabled. No third-party analytics or advertising trackers are used.</p>
     <h2>Cookies</h2>
     <p>We use two strictly necessary cookies: <code>__Host-sid</code> (HttpOnly session cookie) and <code>__Host-csrf</code> (cross-site request forgery protection token). Both are Secure and host-only. We do not use marketing or analytics cookies.</p>
     <h2>Your choices</h2>
-    <p>Workspace owners and admins can export workspace data from Workspace settings. Any user can export their account data and delete their account. Deleting an account removes your personal data and owned workspace data, except minimal security audit records retained without your user identifier.</p>
+    <p>Workspace owners and admins can export workspace data from Workspace settings. Any user can export their account data and delete their account. Deleting an account removes your personal data and owned workspace data, except minimal security audit records retained without your user identifier. Accounts with payment records (for example a verified Founding 100 purchase) cannot be deleted in-app because payment and invoice records must be kept for accounting and tax obligations; contact support to delete such an account.</p>
     <h2>Prospect data</h2>
     <p>Customers are responsible for having a lawful basis to store and use prospect data. The product requires source, source URL, collection time, lawful basis, and contact permission status for every imported prospect, and provides suppression and deletion controls.</p>
     <h2>Contact</h2>
@@ -218,8 +244,10 @@ function termsBody() {
     </ul>
     <h2>4. Accounts and security</h2>
     <p>You are responsible for keeping your password and session secure and for the actions of members you invite. Workspace owners and admins manage roles, invitations, and workspace settings.</p>
-    <h2>5. Billing</h2>
-    <p>Billing is not active. No payment is collected and paid plans are not enabled. Published prices are configurable defaults. Terms for payment, cancellation, and refunds will be published before billing is enabled.</p>
+    <h2>5. Founding 100 offer and billing</h2>
+    <p>The Founding 100 annual offer is USD 149 paid once through PayPal.Me for 365 days of access from the verified payment time, limited to the first 100 companies with merchant-verified payments, with no auto-renew. Access is granted only after the merchant verifies the payment against the PayPal account. If a verified payment is refunded, reversed, or disputed, the seat is released and access ends. Monthly Starter, Pro, and Agency prices are reference limits; self-serve monthly billing is not enabled. Prices exclude taxes that may apply in your jurisdiction.</p>
+    <h2>5a. AI outputs</h2>
+    <p>AI agents produce advisory analysis, strategy, extraction previews, and draft copy using Cloudflare Workers AI. Outputs are validated by the server but may contain mistakes. You must review every output before use. AI outputs do not authorize or send outreach, and the service does not guarantee any business result.</p>
     <h2>6. Availability and changes</h2>
     <p>The service is provided as available without warranties of uninterrupted operation. We may update these terms and will change the date above when we do.</p>
     <h2>7. Limitation of liability</h2>
@@ -243,7 +271,7 @@ function contactBody() {
     <h2>Security reports</h2>
     <p>If you find a vulnerability, open a minimal issue asking for a private contact channel. Do not test against other customers' workspaces or data.</p>
     <h2>Status of integrations</h2>
-    <p>AI assistance, outbound email sending, and payment billing are not configured yet. Account email delivery (verification and password reset) depends on an operator-approved provider. No support email address is configured.</p>
+    <p>AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Outbound outreach sending is disabled. Account email delivery (verification and password reset) depends on an operator-approved provider. Founding 100 payment claims are verified manually against the merchant PayPal account. No support email address is configured.</p>
   </div></section>`;
 }
 
@@ -387,6 +415,7 @@ function appPage() {
     ["campaigns", "#/campaigns", "Campaigns", "funnel"],
     ["tasks", "#/tasks", "Follow-ups", "calendar"],
     ["reports", "#/reports", "Reports", "chart"],
+    ["agents", "#/agents", "AI Agents", "zap"],
     ["integrations", "#/integrations", "Integrations", "zap"],
     ["billing", "#/billing", "Billing", "card"],
     ["settings", "#/settings", "Settings", "gear"]
@@ -455,6 +484,8 @@ function adminPage() {
     <button type="button" data-tab="overview" class="active">Overview</button>
     <button type="button" data-tab="organizations">Organizations</button>
     <button type="button" data-tab="users">Users</button>
+    <button type="button" data-tab="payments">Payments</button>
+    <button type="button" data-tab="ai">AI usage</button>
     <button type="button" data-tab="audit">Audit</button>
     <button type="button" data-tab="controls">Controls</button>
   </div>
@@ -466,7 +497,7 @@ function adminPage() {
 
 const PUBLIC_ROUTES = {
   "/": { title: "Find better leads", description: "Find better leads, understand their needs, and turn qualified conversations into growth.", body: landingBody },
-  "/pricing": { title: "Pricing", description: "Configurable default plans for AI Business Growth Agent. Billing is not configured yet.", body: pricingBody },
+  "/pricing": { title: "Pricing", description: "Founding 100 annual access and plan limits for AI Business Growth Agent.", body: pricingBody },
   "/faq": { title: "FAQ", description: "Frequently asked questions about AI Business Growth Agent.", body: faqBody },
   "/privacy": { title: "Privacy policy", description: "How AI Business Growth Agent handles your data.", body: privacyBody },
   "/terms": { title: "Terms of service", description: "Terms of service for AI Business Growth Agent.", body: termsBody },

@@ -4,13 +4,15 @@ import { readFile } from "node:fs/promises";
 
 const source = await readFile(new URL("../src/growth-ops-agent.js", import.meta.url), "utf8");
 
-test("agent uses the built-in durable FIFO queue", () => {
-  assert.match(source, /await this\.queue\(/);
-  assert.match(source, /"recordQueuedTask"/);
-  assert.match(source, /retry: \{ maxAttempts: 3/);
+test("agent uses the Agents SDK durable FIFO queue with retries for AI workflow steps", () => {
+  assert.match(source, /await this\.queue\(\s*"runAiWorkflowStep"/);
+  assert.match(source, /await this\.queue\("recordQueuedTask"/);
+  assert.match(source, /maxAttempts: 3/);
+  assert.match(source, /queueAiWorkflow/);
+  assert.match(source, /runAiWorkflowStep/);
 });
 
-test("task run ledger is stored in the Agent SQLite database", () => {
+test("agent persists task runs in its SQLite database", () => {
   assert.match(source, /CREATE TABLE IF NOT EXISTS growth_task_runs/);
   assert.match(source, /CREATE INDEX IF NOT EXISTS idx_growth_task_runs_tenant_created/);
   assert.match(source, /SET status = 'recorded'/);
@@ -20,37 +22,37 @@ test("task run ledger is stored in the Agent SQLite database", () => {
   assert.match(source, /AND status = 'queued'/);
 });
 
-test("only the supported task types can enter the queue", () => {
-  assert.match(source, /prospect\.import\.review/);
-  assert.match(source, /campaign\.draft\.prepare/);
-  assert.match(source, /followup\.plan/);
-  assert.match(source, /growth\.report\.build/);
+test("agent executes resumable AI workflow steps through the shared workflow engine", () => {
+  assert.match(source, /import \{ executeNextWorkflowStep, findStalledWorkflows \} from "\.\/ai-workflow\.js"/);
+  assert.match(source, /executeNextWorkflowStep\(this\.env/);
+  assert.match(source, /findStalledWorkflows\(this\.env\.DB\)/);
+  assert.match(source, /scheduleEvery\(300, "recoverStalledWorkflows"\)/);
+  assert.match(source, /resumableWorkflows: true/);
+  assert.match(source, /modelCalls: "cloudflare_workers_ai"/);
+});
+
+test("agent never sends outreach, calls external HTTP, or uses non-Workers-AI providers", () => {
+  assert.match(source, /emailSending: false/);
+  assert.match(source, /billing: false/);
+  assert.doesNotMatch(source, /\bfetch\s*\(/);
+  assert.doesNotMatch(source, /openai|anthropic|gemini/i);
+  assert.doesNotMatch(source, /sendEmail|sendMail/);
+});
+
+test("only supported task types can enter the generic metadata queue", () => {
+  for (const type of ["prospect.import.review", "campaign.draft.prepare", "followup.plan", "growth.report.build", "ai.workflow.run"]) {
+    assert.ok(source.includes(type), type);
+  }
   assert.match(source, /unsupported_task_type/);
 });
 
-test("enqueue contract requires tenant context and documents server-only use", () => {
+test("internal methods are server-only and tenant-scoped", () => {
   assert.match(source, /enqueueInternalTask/);
   assert.match(source, /invalid_tenant_id/);
-  assert.match(source, /server-to-agent method/);
-  assert.match(source, /Never expose it/);
-  assert.match(source, /untrusted HTTP or browser RPC callers/);
-});
-
-test("queued worker is metadata-only and does not enable external side effects", () => {
-  assert.match(source, /metadata-only/);
-  assert.match(source, /does not access tenant/);
-  assert.match(source, /call models/);
-  assert.match(source, /send outreach/);
-  assert.doesNotMatch(source, /fetch\s*\(/);
-  assert.doesNotMatch(source, /env\.AI/);
-});
-
-test("internal task status reader is tenant-scoped and bounded", () => {
+  assert.match(source, /server-to-agent only/);
+  assert.match(source, /resolve tenant membership before invoking/);
   assert.match(source, /listInternalTasks/);
   assert.match(source, /WHERE tenant_id = \$\{tenantId\}/);
   assert.match(source, /limit > 100/);
   assert.match(source, /invalid_cursor/);
-  assert.match(source, /ORDER BY created_at DESC, task_id DESC/);
-  assert.match(source, /caller must authorize the/);
-  assert.match(source, /authenticated principal/);
 });
