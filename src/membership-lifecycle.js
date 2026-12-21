@@ -58,11 +58,11 @@ export function evaluateMembershipChange(input) {
   if (target.role === "owner") {
     return Object.freeze({ allowed: false, reason: "owner_protected" });
   }
-  if (actor.role === "admin" && target.role === "admin") {
-    return Object.freeze({ allowed: false, reason: "owner_required_for_admin_membership" });
-  }
   if (actor.userId === target.userId) {
     return Object.freeze({ allowed: false, reason: "self_membership_change_denied" });
+  }
+  if (actor.role === "admin" && target.role === "admin") {
+    return Object.freeze({ allowed: false, reason: "owner_required_for_admin_membership" });
   }
   if (target.status !== transition.from) {
     return Object.freeze({ allowed: false, reason: "invalid_status_transition" });
