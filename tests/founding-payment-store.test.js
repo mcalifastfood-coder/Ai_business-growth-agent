@@ -14,12 +14,12 @@ function fakeDb({ changes = 1, row = { id: "pay-1", seat_number: 1, access_start
         return row;
       };
       return {
-        async first,
+        first,
         bind(...args) {
           calls.push({ sql, args });
           return {
             async run() { return { success: true, meta: { changes } }; },
-            async first
+            first
           };
         }
       };
