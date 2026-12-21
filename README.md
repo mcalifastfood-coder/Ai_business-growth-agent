@@ -33,3 +33,34 @@ See [MVP acceptance criteria](docs/MVP_ACCEPTANCE_CRITERIA.md) for the customer 
 ## Local development
 
 Install dependencies with `npm install`, then run `npm run dev`. Deploy only after reviewing and testing changes.
+
+
+## Cloudflare Agents SDK foundation
+
+The development branch now includes the first durable operations-agent integration:
+
+- `src/growth-ops-agent.js` exports `GrowthOpsAgent`, a SQLite-backed Durable Object with the Cloudflare Agents Lifecycle installed.
+- `/agents/growth-agent/<instance-name>` is routed through `routeAgentRequest()`.
+- Wrangler declares the `GROWTH_AGENT` binding and the additive `v1-growth-agent` SQLite migration.
+- `/api/health` reports whether the Durable Object binding is configured.
+
+This is an infrastructure foundation, not an autonomous sales agent yet. The current agent endpoint is deliberately read-only. It does not access customer records, call an AI model, send email, modify billing, or initiate outreach. Those capabilities require authenticated tenant context, server-side authorization, and explicit approval gates first.
+
+### Local validation
+
+Use Node.js 22 or later:
+
+```bash
+npm install
+npm test
+npm run typecheck
+npx wrangler dev
+```
+
+To inspect the durable agent locally, request:
+
+```
+http://localhost:8787/agents/growth-agent/operations
+```
+
+The SQLite Durable Object migration is declared in Wrangler but is not applied to the live Worker until a deployment is explicitly approved.
