@@ -29,7 +29,7 @@ test("release gates require cross-tenant denial and webhook idempotency", () => 
 test("schema and authentication prerequisites remain explicit before customer access", () => {
   assert.match(hardening, /nullable `user_id`/i);
   assert.match(hardening, /backup/i);
-  assert.match(hardening, /Do not automatically reassign or delete/i);
+  assert.match(hardening, /Do not assign orphaned rows to an arbitrary user or the admin/i);
   assert.match(auth, /HttpOnly/i);
   assert.match(auth, /CSRF/i);
   assert.match(auth, /rate limit/i);
