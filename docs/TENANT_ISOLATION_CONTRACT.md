@@ -46,3 +46,8 @@ This document is a release gate for every customer-facing API route. It is desig
 ## Current known limitation
 
 The live D1 schema was inspected read-only on 2026-12-21: `leads.user_id`, `campaigns.user_id`, and `activities.user_id` are nullable; `tasks.user_id` is NOT NULL in the live database (although the repository baseline migration differs). This document does not change the schema. Keep customer access disabled until ownership constraints, the authentication boundary, and cross-tenant tests are implemented and reviewed.
+
+
+## Parameterized SQL helper
+
+`src/user-scope-sql.js` provides a small pure helper that returns a `user_id = ?` predicate and bound values, optionally qualified by a validated SQL alias and paired with a record ID. It is not a database wrapper and does not prove that a table has an ownership column. Route authors must still use the correct schema, bind every returned parameter through D1, scope child records to their parent, and review each query. Do not use it as a substitute for authentication or for tenant-parent integrity checks.
