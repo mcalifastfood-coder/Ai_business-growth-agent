@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workspace preview — AI Business Growth Agent</title>
+<style>
+:root{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#edf1ff;background:#0b1020;color-scheme:dark}*{box-sizing:border-box}body{margin:0}a{color:inherit;text-decoration:none}.shell{max-width:1200px;margin:auto;padding:24px}.notice{padding:12px 16px;border:1px solid #806a34;background:#2b2414;color:#f6dda0;border-radius:10px;font-size:13px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:20px 0;border-bottom:1px solid #26304b}.brand{font-weight:750;letter-spacing:-.02em}.pill{font-size:12px;border:1px solid #3c496b;padding:7px 10px;border-radius:99px;color:#c4cdec}.layout{display:grid;grid-template-columns:210px 1fr;gap:28px;padding-top:28px}.side{display:flex;flex-direction:column;gap:8px}.side a{padding:11px 13px;border-radius:9px;color:#aab4d0}.side a:first-child{background:#202b49;color:#fff}.content h1{font-size:32px;margin:0 0 8px;letter-spacing:-.04em}.sub{color:#9ba8c7;margin:0 0 24px}.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.card{background:#111a2e;border:1px solid #293653;border-radius:13px;padding:18px}.card small{color:#9ba8c7}.metric{font-size:30px;font-weight:750;margin:10px 0 4px}.muted{color:#8d9bbd;font-size:13px}.section{margin-top:22px}.section-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}.section h2{font-size:17px}.btn{border:0;border-radius:9px;background:#7969f4;color:white;padding:10px 14px;font-weight:650}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:560px}th,td{text-align:left;padding:13px 10px;border-bottom:1px solid #293653;font-size:13px}th{color:#9ba8c7;font-weight:550}.status{color:#a8e0c1}.footer{margin-top:22px;color:#8290b2;font-size:12px}@media(max-width:850px){.layout{grid-template-columns:1fr}.side{display:grid;grid-template-columns:repeat(3,1fr)}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:480px){.shell{padding:16px}.metrics{grid-template-columns:1fr 1fr}.metric{font-size:25px}.content h1{font-size:27px}.side{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="shell">
+<div class="notice"><strong>Prototype preview only.</strong> All figures and records below are fictional sample data. No customer accounts, database records, integrations, or sending functions are connected.</div>
+<header class="top"><div class="brand">◈ AI Business Growth Agent</div><span class="pill">Workspace concept · Demo</span></header>
+<div class="layout">
+<nav class="side" aria-label="Workspace navigation">
+<a href="#overview">Overview</a><a href="#prospects">Prospects</a><a href="#campaigns">Campaigns</a><a href="#inbox">Inbox</a><a href="#tasks">Tasks</a><a href="#reports">Reports</a><a href="#integrations">Integrations</a><a href="#billing">Usage &amp; billing</a><a href="#settings">Settings</a>
+</nav>
+<main class="content" id="overview">
+<h1>Good morning, Alex</h1>
+<p class="sub">A clear view of your prospecting workflow.</p>
+<section class="metrics" aria-label="Sample workspace metrics">
+<article class="card"><small>Prospects added</small><div class="metric">128</div><div class="muted">Illustrative only</div></article>
+<article class="card"><small>Draft campaigns</small><div class="metric">3</div><div class="muted">Awaiting review</div></article>
+<article class="card"><small>Replies received</small><div class="metric">18</div><div class="muted">Illustrative only</div></article>
+<article class="card"><small>Tasks due</small><div class="metric">6</div><div class="muted">Illustrative only</div></article>
+</section>
+<section class="section card" id="prospects">
+<div class="section-head"><h2>Recent prospects</h2><button class="btn" type="button" disabled aria-disabled="true">Add prospect · Preview</button></div>
+<label for="prospect-search" class="muted">Search sample prospects</label><input id="prospect-search" type="search" placeholder="Search business, category, or status" autocomplete="off" style="display:block;width:100%;margin:8px 0 14px;padding:11px 12px;border:1px solid #3c496b;border-radius:9px;background:#0b1020;color:#edf1ff"><p id="prospect-count" class="muted" aria-live="polite">Showing 3 fictional sample prospects</p>
+<div class="table-wrap"><table><thead><tr><th>Business</th><th>Category</th><th>Source</th><th>Status</th></tr></thead><tbody>
+<tr data-prospect-row><td>Northstar Studio</td><td>Professional services</td><td>Sample record</td><td class="status">Needs review</td></tr>
+<tr data-prospect-row><td>Harbor & Pine</td><td>Retail</td><td>Sample record</td><td class="status">Draft ready</td></tr>
+<tr data-prospect-row><td>BrightPath Labs</td><td>Technology</td><td>Sample record</td><td class="status">New</td></tr>
+</tbody></table></div>
+</section>
+<section class="section card" id="campaigns">
+<div class="section-head"><h2>Campaign drafts</h2><span class="pill">Human review required</span></div>
+<div class="table-wrap"><table><thead><tr><th>Campaign</th><th>Audience</th><th>Drafts</th><th>Status</th></tr></thead><tbody>
+<tr><td>Growth outreach</td><td>Professional services</td><td>24</td><td>Needs review</td></tr>
+<tr><td>Retail follow-up</td><td>Independent retail</td><td>12</td><td>Draft only</td></tr>
+</tbody></table></div><p class="muted">Review the source, recipient, suppression status, and message before any send action. No messages can be sent from this preview.</p>
+</section>
+<section class="section card" id="inbox"><div class="section-head"><h2>Inbox</h2><span class="pill">Not connected</span></div><p class="muted">Connect an approved mailbox to organize replies. No mailbox is connected in this preview.</p><article class="card"><strong>Sample reply · Harbor &amp; Pine</strong><p class="muted">“Please send more information next week.”</p><small>Fictional sample — not a real message</small></article></section>
+<section class="section card" id="tasks"><h2>Follow-up tasks</h2><div class="table-wrap"><table><thead><tr><th>Next step</th><th>Prospect</th><th>Due</th><th>Owner</th></tr></thead><tbody><tr><td>Review company fit</td><td>Northstar Studio</td><td>Tomorrow</td><td>Alex · Sample</td></tr><tr><td>Prepare follow-up draft</td><td>Harbor &amp; Pine</td><td>Friday</td><td>Alex · Sample</td></tr></tbody></table></div></section>
+<section class="section card" id="reports"><h2>Performance overview</h2><div class="metrics"><article class="card"><small>Drafts reviewed</small><div class="metric">36</div><div class="muted">Sample only</div></article><article class="card"><small>Positive replies</small><div class="metric">8</div><div class="muted">Sample only</div></article><article class="card"><small>Meetings noted</small><div class="metric">3</div><div class="muted">Sample only</div></article><article class="card"><small>Opt-outs</small><div class="metric">1</div><div class="muted">Sample only</div></article></div><p class="muted">Metrics must distinguish replies, positive intent, meetings, and opt-outs. All values here are fictional.</p></section>
+<section class="section metrics"><article class="card" id="integrations"><h2>Integrations</h2><p class="muted">Review requested permissions, connection owner, status, and revoke controls. No integrations are connected in this preview.</p></article><article class="card" id="billing"><h2>Usage &amp; billing</h2><p class="muted">Plan limits, usage, invoices, renewal, and cancellation controls will appear after secure billing is implemented. No checkout or payment method is active.</p></article></section>
+<section class="section card" id="settings"><h2>Workspace settings</h2><p class="muted">Account security, team access, notification preferences, data export, and account deletion will be protected settings.</p></section>
+<p class="footer">Not connected to production. Do not use sample figures as business results.</p>
+</main>
+</div>
+</div>
+<script>
+// Preview-only interaction: filters fictional rows in this page; no network or persistence.
+const prospectSearch = document.querySelector("#prospect-search");
+const prospectRows = [...document.querySelectorAll("[data-prospect-row]")];
+const prospectCount = document.querySelector("#prospect-count");
+prospectSearch.addEventListener("input", () => {
+  const query = prospectSearch.value.trim().toLowerCase();
+  let visible = 0;
+  for (const row of prospectRows) {
+    const matches = row.textContent.toLowerCase().includes(query);
+    row.hidden = !matches;
+    if (matches) visible += 1;
+  }
+  prospectCount.textContent = `Showing ${visible} of ${prospectRows.length} fictional sample prospects`;
+});
+</script>
+</body>
+</html>

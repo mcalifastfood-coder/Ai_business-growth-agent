@@ -1,0 +1,163 @@
+import { ApiError, errorJson, json } from "./http.js";
+import { validateCsrfRequest } from "./csrf-protection.js";
+import * as authHandlers from "./handlers/auth.js";
+import * as workspaceHandlers from "./handlers/workspace.js";
+import * as prospectHandlers from "./handlers/prospects.js";
+import * as campaignHandlers from "./handlers/campaigns.js";
+import * as adminHandlers from "./handlers/admin.js";
+
+function decodeSegment(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new ApiError(400, "invalid_path", "Invalid request path.");
+  }
+}
+
+function matchId(path, pattern) {
+  const match = path.match(pattern);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    throw new ApiError(400, "invalid_path", "Invalid request path.");
+  }
+}
+
+/**
+ * JSON API router. Every customer route resolves identity from the verified
+ * session cookie and scopes SQL by the active organization membership.
+ * Unsafe cookie-authenticated requests require Origin + double-submit CSRF.
+ */
+export async function handleApi(request, env, url) {
+  const method = request.method.toUpperCase();
+  const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
+  const effective = method === "HEAD" ? "GET" : method;
+  try {
+    if (method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: { allow: "GET, HEAD, POST, PATCH, DELETE, OPTIONS", "cache-control": "no-store" } });
+    }
+    const isAdminPath = path === "/api/admin" || path.startsWith("/api/admin/");
+    if (!isAdminPath && !["GET", "HEAD"].includes(method)) {
+      const csrf = validateCsrfRequest({
+        method,
+        origin: request.headers.get("origin"),
+        expectedOrigin: url.origin,
+        cookieHeader: request.headers.get("cookie"),
+        csrfHeader: request.headers.get("x-csrf-token")
+      });
+      if (!csrf.allowed) {
+        throw new ApiError(403, "csrf_failed", "Request origin or security token check failed. Reload the page and try again.");
+      }
+    }
+
+    const response = await route(request, env, url, effective, path);
+    return method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
+  } catch (error) {
+    let response;
+    if (error instanceof ApiError) {
+      response = errorJson(error.status, error.code, error.message);
+    } else {
+      console.error("api_error", error?.name ?? "Error", String(error?.message ?? "").slice(0, 200));
+      response = errorJson(500, "internal_error", "Something went wrong. Try again.");
+    }
+    return method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
+  }
+}
+
+async function route(request, env, url, method, path) {
+  // ---- Public authentication ----
+  if (method === "POST" && path === "/api/auth/signup") return authHandlers.handleSignup(request, env, url);
+  if (method === "POST" && path === "/api/auth/login") return authHandlers.handleLogin(request, env);
+  if (method === "POST" && path === "/api/auth/logout") return authHandlers.handleLogout(request, env);
+  if (method === "GET" && path === "/api/auth/session") return authHandlers.handleSession(request, env);
+  if (method === "POST" && path === "/api/auth/password/forgot") return authHandlers.handlePasswordForgot(request, env, url);
+  if (method === "POST" && path === "/api/auth/password/reset") return authHandlers.handlePasswordReset(request, env);
+  if (method === "POST" && path === "/api/auth/email/verify/request") return authHandlers.handleVerifyEmailRequest(request, env, url);
+  if (method === "POST" && path === "/api/auth/email/verify/confirm") return authHandlers.handleVerifyEmailConfirm(request, env);
+
+  // ---- Invitations (public preview, authenticated accept) ----
+  if (method === "GET" && path === "/api/invitations/preview") return workspaceHandlers.handleInvitationPreview(request, env);
+  if (method === "POST" && path === "/api/invitations/accept") return workspaceHandlers.handleInvitationAccept(request, env);
+
+  // ---- Account and workspace ----
+  if (method === "GET" && path === "/api/me") return workspaceHandlers.handleMe(request, env);
+  if (method === "GET" && path === "/api/workspace") return workspaceHandlers.handleWorkspaceGet(request, env);
+  if (method === "PATCH" && path === "/api/workspace") return workspaceHandlers.handleWorkspaceUpdate(request, env);
+  if (method === "POST" && path === "/api/workspace/switch") return workspaceHandlers.handleWorkspaceSwitch(request, env);
+  if (method === "PATCH" && path === "/api/workspace/settings") return workspaceHandlers.handleWorkspaceSettingsUpdate(request, env);
+  if (method === "POST" && path === "/api/workspace/automation") return workspaceHandlers.handleWorkspaceAutomation(request, env);
+  if (method === "GET" && path === "/api/workspace/members") return workspaceHandlers.handleWorkspaceGet(request, env);
+  const memberId = matchId(path, /^\/api\/workspace\/members\/([^/]+)$/);
+  if (method === "PATCH" && memberId !== null) return workspaceHandlers.handleMembersUpdate(request, env, memberId);
+  if (method === "GET" && path === "/api/workspace/invitations") {
+    const workspace = await workspaceHandlers.handleWorkspaceGet(request, env);
+    return json({ invitations: (await workspace.json()).invitations });
+  }
+  if (method === "POST" && path === "/api/workspace/invitations") return workspaceHandlers.handleInvitationsCreate(request, env, url);
+  const revokeId = matchId(path, /^\/api\/workspace\/invitations\/([^/]+)\/revoke$/);
+  if (method === "POST" && revokeId !== null) return workspaceHandlers.handleInvitationRevoke(request, env, revokeId);
+  if (method === "POST" && path === "/api/account/export") return workspaceHandlers.handleAccountExport(request, env);
+  if (method === "POST" && path === "/api/account/delete") return workspaceHandlers.handleAccountDelete(request, env);
+
+  // ---- Overview ----
+  if (method === "GET" && path === "/api/overview") return prospectHandlers.handleOverview(request, env, url);
+
+  // ---- Prospects ----
+  if (method === "GET" && path === "/api/leads") return prospectHandlers.handleProspectsList(request, env, url);
+  if (method === "POST" && path === "/api/leads") return prospectHandlers.handleProspectCreate(request, env);
+  if (method === "POST" && path === "/api/leads/import") return prospectHandlers.handleProspectImport(request, env);
+  if (method === "GET" && path === "/api/leads/export") return prospectHandlers.handleProspectExportCsv(request, env);
+  const leadNotesId = matchId(path, /^\/api\/leads\/([^/]+)\/notes$/);
+  if (method === "POST" && leadNotesId !== null) return prospectHandlers.handleProspectNoteCreate(request, env, leadNotesId);
+  const leadScoreId = matchId(path, /^\/api\/leads\/([^/]+)\/score$/);
+  if (method === "POST" && leadScoreId !== null) return prospectHandlers.handleProspectScore(request, env, leadScoreId);
+  const leadSuppressId = matchId(path, /^\/api\/leads\/([^/]+)\/suppress$/);
+  if (method === "POST" && leadSuppressId !== null) return prospectHandlers.handleProspectSuppress(request, env, leadSuppressId);
+  const leadId = matchId(path, /^\/api\/leads\/([^/]+)$/);
+  if (leadId !== null) {
+    if (method === "GET") return prospectHandlers.handleProspectDetail(request, env, leadId);
+    if (method === "PATCH") return prospectHandlers.handleProspectUpdate(request, env, leadId);
+    if (method === "DELETE") return prospectHandlers.handleProspectDelete(request, env, leadId);
+  }
+
+  // ---- Tasks and follow-ups ----
+  if (method === "GET" && path === "/api/tasks") return prospectHandlers.handleTasksList(request, env);
+  if (method === "POST" && path === "/api/tasks") return prospectHandlers.handleTaskCreate(request, env);
+  const taskId = matchId(path, /^\/api\/tasks\/([^/]+)$/);
+  if (method === "PATCH" && taskId !== null) return prospectHandlers.handleTaskUpdate(request, env, taskId);
+  if (method === "GET" && path === "/api/follow-ups") return prospectHandlers.handleFollowUps(request, env);
+
+  // ---- Campaigns ----
+  if (method === "GET" && path === "/api/campaigns") return campaignHandlers.handleCampaignsList(request, env);
+  if (method === "POST" && path === "/api/campaigns") return campaignHandlers.handleCampaignCreate(request, env);
+  const campaignSubmitId = matchId(path, /^\/api\/campaigns\/([^/]+)\/submit$/);
+  if (method === "POST" && campaignSubmitId !== null) return campaignHandlers.handleCampaignSubmit(request, env, campaignSubmitId);
+  const campaignApproveId = matchId(path, /^\/api\/campaigns\/([^/]+)\/approve$/);
+  if (method === "POST" && campaignApproveId !== null) return campaignHandlers.handleCampaignApprove(request, env, campaignApproveId);
+  const campaignPauseId = matchId(path, /^\/api\/campaigns\/([^/]+)\/pause$/);
+  if (method === "POST" && campaignPauseId !== null) return campaignHandlers.handleCampaignPause(request, env, campaignPauseId);
+  const campaignResumeId = matchId(path, /^\/api\/campaigns\/([^/]+)\/resume$/);
+  if (method === "POST" && campaignResumeId !== null) return campaignHandlers.handleCampaignResume(request, env, campaignResumeId);
+  const campaignId = matchId(path, /^\/api\/campaigns\/([^/]+)$/);
+  if (method === "GET" && campaignId !== null) return campaignHandlers.handleCampaignDetail(request, env, campaignId);
+
+  // ---- Inbox, reports, usage, integrations ----
+  if (method === "GET" && path === "/api/inbox") return campaignHandlers.handleInboxList(request, env);
+  if (method === "POST" && path === "/api/inbox/replies") return campaignHandlers.handleReplyCreate(request, env);
+  if (method === "GET" && path === "/api/reports") return campaignHandlers.handleReport(request, env);
+  if (method === "GET" && path === "/api/usage") return campaignHandlers.handleUsage(request, env);
+  if (method === "GET" && path === "/api/integrations") return campaignHandlers.handleIntegrations(request, env);
+
+  // ---- Platform administration (ADMIN_API_KEY only; never customer sessions) ----
+  if (method === "GET" && path === "/api/admin/overview") return adminHandlers.handleAdminOverview(request, env);
+  if (method === "GET" && path === "/api/admin/organizations") return adminHandlers.handleAdminOrganizations(request, env, url);
+  if (method === "GET" && path === "/api/admin/users") return adminHandlers.handleAdminUsers(request, env, url);
+  if (method === "GET" && path === "/api/admin/audit") return adminHandlers.handleAdminAudit(request, env, url);
+  if (method === "GET" && path === "/api/admin/controls") return adminHandlers.handleAdminControlsGet(request, env);
+  if (method === "POST" && path === "/api/admin/controls") return adminHandlers.handleAdminControlsUpdate(request, env);
+  const adminVerifyId = matchId(path, /^\/api\/admin\/users\/([^/]+)\/verify-email$/);
+  if (method === "POST" && adminVerifyId !== null) return adminHandlers.handleAdminVerifyUser(request, env, adminVerifyId);
+
+  throw new ApiError(404, "not_found", "Not found");
+}

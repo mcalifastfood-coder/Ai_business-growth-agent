@@ -1,0 +1,44 @@
+name: Validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate Worker JavaScript syntax
+        run: |
+          for f in src/*.js src/handlers/*.js src/ui/*.js; do
+            node --check "$f"
+          done
+      - name: Validate package metadata
+        run: node -e "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8'))"
+      - name: Install project dependencies
+        run: npm install
+      - name: Run test suite
+        run: npm test
+      - name: Validate Cloudflare Worker bundle
+        run: npx wrangler deploy --dry-run
+      - name: Reject placeholder contact addresses
+        run: |
+          if grep -RInE '@[A-Za-z0-9.-]+\.example([[:space:]?]|$)' src docs; then
+            echo "Placeholder contact address found"
+            exit 1
+          fi
+      - name: Ensure secrets are not committed
+        run: |
+          if grep -RInE '(ADMIN_API_KEY|AUTH_SECRET|SESSION_SIGNING_KEY|PAYPAL_CLIENT_SECRET|GMAIL_CLIENT_SECRET|RESEND_API_KEY)[[:space:]]*=[[:space:]]*[^=$]' --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.wrangler .; then
+            echo "Potential hard-coded secret found"
+            exit 1
+          fi
+          if grep -RInE 'sk_(live|test)_[A-Za-z0-9]{16,}|rk_(live|test)_[A-Za-z0-9]{16,}|re_[A-Za-z0-9]{24,}' --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.wrangler .; then
+            echo "Potential live provider key found"
+            exit 1
+          fi
