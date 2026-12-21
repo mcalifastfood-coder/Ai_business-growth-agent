@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../src/index.js";
+
+const env = { DB: {}, KV: {} };
+
+test("health endpoint reports configured bindings and disabled integrations", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/health"), env);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.database, "configured");
+  assert.equal(body.kv, "configured");
+  assert.equal(body.integrations.ai, "not_configured");
+  assert.equal(body.integrations.email, "not_configured");
+  assert.equal(body.integrations.payments, "not_configured");
+});
+
+test("unknown API routes do not expose implementation details", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/private"), env);
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: "Not found" });
+});
+
+test("non-read methods are rejected before route handling", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/health", { method: "POST" }), env);
+  assert.equal(response.status, 405);
+  assert.equal(response.headers.get("allow"), "GET, HEAD");
+});
+
+test("landing page is served as HTML with basic security headers", async () => {
+  const response = await worker.fetch(new Request("https://example.test/"), env);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type") ?? "", /text\/html/);
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.match(await response.text(), /Find better leads\. Grow your business\./);
+});
