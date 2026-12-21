@@ -66,3 +66,17 @@ test("requires a retry schedule when a running task returns to queue", () => {
 test("terminal tasks cannot be reopened by ordinary transitions", () => {
   assert.equal(evaluateTaskTransition(base({ status: "completed" }), { to: "queued", now: "2026-12-21T02:00:00Z" }).error, "transition_not_allowed");
 });
+
+test("claims a queued task only with a valid lease token and future expiry", () => {
+  const task = base();
+  assert.equal(evaluateTaskTransition(task, { to: "running", now: "2026-12-21T02:00:00Z" }).error, "valid_lease_required");
+  const result = evaluateTaskTransition(task, {
+    to: "running",
+    now: "2026-12-21T02:00:00Z",
+    leaseToken: "lease-token-123456789",
+    leaseUntil: "2026-12-21T02:05:00Z"
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.task.status, "running");
+  assert.equal(result.task.leaseToken, "lease-token-123456789");
+});
