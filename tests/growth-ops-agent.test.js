@@ -14,6 +14,10 @@ test("task run ledger is stored in the Agent SQLite database", () => {
   assert.match(source, /CREATE TABLE IF NOT EXISTS growth_task_runs/);
   assert.match(source, /CREATE INDEX IF NOT EXISTS idx_growth_task_runs_tenant_created/);
   assert.match(source, /SET status = 'recorded'/);
+  assert.match(source, /rows\[0\]\.status === "recorded"/);
+  assert.match(source, /duplicate: true/);
+  assert.match(source, /queued_task_invalid_state/);
+  assert.match(source, /AND status = 'queued'/);
 });
 
 test("only the supported task types can enter the queue", () => {
