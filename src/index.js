@@ -101,8 +101,8 @@ async function routeRequest(request, env, url, method) {
     return method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
   }
 
-  // Authenticated JSON API.
-  if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
+  // Authenticated JSON API and public unsubscribe links.
+  if (url.pathname === "/api" || url.pathname.startsWith("/api/") || url.pathname === "/unsubscribe") {
     return await handleApi(request, env, url);
   }
 
