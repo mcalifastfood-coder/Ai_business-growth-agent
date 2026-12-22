@@ -13,6 +13,7 @@
 
 export const DISCOVERY_USER_AGENT = "ScaleFlow-ProspectDiscovery/1.0 (+https://ai-business-growth-agent.mcali-fastfood1.workers.dev)";
 export const WIKIDATA_ENDPOINT = "https://query.wikidata.org/sparql";
+export const QLEVER_WIKIDATA_ENDPOINT = "https://qlever.cs.uni-freiburg.de/api/wikidata";
 export const GLEIF_ENDPOINT = "https://api.gleif.org/api/v1";
 export const MAX_DISCOVERY_LIMIT = 10;
 
@@ -62,6 +63,9 @@ export function buildWikidataQuery(countryQid, candidateLimit) {
   if (typeof countryQid !== "string" || !/^Q\d+$/.test(countryQid)) throw new TypeError("invalid country qid");
   const limit = Math.max(1, Math.min(25, Math.trunc(Number(candidateLimit)) || 10));
   return [
+    "PREFIX wdt: <http://www.wikidata.org/prop/direct/>",
+    "PREFIX wd: <http://www.wikidata.org/entity/>",
+    "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>",
     "SELECT ?company ?companyLabel ?website ?email ?industryLabel ?headLabel ?lei WHERE {",
     `  { SELECT DISTINCT ?company WHERE {`,
     `      ?company wdt:P17 wd:${countryQid} ; wdt:P856 ?website ; wdt:P968 ?email ; wdt:P31 ?class .`,
@@ -202,29 +206,47 @@ export async function fetchWikidataCompanies({ country, limit = 10, fetchImpl = 
   const requested = Math.max(1, Math.min(MAX_DISCOVERY_LIMIT, Math.trunc(Number(limit)) || 10));
   const candidateLimit = Math.max(requested, Math.min(20, requested * 2));
   const query = buildWikidataQuery(resolved.qid, candidateLimit);
-  const url = `${WIKIDATA_ENDPOINT}?query=${encodeURIComponent(query)}&format=json`;
-  let response;
-  try {
-    response = await fetchWithTimeout(fetchImpl, url, {
-      method: "GET",
-      headers: {
-        accept: "application/sparql-results+json",
-        "user-agent": DISCOVERY_USER_AGENT
-      }
-    }, timeoutMs);
-  } catch {
-    throw new DiscoverySourceError("wikidata_unavailable", "The public prospect data source could not be reached.");
+  const headers = {
+    accept: "application/sparql-results+json",
+    "user-agent": DISCOVERY_USER_AGENT
+  };
+  // QLever's public Wikidata index is fast and reliable from Workers; the
+  // official Wikidata endpoint remains the fallback.
+  const endpoints = [
+    `${QLEVER_WIKIDATA_ENDPOINT}?query=${encodeURIComponent(query)}`,
+    `${WIKIDATA_ENDPOINT}?query=${encodeURIComponent(query)}&format=json`
+  ];
+  let bindings = null;
+  let lastFailure = "unreachable";
+  for (const url of endpoints) {
+    let response;
+    try {
+      response = await fetchWithTimeout(fetchImpl, url, { method: "GET", headers }, timeoutMs);
+    } catch {
+      lastFailure = "unreachable";
+      continue;
+    }
+    if (!response || !response.ok) {
+      lastFailure = `status_${response?.status ?? "unknown"}`;
+      continue;
+    }
+    let data;
+    try { data = await response.json(); } catch {
+      lastFailure = "invalid_response";
+      continue;
+    }
+    const rows = data?.results?.bindings;
+    if (Array.isArray(rows)) {
+      bindings = rows;
+      break;
+    }
+    lastFailure = "invalid_response";
   }
-  if (!response || !response.ok) {
-    throw new DiscoverySourceError("wikidata_unavailable", "The public prospect data source returned an error.");
-  }
-  let data;
-  try { data = await response.json(); } catch {
-    throw new DiscoverySourceError("wikidata_invalid_response", "The public prospect data source returned invalid data.");
-  }
-  const bindings = data?.results?.bindings;
-  if (!Array.isArray(bindings)) {
-    throw new DiscoverySourceError("wikidata_invalid_response", "The public prospect data source returned invalid data.");
+  if (bindings === null) {
+    if (lastFailure === "invalid_response") {
+      throw new DiscoverySourceError("wikidata_invalid_response", "The public prospect data source returned invalid data.");
+    }
+    throw new DiscoverySourceError("wikidata_unavailable", "The public prospect data source could not be reached or returned an error.");
   }
   return parseWikidataRows(bindings, { countryName: resolved.name, collectedAt: now.toISOString() });
 }
