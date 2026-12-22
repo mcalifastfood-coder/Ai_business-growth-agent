@@ -1,0 +1,180 @@
+import { ApiError, json, newId, readJson } from "../http.js";
+import { recordAudit } from "../audit.js";
+import { getFoundingOfferAvailability } from "../founding-payment-store.js";
+import { requireSession, requireAction, requireRole } from "../session-guard.js";
+import { enforceRateLimit } from "../http.js";
+import { paypalBase, paypalAccessToken } from "./paypal-webhook.js";
+import { activateFoundingSeatFromPayPalCapture } from "./paypal-webhook.js";
+
+const OFFER_AMOUNT = "149.00";
+const OFFER_CURRENCY = "USD";
+
+function maskTransactionId(value) {
+  if (typeof value !== "string" || !value) return null;
+  if (value.length <= 6) return "••••";
+  return "••••" + value.slice(-6);
+}
+
+export async function handlePayPalOrderCreate(request, env) {
+  const auth = await requireSession(request, env);
+  requireAction(auth, "manage_billing");
+  requireRole(auth, ["owner"]);
+  const orgId = auth.principal.tenantId;
+  const userId = auth.principal.userId;
+
+  await enforceRateLimit(env, { bucket: "paypal_order_create_org", key: orgId, limit: 20, windowSeconds: 3600 });
+
+  const availability = await getFoundingOfferAvailability(env.DB);
+  if (availability && availability.soldOut) {
+    throw new ApiError(409, "offer_sold_out", "All 100 Founding seats are taken. No new order can be created.");
+  }
+
+  const token = await paypalAccessToken(env);
+  let response;
+  try {
+    response = await fetch(`${paypalBase(env)}/v2/checkout/orders`, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        intent: "CAPTURE",
+        purchase_units: [{
+          reference_id: "FOUNDING_100_ANNUAL",
+          description: "AI Business Growth Agent - Founding 100 (365 days, no auto-renew)",
+          custom_id: orgId,
+          amount: { currency_code: OFFER_CURRENCY, value: OFFER_AMOUNT }
+        }],
+        application_context: {
+          brand_name: "AI Business Growth Agent",
+          landing_page: "BILLING",
+          user_action: "PAY_NOW",
+          return_url: `${new URL(request.url).origin}/app`,
+          cancel_url: `${new URL(request.url).origin}/app`
+        }
+      })
+    });
+  } catch {
+    throw new ApiError(502, "paypal_unreachable", "PayPal could not be reached.");
+  }
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new ApiError(502, "paypal_order_create_failed", `PayPal order creation failed: ${detail.slice(0, 200)}`);
+  }
+
+  const data = await response.json().catch(() => null);
+  if (!data || typeof data.id !== "string") {
+    throw new ApiError(502, "paypal_order_create_failed", "PayPal order creation failed.");
+  }
+
+  const approvalUrl = Array.isArray(data.links)
+    ? (data.links.find((link) => link && link.rel === "approve") || {}).href
+    : null;
+
+  try {
+    await recordAudit(env.DB, {
+      organizationId: orgId,
+      actorUserId: userId,
+      action: "billing.paypal_order_created",
+      resourceType: "paypal_order",
+      resourceId: data.id,
+      metadata: { amount: OFFER_AMOUNT, currency: OFFER_CURRENCY }
+    });
+  } catch {
+    // Audit failures must not block order creation.
+  }
+
+  return json({
+    ok: true,
+    orderId: data.id,
+    status: data.status,
+    approvalUrl: approvalUrl || null,
+    amount: OFFER_AMOUNT,
+    currency: OFFER_CURRENCY
+  }, 201);
+}
+
+export async function handlePayPalOrderCapture(request, env, orderId) {
+  const auth = await requireSession(request, env);
+  requireAction(auth, "manage_billing");
+  requireRole(auth, ["owner"]);
+  const orgId = auth.principal.tenantId;
+  const userId = auth.principal.userId;
+
+  if (typeof orderId !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(orderId)) {
+    throw new ApiError(400, "invalid_order_id", "PayPal order ID is invalid.");
+  }
+
+  await enforceRateLimit(env, { bucket: "paypal_order_capture_org", key: orgId, limit: 20, windowSeconds: 3600 });
+
+  const token = await paypalAccessToken(env);
+  let response;
+  try {
+    response = await fetch(`${paypalBase(env)}/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${token}`,
+        "Content-Type": "application/json"
+      }
+    });
+  } catch {
+    throw new ApiError(502, "paypal_unreachable", "PayPal could not be reached.");
+  }
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new ApiError(502, "paypal_capture_failed", `PayPal capture failed: ${detail.slice(0, 200)}`);
+  }
+
+  const data = await response.json().catch(() => null);
+  if (!data || typeof data.id !== "string") {
+    throw new ApiError(502, "paypal_capture_failed", "PayPal capture failed.");
+  }
+
+  const capture = (data.purchase_units && data.purchase_units[0] && Array.isArray(data.purchase_units[0].payments && data.purchase_units[0].payments.captures))
+    ? data.purchase_units[0].payments.captures[0]
+    : null;
+
+  const captureObj = {
+    captureId: capture && typeof capture.id === "string" ? capture.id : null,
+    orderId: data.id,
+    invoiceId: null,
+    customId: orgId,
+    status: capture && typeof capture.status === "string" ? capture.status : data.status,
+    amount: capture && capture.amount && typeof capture.amount.value === "string" ? capture.amount.value : OFFER_AMOUNT,
+    currency: capture && capture.amount && typeof capture.amount.currency_code === "string" ? capture.amount.currency_code : OFFER_CURRENCY,
+    createTime: capture && typeof capture.create_time === "string" ? capture.create_time : null
+  };
+
+  const transactionId = captureObj.captureId || captureObj.orderId;
+
+  let outcome;
+  try {
+    outcome = await activateFoundingSeatFromPayPalCapture(env, captureObj);
+  } catch (error) {
+    throw error;
+  }
+
+  try {
+    await recordAudit(env.DB, {
+      organizationId: orgId,
+      actorUserId: userId,
+      action: "billing.paypal_order_captured",
+      resourceType: "paypal_order",
+      resourceId: orderId,
+      metadata: { captureId: captureObj.captureId, ...outcome }
+    });
+  } catch {
+    // Audit failures must not block capture acknowledgement.
+  }
+
+  return json({
+    ok: true,
+    orderId: data.id,
+    captureId: captureObj.captureId,
+    transactionIdMasked: maskTransactionId(transactionId),
+    ...outcome
+  });
+}

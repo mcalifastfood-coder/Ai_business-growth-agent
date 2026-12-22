@@ -653,7 +653,7 @@ export async function handleIntegrations(request, env) {
         name: "Payments and billing",
         status: "manual_verification",
         detail: billingStatus().message,
-        liveChargesEnabled: false,
+        liveChargesEnabled: true,
         verification: "manual_merchant_verification",
         configured: true
       },

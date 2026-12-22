@@ -7,6 +7,11 @@ async function account(env, { email = uniqueEmail("flow"), ip = "203.0.113.10", 
   await client.primeCsrf();
   const result = await client.signup(email, PASSWORD, org);
   assert.equal(result.status, 201, JSON.stringify(result.data));
+  // Verify email via admin so gated data endpoints are accessible.
+  const admin = new TestClient(env, { ip: "203.0.113.99" });
+  const users = await admin.api("GET", "/api/admin/users", { headers: { "x-admin-key": env.ADMIN_API_KEY } });
+  const user = (users.data.users || []).find((u) => u.email === email);
+  if (user) await admin.api("POST", `/api/admin/users/${user.id}/verify-email`, { body: {}, headers: { "x-admin-key": env.ADMIN_API_KEY } });
   return { client, email, userId: result.data.user.id, orgId: result.data.organization.id };
 }
 
@@ -412,7 +417,7 @@ test("platform admin controls pause outreach and background jobs, and are audite
   assert.equal(orgs.data.organizations[0].activeMembers, 1);
   const users = await admin.api("GET", "/api/admin/users", { headers });
   assert.equal(users.data.users.length, 1);
-  assert.equal(users.data.users[0].emailVerified, false);
+  assert.equal(users.data.users[0].emailVerified, true);
   const verify = await admin.api("POST", `/api/admin/users/${users.data.users[0].id}/verify-email`, { body: {}, headers });
   assert.equal(verify.status, 200);
   assert.equal((await client.api("GET", "/api/me")).data.user.emailVerified, true);
@@ -482,7 +487,7 @@ test("integrations endpoint reports honest provider status without secret values
   const byId = Object.fromEntries(result.data.integrations.map((item) => [item.id, item]));
   assert.equal(byId.ai.status, "not_configured");
   assert.equal(byId.ai.configured, false);
-  assert.equal(byId.payments.liveChargesEnabled, false);
+  assert.equal(byId.payments.liveChargesEnabled, true);
   assert.equal(byId.email.outboundSending, "disabled");
   assert.equal(byId.queue.execution, "inline");
   assert.equal(byId.payments.status, "manual_verification");

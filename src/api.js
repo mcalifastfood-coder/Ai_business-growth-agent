@@ -8,6 +8,11 @@ import * as adminHandlers from "./handlers/admin.js";
 import * as aiHandlers from "./handlers/ai.js";
 import * as paymentHandlers from "./handlers/payments.js";
 import * as paypalWebhookHandlers from "./handlers/paypal-webhook.js";
+import * as paypalOrderHandlers from "./handlers/paypal-orders.js";
+import * as inboundHandlers from "./handlers/inbound.js";
+import * as unsubscribeHandlers from "./handlers/unsubscribe.js";
+import * as sendingHandlers from "./handlers/sending.js";
+import * as prospectDiscoveryHandlers from "./handlers/prospect-discovery.js";
 
 function decodeSegment(value) {
   try {
@@ -42,7 +47,9 @@ export async function handleApi(request, env, url) {
     }
     const isAdminPath = path === "/api/admin" || path.startsWith("/api/admin/");
     const isWebhookPath = path === "/api/webhooks/paypal" || path.startsWith("/api/webhooks/");
-    if (!isAdminPath && !isWebhookPath && !["GET", "HEAD"].includes(method)) {
+    const isUnsubscribePath = path === "/unsubscribe" || path === "/api/unsubscribe";
+    const isAdminActionPath = path === "/api/sending/process";
+    if (!isAdminPath && !isWebhookPath && !isUnsubscribePath && !isAdminActionPath && !["GET", "HEAD"].includes(method)) {
       const csrf = validateCsrfRequest({
         method,
         origin: request.headers.get("origin"),
@@ -121,9 +128,34 @@ async function route(request, env, url, method, path) {
   if (method === "GET" && path === "/api/billing") return paymentHandlers.handleBillingSummary(request, env);
   if (method === "POST" && path === "/api/billing/payments/claim") return paymentHandlers.handlePaymentClaim(request, env);
 
+  // ---- PayPal Orders API (server-side create + capture for Founding 100) ----
+  if (method === "POST" && path === "/api/billing/paypal/orders") return paypalOrderHandlers.handlePayPalOrderCreate(request, env);
+  const paypalCaptureId = matchId(path, /^\/api\/billing\/paypal\/orders\/([^/]+)\/capture$/);
+  if (method === "POST" && paypalCaptureId !== null) return paypalOrderHandlers.handlePayPalOrderCapture(request, env, paypalCaptureId);
+
   // ---- PayPal webhooks (signature verified against PayPal API; no session/CSRF) ----
   if (method === "POST" && path === "/api/webhooks/paypal") return paypalWebhookHandlers.handlePayPalWebhook(request, env);
   if (method === "POST" && path === "/api/admin/paypal/webhook") return paypalWebhookHandlers.handlePayPalWebhookRegister(request, env);
+
+  // ---- Inbound email webhooks (replies, bounces, complaints) ----
+  if (method === "POST" && path === "/api/webhooks/inbound") return inboundHandlers.handleInboundEmailWebhook(request, env);
+  if (method === "POST" && path === "/api/webhooks/email") return inboundHandlers.handleInboundEmailWebhook(request, env);
+
+  // ---- Unsubscribe (public) ----
+  if (method === "GET" && path === "/unsubscribe") return unsubscribeHandlers.handleUnsubscribe(request, env, url);
+  if (method === "POST" && path === "/unsubscribe") return unsubscribeHandlers.handleUnsubscribe(request, env, url);
+  if (method === "POST" && path === "/api/unsubscribe") return unsubscribeHandlers.handleUnsubscribe(request, env, url);
+
+  // ---- Sending engine ----
+  if (method === "POST" && path === "/api/sending/enqueue") return sendingHandlers.handleSendEnqueue(request, env);
+  if (method === "POST" && path === "/api/sending/process") return sendingHandlers.handleSendProcess(request, env);
+  if (method === "GET" && path === "/api/sending/queue") return sendingHandlers.handleSendQueueList(request, env);
+
+  // ---- Prospect Discovery agent (source-backed, public data only) ----
+  if (method === "GET" && path === "/api/agents/prospect-discovery") return prospectDiscoveryHandlers.handleProspectDiscoveryStatus(request, env);
+  if (method === "POST" && (path === "/api/agents/prospect-discovery" || path === "/api/agents/prospect-discovery/run")) {
+    return prospectDiscoveryHandlers.handleProspectDiscoveryRun(request, env);
+  }
 
   // ---- Prospects ----
   if (method === "GET" && path === "/api/leads") return prospectHandlers.handleProspectsList(request, env, url);
@@ -161,6 +193,8 @@ async function route(request, env, url, method, path) {
   if (method === "POST" && campaignPauseId !== null) return campaignHandlers.handleCampaignPause(request, env, campaignPauseId);
   const campaignResumeId = matchId(path, /^\/api\/campaigns\/([^/]+)\/resume$/);
   if (method === "POST" && campaignResumeId !== null) return campaignHandlers.handleCampaignResume(request, env, campaignResumeId);
+  const campaignSendId = matchId(path, /^\/api\/campaigns\/([^/]+)\/send$/);
+  if (method === "POST" && campaignSendId !== null) return sendingHandlers.handleCampaignSend(request, env, campaignSendId);
   const campaignId = matchId(path, /^\/api\/campaigns\/([^/]+)$/);
   if (method === "GET" && campaignId !== null) return campaignHandlers.handleCampaignDetail(request, env, campaignId);
 

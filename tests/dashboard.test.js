@@ -10,6 +10,10 @@ async function account(env, { email = uniqueEmail("dash"), ip = "203.0.113.210" 
   await client.primeCsrf();
   const result = await client.signup(email, PASSWORD, "ScaleFlow Demo");
   assert.equal(result.status, 201);
+  const admin = new TestClient(env, { ip: "203.0.113.99" });
+  const users = await admin.api("GET", "/api/admin/users", { headers: { "x-admin-key": env.ADMIN_API_KEY } });
+  const user = (users.data.users || []).find((u) => u.email === email);
+  if (user) await admin.api("POST", `/api/admin/users/${user.id}/verify-email`, { body: {}, headers: { "x-admin-key": env.ADMIN_API_KEY } });
   return { client, orgId: result.data.organization.id };
 }
 

@@ -7,6 +7,10 @@ async function account(env, { email = uniqueEmail("user"), ip = "203.0.113.10", 
   await client.primeCsrf();
   const result = await client.signup(email, PASSWORD, org);
   assert.equal(result.status, 201, JSON.stringify(result.data));
+  const admin = new TestClient(env, { ip: "203.0.113.99" });
+  const users = await admin.api("GET", "/api/admin/users", { headers: { "x-admin-key": env.ADMIN_API_KEY } });
+  const user = (users.data.users || []).find((u) => u.email === email);
+  if (user) await admin.api("POST", `/api/admin/users/${user.id}/verify-email`, { body: {}, headers: { "x-admin-key": env.ADMIN_API_KEY } });
   return { client, email, userId: result.data.user.id, orgId: result.data.organization.id, orgName: org };
 }
 
@@ -146,7 +150,7 @@ test("client-supplied tenant, owner, role, plan and quota values are ignored", a
   assert.equal(usage.data.plan.quotas.prospects, 250);
   assert.equal(usage.data.billing.configured, true);
   assert.equal(usage.data.billing.status, "founding_offer_manual_verification");
-  assert.equal(usage.data.billing.liveChargesEnabled, false);
+  assert.equal(usage.data.billing.liveChargesEnabled, true);
   assert.deepEqual(usage.data.catalog.map((plan) => plan.priceMonthlyUsd), [49, 99, 499]);
 
   const switched = await b.client.api("POST", "/api/workspace/switch", { body: { organizationId: a.orgId } });

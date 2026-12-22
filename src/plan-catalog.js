@@ -71,7 +71,7 @@ export function billingStatus() {
   return {
     configured: true,
     status: "founding_offer_manual_verification",
-    liveChargesEnabled: false,
+    liveChargesEnabled: true,
     monthlySelfServe: false,
     verification: FOUNDING_OFFER.verification,
     message: "Founding 100 annual access: $149 one-time for 365 days, limited to the first 100 verified companies, with no auto-renew. Pay through PayPal.Me, then submit your PayPal transaction ID in Billing. Access is activated only after the merchant verifies the payment against the PayPal account. Monthly Starter, Pro, and Agency prices are reference limits; monthly self-serve billing is not enabled."

@@ -11,20 +11,21 @@ import { requireAdmin } from "./admin.js";
 const SUPPORTED_EVENTS = Object.freeze([
   "PAYMENT.CAPTURE.COMPLETED",
   "PAYMENT.CAPTURE.DENIED",
-  "PAYMENT.CAPTURE.REFUNDED"
+  "PAYMENT.CAPTURE.REFUNDED",
+  "PAYMENT.CAPTURE.REVERSED"
 ]);
 
 const OFFER_AMOUNT = 149;
 const OFFER_CURRENCY = "USD";
 
-function paypalBase(env) {
+export function paypalBase(env) {
   const base = typeof env?.PAYPAL_API_BASE === "string" && env.PAYPAL_API_BASE.trim()
     ? env.PAYPAL_API_BASE.trim()
     : "https://api.paypal.com";
   return base.replace(/\/+$/, "");
 }
 
-async function paypalAccessToken(env) {
+export async function paypalAccessToken(env) {
   const clientId = env?.PAYPAL_CLIENT_ID;
   const clientSecret = env?.PAYPAL_CLIENT_SECRET;
   if (typeof clientId !== "string" || !clientId || typeof clientSecret !== "string" || !clientSecret) {
@@ -307,6 +308,37 @@ async function handleRefunded(env, db, event, capture, now) {
   return { released: result.released, reason: result.released ? "refunded" : (result.reason || "release_failed"), userId: payment ? payment.user_id : null, organizationId: payment ? payment.organization_id : null };
 }
 
+async function handleReversed(env, db, event, capture, now) {
+  const candidateIds = [capture.captureId, capture.orderId, capture.invoiceId, capture.customId];
+  const payment = await findPaymentByTransactionIds(db, candidateIds);
+  if (!payment || payment.status !== "completed" || !payment.organization_id) {
+    return { released: false, reason: "no_completed_payment" };
+  }
+  const result = await releaseFoundingPayment(db, {
+    paymentId: payment.id,
+    organizationId: payment.organization_id,
+    status: "reversed",
+    adminActor: "paypal_webhook",
+    note: "PayPal capture reversed"
+  });
+  if (result.released) {
+    try {
+      await recordAudit(db, {
+        organizationId: payment.organization_id,
+        actorType: "system",
+        actorUserId: "paypal_webhook",
+        action: "billing.payment_released",
+        resourceType: "founding_payment",
+        resourceId: payment.id,
+        metadata: { provider: "paypal", eventType: "PAYMENT.CAPTURE.REVERSED", captureId: capture.captureId }
+      });
+    } catch {
+      // Ignore audit failures.
+    }
+  }
+  return { released: result.released, reason: result.released ? "reversed" : (result.reason || "release_failed"), userId: payment ? payment.user_id : null, organizationId: payment ? payment.organization_id : null };
+}
+
 async function handleDenied(env, db, event, capture, now) {
   const candidateIds = [capture.captureId, capture.orderId, capture.invoiceId, capture.customId];
   const payment = await findPaymentByTransactionIds(db, candidateIds);
@@ -368,6 +400,8 @@ export async function handlePayPalWebhook(request, env) {
       outcome = await handleDenied(env, db, event, capture, now);
     } else if (eventType === "PAYMENT.CAPTURE.REFUNDED") {
       outcome = await handleRefunded(env, db, event, capture, now);
+    } else if (eventType === "PAYMENT.CAPTURE.REVERSED") {
+      outcome = await handleReversed(env, db, event, capture, now);
     }
   }
 
@@ -453,6 +487,16 @@ export async function handlePayPalWebhookRegister(request, env) {
       // Storing the ID is best-effort; the caller should also save it as a secret.
     }
   }
-  return json({ ok: true, webhookId: data.id, url, eventTypes: eventTypes.map((entry) => entry.name) });
+  return json({ ok: true, webhookId: data.id, url, eventTypes: eventTypes.map((entry) => entry.name), note: "Save this webhookId as the PAYPAL_WEBHOOK_ID Cloudflare Secret (not only KV) for signature verification." });
 }
 
+
+export async function activateFoundingSeatFromPayPalCapture(env, capture) {
+  const db = env?.DB;
+  if (!db) {
+    throw new ApiError(503, "database_not_configured", "Database is not configured.");
+  }
+  const now = new Date();
+  const syntheticEvent = { event_type: "PAYMENT.CAPTURE.COMPLETED" };
+  return handleCompleted(env, db, syntheticEvent, capture || {}, now);
+}

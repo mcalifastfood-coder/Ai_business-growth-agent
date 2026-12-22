@@ -141,7 +141,11 @@ test("login rejects bad credentials generically and logout revokes the session",
 
 test("state-changing requests require same-origin origin and CSRF token", async () => {
   const env = createTestEnv();
-  const { client } = await signUp(env, { ip: "203.0.113.50" });
+  const { client, email } = await signUp(env, { ip: "203.0.113.50" });
+  const admin = new TestClient(env, { ip: "203.0.113.99" });
+  const users = await admin.api("GET", "/api/admin/users", { headers: { "x-admin-key": env.ADMIN_API_KEY } } );
+  const user = (users.data.users || []).find((u) => u.email === email);
+  if (user) await admin.api("POST", `/api/admin/users/${user.id}/verify-email`, { body: {}, headers: { "x-admin-key": env.ADMIN_API_KEY } } );
   const body = { company: "No CSRF Co", source: "Manual", sourceUrl: "https://csrf.invalid/contact", lawfulBasis: "Consent", contactPermitted: false };
   const missing = await client.api("POST", "/api/leads", { body, csrf: false });
   assert.equal(missing.status, 403);

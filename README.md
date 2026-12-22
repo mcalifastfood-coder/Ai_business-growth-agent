@@ -37,7 +37,7 @@ A multi-tenant SaaS application built on Cloudflare Workers, D1, KV, Durable Obj
 - **Monthly self-serve billing**: the monthly Starter/Pro/Agency prices are reference limits. The only purchase path is the Founding 100 offer with manual merchant verification.
 - **Automated PayPal verification**: A verified PayPal webhook endpoint is implemented at `/api/webhooks/paypal` (signature verification via PayPal API, idempotent event handling, capture completed/denied/refunded). It requires `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, and `PAYPAL_WEBHOOK_ID` secrets and is not enabled for live customer payments until verification is complete. PayPal.Me manual verification remains the documented safe path.
 - **Live Workers AI calls in local tests**: unit and integration tests use a deterministic fake AI binding. A real Workers AI call requires the deployed Worker with the `AI` binding (see docs for the live verification checklist).
-- **Automated prospect scraping/discovery/enrichment**: not implemented. Discovery produces lawful manual research queries; prospects enter only through validated creation or import with provenance.
+- **Automated prospect discovery**: a source-backed discovery agent at `/api/agents/prospect-discovery` reads public business data (Wikidata SPARQL, GLEIF LEI API, DNS-over-HTTPS MX checks). Only published business emails are kept; a missing email stays null with a rejection reason. Accepted records are review-only research leads (contact not permitted, no outreach sent) with source URL, license, collection time and verification time.
 - **Provider webhooks and unsubscribe-link endpoints**: not implemented; required before any future sending path.
 
 ## Database migrations

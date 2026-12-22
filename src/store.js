@@ -16,7 +16,8 @@ function validMembershipRow(row, userId) {
     role: row.role,
     status: "active",
     organizationName: row.organizationName ?? null,
-    plan: normalizePlan(row.plan)
+    plan: normalizePlan(row.plan),
+    emailVerified: Number(row.emailVerified) === 1
   });
 }
 
@@ -32,7 +33,8 @@ export async function resolveActiveMembership(db, userId) {
   try {
     const active = await db.prepare(`
       SELECT m.user_id AS userId, m.organization_id AS tenantId, m.role AS role,
-             m.status AS status, o.name AS organizationName, o.plan AS plan
+             m.status AS status, o.name AS organizationName, o.plan AS plan,
+             u.email_verified AS emailVerified
       FROM organization_memberships m
       INNER JOIN organizations o ON o.id = m.organization_id
       INNER JOIN users u ON u.id = m.user_id
@@ -43,9 +45,11 @@ export async function resolveActiveMembership(db, userId) {
 
     const fallback = await db.prepare(`
       SELECT m.user_id AS userId, m.organization_id AS tenantId, m.role AS role,
-             m.status AS status, o.name AS organizationName, o.plan AS plan
+             m.status AS status, o.name AS organizationName, o.plan AS plan,
+             u.email_verified AS emailVerified
       FROM organization_memberships m
       INNER JOIN organizations o ON o.id = m.organization_id
+      INNER JOIN users u ON u.id = m.user_id
       WHERE m.user_id = ? AND m.status = 'active'
       ORDER BY m.created_at ASC
       LIMIT 1

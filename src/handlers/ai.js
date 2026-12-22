@@ -1,4 +1,4 @@
-import { ApiError, clientIp, enforceRateLimit, json, readJson } from "../http.js";
+import { ApiError, clientIp, enforceRateLimit, isHttpUrl, json, readJson } from "../http.js";
 import { aiStatus } from "../ai-client.js";
 import { AiAgentError, runAgent } from "../ai-agents.js";
 import {
@@ -152,6 +152,12 @@ export async function handleAiExtractionPreview(request, env) {
   }
   if (body.sourceUrl !== undefined && typeof body.sourceUrl !== "string") {
     throw new ApiError(400, "invalid_source_url", "Source URL must be text.");
+  }
+  if (body.sourceUrl !== undefined && typeof body.sourceUrl === "string") {
+    const trimmedSourceUrl = body.sourceUrl.trim();
+    if (trimmedSourceUrl && !isHttpUrl(trimmedSourceUrl)) {
+      throw new ApiError(400, "invalid_source_url", "Source URL must be an http(s) URL.");
+    }
   }
   const effective = await resolveEffectivePlan(env.DB, orgId);
   const now = new Date();

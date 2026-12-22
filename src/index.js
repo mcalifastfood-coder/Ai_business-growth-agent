@@ -9,6 +9,7 @@ import { ApiError, SECURITY_HEADERS, errorJson, htmlResponse } from "./http.js";
 import { emailDeliveryStatus } from "./email-provider.js";
 import { aiStatus } from "./ai-client.js";
 import { readPlatformFlags } from "./store.js";
+import { processSendQueue } from "./sending-engine.js";
 import { billingStatus } from "./plan-catalog.js";
 import { logEvent, newRequestId } from "./logging.js";
 
@@ -148,5 +149,11 @@ export default {
         outcome
       });
     }
+  },
+  async scheduled(event, env, ctx) {
+    const flags = await readPlatformFlags(env);
+    if (!flags.available || flags.jobsPaused) return;
+    if (!env?.DB) return;
+    ctx.waitUntil(processSendQueue(env, env.DB).catch(() => {}));
   }
 };

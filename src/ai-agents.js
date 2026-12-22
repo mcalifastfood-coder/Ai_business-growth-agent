@@ -108,6 +108,7 @@ export function validateExtractedRecords(rawRecords) {
   const valid = [];
   const invalid = [];
   const list = Array.isArray(rawRecords) ? rawRecords.slice(0, 50) : [];
+  const seenEmails = new Set();
   for (const raw of list) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       invalid.push({ company: "", reason: "record is not an object" });
@@ -130,9 +131,12 @@ export function validateExtractedRecords(rawRecords) {
     if (!company) issues.push("missing company");
     if (rawEmail && !email) issues.push("invalid email address");
     if (!email) issues.push("missing email address (required for Leads)");
+    if (websiteRaw && !website) issues.push("invalid or unsupported website URL");
     if (sourceUrlRaw && !sourceUrl) issues.push("invalid source URL");
     if (!source) issues.push("missing source");
     if (!sourceUrl) issues.push("missing source URL");
+    if (email && seenEmails.has(email)) issues.push("duplicate email address");
+    if (email) seenEmails.add(email);
     const normalized = { company, contactName, email, website, industry, country, needSummary, source, sourceUrl };
     if (issues.length > 0) invalid.push({ ...normalized, reason: issues.join("; ") });
     else valid.push(normalized);

@@ -27,7 +27,7 @@ async function requireOrgAdmin(auth) {
 }
 
 export async function handleMe(request, env) {
-  const auth = await requireSession(request, env);
+  const auth = await requireSession(request, env, { allowUnverified: true });
   const payload = await buildMePayload(env, auth.principal);
   const [flags, workspacesResult] = await Promise.all([
     readPlatformFlags(env),

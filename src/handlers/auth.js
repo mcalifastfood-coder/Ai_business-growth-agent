@@ -210,15 +210,17 @@ export async function handlePasswordForgot(request, env, url) {
 
   const status = emailDeliveryStatus(env);
   const user = await findUserByEmail(env.DB, email);
+  let deliveryResult = status.configured ? "configured" : "not_configured";
   if (user && status.configured) {
     const issued = await issueAccountToken(env.DB, {
       userId: user.id, purpose: "reset_password", ttlSeconds: 30 * 60
     });
-    await deliverAccountEmail(env, {
+    const delivered = await deliverAccountEmail(env, {
       to: user.email,
       subject: "Reset your AI Business Growth Agent password",
       text: `Use this single-use link within 30 minutes to reset your password:\n\n${url.origin}/reset?token=${encodeURIComponent(issued.token)}\n\nIf you did not request this, ignore this message.`
     });
+    deliveryResult = delivered?.reason ?? deliveryResult;
     await recordAudit(env.DB, {
       organizationId: null,
       actorType: "system",
@@ -231,7 +233,7 @@ export async function handlePasswordForgot(request, env, url) {
   return json({
     ok: true,
     message: "If an account exists for that email, a reset link will be sent when email delivery is available.",
-    delivery: status.configured ? "configured" : "not_configured"
+    delivery: deliveryResult
   });
 }
 
@@ -270,7 +272,7 @@ export async function handlePasswordReset(request, env) {
 }
 
 export async function handleVerifyEmailRequest(request, env, url) {
-  const auth = await requireSession(request, env);
+  const auth = await requireSession(request, env, { allowUnverified: true });
   const userId = auth.principal.userId;
   await enforceRateLimit(env, { bucket: "verify_email_user", key: userId, limit: 5, windowSeconds: 3600 });
   const user = await findUserById(env.DB, userId);

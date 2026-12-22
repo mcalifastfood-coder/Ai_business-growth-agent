@@ -21,7 +21,7 @@ export function requireAuthConfigured(env) {
 }
 
 /** Authenticate the request from the signed cookie, D1 session, and active membership. */
-export async function requireSession(request, env) {
+export async function requireSession(request, env, { allowUnverified = false } = {}) {
   requireAuthConfigured(env);
   const result = await authenticateRequest(request, {
     db: env.DB,
@@ -30,6 +30,12 @@ export async function requireSession(request, env) {
   });
   if (!result.authenticated) {
     throw new ApiError(401, "unauthenticated", "Sign in to continue.");
+  }
+  if (!allowUnverified) {
+    const user = await findUserById(env.DB, result.principal.userId);
+    if (!user || Number(user.email_verified) !== 1) {
+      throw new ApiError(403, "email_not_verified", "Verify your email address before accessing this resource.");
+    }
   }
   return result;
 }

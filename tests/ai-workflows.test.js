@@ -10,6 +10,10 @@ async function signup(env, ip = "203.0.113.20") {
   const email = uniqueEmail("ai");
   const res = await client.signup(email, PASSWORD, "AI Workspace");
   assert.equal(res.status, 201, JSON.stringify(res.data));
+  const admin = new TestClient(env, { ip: "203.0.113.99" });
+  const users = await admin.api("GET", "/api/admin/users", { headers: { "x-admin-key": env.ADMIN_API_KEY } });
+  const user = (users.data.users || []).find((u) => u.email === email);
+  if (user) await admin.api("POST", `/api/admin/users/${user.id}/verify-email`, { body: {}, headers: { "x-admin-key": env.ADMIN_API_KEY } });
   return { client, email, userId: res.data.user.id, orgId: res.data.organization.id };
 }
 
