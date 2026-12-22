@@ -74,11 +74,13 @@ test("enrichment extracts only published emails and listed decision-makers, with
     <p>Jane Doe — Founder &amp; CEO</p>
     <a href="mailto:jane@alpha.example">Email Jane</a>
     <p>General: info@alpha.example</p>
+    <p>TAP Portugal CEO</p>
   </body></html>`;
   assert.deepEqual(extractPublishedEmails(html).map((e) => e.email).sort(), ["info@alpha.example", "jane@alpha.example"]);
   const people = extractDecisionMakers(html);
   assert.equal(people[0].name, "Jane Doe");
   assert.match(people[0].title, /Founder/i);
+  assert.equal(people.some((person) => /TAP|Portugal/i.test(person.name)), false, "organization names must not be reported as people");
 
   const fakeFetch = async (url) => {
     if (String(url).startsWith("https://alpha.example")) {
