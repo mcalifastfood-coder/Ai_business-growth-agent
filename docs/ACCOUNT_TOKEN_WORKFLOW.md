@@ -34,4 +34,4 @@ The stacked branch `feat/account-verification-token-store` added `migrations/000
 ## Tests
 
 - `tests/account-token-store.test.js` — digest-only storage, atomic single use, expiry, purpose check, revocation, unified schema assertion.
-- `tests/app-auth.test.js` — signup auto-sends verification email, confirm, reuse rejection, unconfigured delivery, password reset single use, session revocation, enumeration resistance.
+- `tests/app-auth.test.js` — signup sends verification email when configured, confirm, reuse rejection, unconfigured delivery, password reset single use, session revocation, enumeration resistance.

@@ -51,7 +51,7 @@ export function getFoundingOfferStatus(payments = []) {
 
 /**
  * Previews the access entitlement for an already verified payment record.
- * It does not verify PayPal, write D1, reserve a seat, or grant a session.
+ * It does not verify payment, write D1, reserve a seat, or grant a session.
  */
 export function evaluateFoundingPurchase({ payments = [], payment, now = new Date() } = {}) {
   const status = getFoundingOfferStatus(payments);

@@ -40,7 +40,34 @@ async function fetchReceivedEmailContent(env, emailId) {
   }
 }
 
+function detectProvider(request) {
+  const path = new URL(request.url).pathname.toLowerCase();
+  if (path.includes("mailgun")) return "mailgun";
+  if (path.includes("postmark")) return "postmark";
+  if (path.includes("ses")) return "ses";
+  return "resend";
+}
+
 async function verifyInboundRequest(request, env, rawBody) {
+  const provider = detectProvider(request);
+  if (provider === "mailgun") {
+    const { verifyProviderWebhook } = await import("../email-providers/index.js");
+    const res = await verifyProviderWebhook("mailgun", env, request, rawBody);
+    if (!res.ok) throw new ApiError(401, "invalid_signature", "Inbound webhook signature verification failed.");
+    return { scheme: res.scheme };
+  }
+  if (provider === "postmark") {
+    const { verifyProviderWebhook } = await import("../email-providers/index.js");
+    const res = await verifyProviderWebhook("postmark", env, request, rawBody);
+    if (!res.ok) throw new ApiError(401, "invalid_signature", "Inbound webhook signature verification failed.");
+    return { scheme: res.scheme };
+  }
+  if (provider === "ses") {
+    const { verifyProviderWebhook } = await import("../email-providers/index.js");
+    const res = await verifyProviderWebhook("ses", env, request, rawBody);
+    if (!res.ok) throw new ApiError(401, "invalid_signature", "Inbound webhook signature verification failed.");
+    return { scheme: res.scheme };
+  }
   const secret = env?.INBOUND_WEBHOOK_SECRET || env?.RESEND_WEBHOOK_SECRET;
   if (typeof secret !== "string" || !secret) {
     throw new ApiError(503, "inbound_not_configured", "Inbound email webhook verification is not configured.");
@@ -148,10 +175,17 @@ export async function handleInboundEmailWebhook(request, env) {
   let payload;
   try { payload = JSON.parse(rawBody); } catch { throw new ApiError(400, "invalid_json", "Request body must be valid JSON."); }
 
+  // Unwrap SNS notifications (Amazon SES) where the real event is in Message.
+  if (payload && typeof payload.Message === "string" && payload.Type === "Notification") {
+    try { payload = { ...payload, ...JSON.parse(payload.Message) }; } catch { /* keep */ }
+  }
+
   let parsed = parseInboundPayload(payload);
   if (!parsed) throw new ApiError(400, "invalid_payload", "Could not parse inbound email payload.");
 
-  const rawEventType = typeof payload.type === "string" ? payload.type : "reply";
+  const rawEventType = typeof payload.type === "string"
+    ? payload.type
+    : (typeof payload.event === "string" ? payload.event : (typeof payload.notificationType === "string" ? payload.notificationType : (typeof payload.eventType === "string" ? payload.eventType : "reply")));
   const bounce = isBounceEvent(rawEventType);
   const complaint = isComplaintEvent(rawEventType);
   const eventType = bounce ? "bounce" : complaint ? "complaint" : "reply";

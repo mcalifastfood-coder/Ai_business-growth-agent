@@ -135,7 +135,7 @@ Safety defaults:
 ## Explicit non-goals for the current branch
 
 - No live email sending.
-- No scraping or bulk outreach automation.
+- No scraping or bulk messaging; manual review required before any message is sent.
 - No AI provider calls or paid usage.
 - No payment collection.
 - No production database mutation or deployment.

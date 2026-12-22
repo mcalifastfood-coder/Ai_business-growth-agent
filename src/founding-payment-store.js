@@ -10,8 +10,8 @@ function iso(value, name) {
 }
 
 /**
- * Atomically assigns the lowest free founding seat to a server-verified PayPal
- * payment. This function must only be called after the PayPal transaction has
+ * Atomically assigns the lowest free founding seat to a server-verified Polar
+ * payment. This function must only be called after the Polar payment has
  * been independently verified by trusted server-side code.
  *
  * D1 serializes the write statement; the unique constraints provide a second
@@ -20,7 +20,7 @@ function iso(value, name) {
 export async function assignVerifiedFoundingSeat(db, input = {}) {
   if (!db || typeof db.prepare !== "function") throw new Error("invalid_payment_database");
   const {
-    id, userId, organizationId = null, provider = "paypal", providerTransactionId, offerCode = OFFER_CODE,
+    id, userId, organizationId = null, provider = "polar", providerTransactionId, offerCode = OFFER_CODE,
     amountMinor = AMOUNT_MINOR, currency = "USD", status, verified,
     verifiedAt, paidAt
   } = input;
@@ -30,7 +30,7 @@ export async function assignVerifiedFoundingSeat(db, input = {}) {
   if (organizationId !== null && (typeof organizationId !== "string" || !ID_RE.test(organizationId))) {
     throw new Error("invalid_organization_id");
   }
-  if (provider !== "paypal") throw new Error("unsupported_payment_provider");
+  if (provider !== "polar") throw new Error("unsupported_payment_provider");
   if (typeof providerTransactionId !== "string" || !TX_RE.test(providerTransactionId)) {
     throw new Error("invalid_provider_transaction_id");
   }
@@ -49,7 +49,7 @@ export async function assignVerifiedFoundingSeat(db, input = {}) {
       amount_minor, currency, status, verified_at, paid_at,
       access_starts_at, access_expires_at, seat_number, created_at, updated_at
     )
-    SELECT ?, 'paypal', ?, 'FOUNDING_100_ANNUAL', ?, ?, 14900, 'USD',
+    SELECT ?, ?, ?, 'FOUNDING_100_ANNUAL', ?, ?, 14900, 'USD',
       'completed', ?, ?, ?, ?,
       (
         WITH RECURSIVE seats(n) AS (
@@ -67,19 +67,19 @@ export async function assignVerifiedFoundingSeat(db, input = {}) {
       (SELECT COUNT(*) FROM founding_offer_payments WHERE status = 'completed') < 100
       AND NOT EXISTS (
         SELECT 1 FROM founding_offer_payments
-        WHERE provider = 'paypal' AND provider_transaction_id = ?
+        WHERE provider = ? AND provider_transaction_id = ?
       )
   `).bind(
-    id, providerTransactionId, userId, organizationId, verifiedTime, paidTime,
-    paidTime, expiresTime, createdTime, createdTime, providerTransactionId
+    id, provider, providerTransactionId, userId, organizationId, verifiedTime, paidTime,
+    paidTime, expiresTime, createdTime, createdTime, provider, providerTransactionId
   ).run();
 
   if (!result || result.success === false) throw new Error("founding_payment_insert_failed");
   const inserted = Number(result.meta?.changes ?? 0) === 1;
   if (!inserted) {
     const duplicate = await db.prepare(
-      "SELECT id, status, seat_number FROM founding_offer_payments WHERE provider = 'paypal' AND provider_transaction_id = ? LIMIT 1"
-    ).bind(providerTransactionId).first();
+      "SELECT id, status, seat_number FROM founding_offer_payments WHERE provider = ? AND provider_transaction_id = ? LIMIT 1"
+    ).bind(provider, providerTransactionId).first();
     if (duplicate) return { assigned: false, reason: "duplicate_transaction", payment: duplicate };
     const count = await db.prepare(
       "SELECT COUNT(*) AS total FROM founding_offer_payments WHERE status = 'completed'"
@@ -106,8 +106,8 @@ export async function getFoundingOfferAvailability(db) {
 const RELEASE_STATUSES = new Set(["refunded", "reversed", "disputed"]);
 
 /**
- * Record a buyer-submitted PayPal.Me payment claim with status 'review'.
- * A claim never grants access: only a merchant-verified payment creates a seat.
+ * Record a buyer-submitted payment claim with status 'review'.
+ * A claim never grants access: only a verified payment creates a seat.
  */
 export async function createFoundingPaymentClaim(db, { id, userId, organizationId, providerTransactionId, paidAt, now = new Date() } = {}) {
   if (!db || typeof db.prepare !== "function") throw new Error("invalid_payment_database");
@@ -125,7 +125,7 @@ export async function createFoundingPaymentClaim(db, { id, userId, organizationI
         id, provider, provider_transaction_id, offer_code, user_id, organization_id,
         amount_minor, currency, status, verified_at, verified_by, review_note,
         paid_at, access_starts_at, access_expires_at, seat_number, created_at, updated_at
-      ) VALUES (?, 'paypal', ?, 'FOUNDING_100_ANNUAL', ?, ?, 14900, 'USD', 'review', NULL, NULL, NULL, ?, NULL, NULL, NULL, ?, ?)
+      ) VALUES (?, 'polar', ?, 'FOUNDING_100_ANNUAL', ?, ?, 14900, 'USD', 'review', NULL, NULL, NULL, ?, NULL, NULL, NULL, ?, ?)
     `).bind(id, providerTransactionId, userId, organizationId, paidIso, nowIso, nowIso).run();
     if (!result || result.success === false) throw new Error("payment_claim_insert_failed");
     return { created: true, payment: { id, status: "review", providerTransactionId, paidAt: paidIso, createdAt: nowIso } };
@@ -138,8 +138,8 @@ export async function createFoundingPaymentClaim(db, { id, userId, organizationI
 /**
  * Promote a pending 'review' claim to a verified completed payment and assign
  * the lowest free seat (1-100) in one conditional UPDATE. This is the manual
- * merchant-verification step for PayPal.Me: the operator confirms the
- * transaction in the PayPal account before calling it.
+ * merchant-verification step: the operator confirms the
+ * transaction before calling it.
  */
 export async function verifyClaimedPayment(db, { paymentId, organizationId, adminActor = "admin_key", note = null, paidAt = null, now = new Date() } = {}) {
   if (!db || typeof db.prepare !== "function") throw new Error("invalid_payment_database");

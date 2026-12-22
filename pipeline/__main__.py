@@ -10,7 +10,7 @@ from .pipeline import run_pipeline
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="python -m pipeline",
-        description="Autonomous B2B lead generation pipeline.",
+        description="B2B market research and prospect organization pipeline.",
     )
     subparsers = parser.add_subparsers(dest="command")
     run = subparsers.add_parser("run", help="Run all four pipeline stages and export a CSV file.")

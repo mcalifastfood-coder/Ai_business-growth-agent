@@ -693,9 +693,9 @@ export async function handleIntegrations(request, env) {
         detail: billing.message,
         liveChargesEnabled: billing.liveChargesEnabled,
         automatic: billing.automaticPayments,
-        mode: billing.paypal.mode,
+        mode: billing.polar.mode,
         verification: billing.verification,
-        configured: billing.paypal.credentialsConfigured
+        configured: billing.polar.credentialsConfigured
       },
       {
         id: "queue",

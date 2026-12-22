@@ -109,8 +109,8 @@ export const ADMIN_JS = String.raw`
       } else if (currentTab === "payments") {
         var pay = await adminApi("/api/admin/payments?limit=200");
         content.innerHTML = '<div class="alert alert-info">Founding 100 seats: ' + pay.availability.confirmedPaid + ' / ' + pay.availability.capacity + ' verified, ' + pay.availability.remaining + ' remaining. Paid invoices: ' + pay.paidInvoices + '.</div>' +
-          '<p class="muted small">Manual PayPal.Me verification: before clicking Verify, open the merchant PayPal account and match the transaction ID, amount USD 149.00, and payment date. Clicking Verify is your attestation that you checked all three. A claim never grants access on its own.</p>' +
-          table(["Submitted", "Workspace", "Owner", "PayPal transaction ID", "Status", "Seat", "Access until", "Actions"],
+          '<p class="muted small">Manual verification: before clicking Verify, match the payment in the Polar dashboard (transaction ID, amount USD 149.00, and payment date). Clicking Verify is your attestation that you checked all three. A claim never grants access on its own.</p>' +
+          table(["Submitted", "Workspace", "Owner", "Payment transaction ID", "Status", "Seat", "Access until", "Actions"],
             pay.payments.map(function (p) {
               var actions = "";
               if (p.status === "review") actions += '<button class="btn btn-small" type="button" data-pay-verify="' + esc(p.id) + '">Verify payment</button> ';
@@ -122,13 +122,13 @@ export const ADMIN_JS = String.raw`
         for (var vj = 0; vj < verifyButtons.length; vj++) {
           verifyButtons[vj].addEventListener("click", async function (ev) {
             var id = ev.currentTarget.getAttribute("data-pay-verify");
-            var paidAt = window.prompt("Optional: verified PayPal payment date-time in ISO format (leave empty to use the claimed date)", "");
+            var paidAt = window.prompt("Optional: verified payment date-time in ISO format (leave empty to use the claimed date)", "");
             if (paidAt === null) return;
             var note = window.prompt("Verification note (optional)", "") || "";
-            var ok = window.confirm("Confirm ALL three checks: (1) I matched this transaction ID in the merchant PayPal account, (2) the amount received is USD 149.00, (3) Founding 100 is one-time with no auto-renew. Grant the seat?");
+            var ok = window.confirm("Confirm ALL three checks: (1) I matched this transaction in the Polar dashboard, (2) the amount received is USD 149.00, (3) Founding 100 is one-time with no auto-renew. Grant the seat?");
             if (!ok) return;
             try {
-              var body = { confirmedInPaypal: true, amountMatches: true, noAutoRenewAcknowledged: true, note: note };
+              var body = { confirmedInPolar: true, amountMatches: true, noAutoRenewAcknowledged: true, note: note };
               if (paidAt.trim()) body.paidAt = paidAt.trim();
               var res = await adminApi("/api/admin/payments/" + encodeURIComponent(id) + "/verify", { method: "POST", body: body });
               message(res.message, "ok"); loadTab();
@@ -249,7 +249,7 @@ export const ADMIN_JS = String.raw`
       } else if (currentTab === "billing") {
         var bl = await adminApi("/api/admin/payments?limit=200");
         content.innerHTML = '<div class="alert alert-info">Founding 100 seats: ' + bl.availability.confirmedPaid + ' / ' + bl.availability.capacity + ' verified, ' + bl.availability.remaining + ' remaining. Paid invoices: ' + bl.paidInvoices + '.</div>' +
-          table(["Submitted", "Workspace", "Owner", "PayPal transaction ID", "Status", "Seat", "Access until"], bl.payments.map(function (p) { return [esc(fmt(p.createdAt)), esc(p.organizationName || "—"), esc(p.ownerEmail || "—"), esc(p.providerTransactionId), esc(p.status), p.seatNumber === null ? "—" : p.seatNumber, p.accessExpiresAt ? esc(fmt(p.accessExpiresAt)) : "—"]; }));
+          table(["Submitted", "Workspace", "Owner", "Payment transaction ID", "Status", "Seat", "Access until"], bl.payments.map(function (p) { return [esc(fmt(p.createdAt)), esc(p.organizationName || "—"), esc(p.ownerEmail || "—"), esc(p.providerTransactionId), esc(p.status), p.seatNumber === null ? "—" : p.seatNumber, p.accessExpiresAt ? esc(fmt(p.accessExpiresAt)) : "—"]; }));
       } else if (currentTab === "settings") {
         var st = await adminApi("/api/admin/controls");
         var sctrl = st.controls;

@@ -1,12 +1,12 @@
-import { paypalPaymentStatus } from "./paypal-config.js";
+import { polarPaymentStatus } from "./polar-config.js";
 
 /**
  * Product plan configuration. Monthly plan prices are reference prices:
  * self-serve monthly billing is not enabled, so no monthly charge is collected.
  * The live purchase path is the Founding 100 annual offer (one-time $149,
  * 365 days, first 100 verified companies, no auto-renew) with automatic
- * PayPal Checkout: the server creates and captures the order, and a seat is
- * granted only after PayPal confirms a verified USD 149.00 capture.
+ * Polar Checkout: the server creates a checkout session, and a seat is
+ * granted only after Polar confirms a verified USD 149.00 payment.
  */
 export const PLAN_CATALOG = Object.freeze({
   starter: Object.freeze({
@@ -41,8 +41,8 @@ export const FOUNDING_OFFER = Object.freeze({
   capacity: 100,
   autoRenew: false,
   monthlySelfServe: false,
-  paymentUrl: "https://www.paypal.com/paypalme/Sellbird/149USD",
-  verification: "paypal_api_capture_webhook",
+  paymentUrl: null,
+  verification: "polar_webhook_signature",
   grantsPlan: "agency"
 });
 
@@ -72,7 +72,7 @@ export function publicFoundingOffer() {
 
 /** Payment state for the Founding 100 offer, derived from the environment only. */
 export function billingStatus(env = {}) {
-  const payment = paypalPaymentStatus(env);
+  const payment = polarPaymentStatus(env);
   return {
     configured: true,
     status: payment.status,
@@ -80,7 +80,7 @@ export function billingStatus(env = {}) {
     liveChargesEnabled: payment.liveChargesEnabled,
     monthlySelfServe: false,
     verification: FOUNDING_OFFER.verification,
-    paypal: {
+    polar: {
       mode: payment.mode,
       apiBase: payment.apiBase,
       credentialsConfigured: payment.configured,

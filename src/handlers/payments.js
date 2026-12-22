@@ -63,25 +63,25 @@ export async function handleFoundingOffer(request, env) {
     billing,
     checkout: {
       automatic,
-      mode: billing.paypal.mode,
+      mode: billing.polar.mode,
       liveChargesEnabled: billing.liveChargesEnabled,
-      createOrderEndpoint: "POST /api/billing/paypal/orders",
-      captureEndpoint: "POST /api/billing/paypal/orders/{orderId}/capture",
+      createOrderEndpoint: "POST /api/billing/polar/checkout",
+      captureEndpoint: null,
       requiresRole: "owner"
     },
     steps: automatic
       ? [
           "Sign in as a workspace owner and open Billing.",
-          "Click Buy Now. The server creates a PayPal order for USD 149.00 and redirects you to PayPal Checkout.",
-          "Approve the payment at PayPal. PayPal returns you to the app, and the server captures the order.",
-          "Access and your seat activate automatically only after PayPal confirms a completed USD 149.00 capture, through the verified webhook or the verified capture response."
+          "Click Buy Now. The server creates a Polar Checkout session for USD 149.00 and redirects you to Polar Checkout.",
+          "Approve the payment at Polar. Polar returns you to the app after payment.",
+          "Access and your seat activate automatically only after Polar confirms a completed USD 149.00 payment through the verified webhook."
         ]
       : [
-          "Automatic PayPal checkout is not enabled on this deployment right now.",
+          "Automatic Polar checkout is not enabled on this deployment right now.",
           "Sign in, open Billing, and follow the payment steps shown there for your workspace.",
-          "Access is activated only after PayPal confirms a completed USD 149.00 capture for your workspace."
+          "Access is activated only after Polar confirms a completed USD 149.00 payment for your workspace."
         ],
-    verificationNote: "Access is never granted from a browser redirect or a submitted claim. A Founding 100 seat and 365 days of access are granted only after PayPal confirms a completed capture of USD 149.00 for this workspace, either through the signature-verified PayPal webhook or the server-verified capture response. A refund, reversal, or dispute releases the seat."
+    verificationNote: "Access is never granted from a browser redirect or a submitted claim. A Founding 100 seat and 365 days of access are granted only after Polar confirms a completed payment of USD 149.00 for this workspace through the signature-verified Polar webhook. A refund, reversal, or dispute releases the seat."
   });
 }
 
@@ -118,11 +118,11 @@ export async function handleBillingSummary(request, env) {
     payments: (paymentsResult?.results ?? []).map(publicPayment),
     invoices: (invoicesResult?.results ?? []).map(publicInvoice),
     canClaim: auth.principal.role === "owner",
-    note: "A Founding 100 seat and 365 days of access are granted only after PayPal confirms a completed USD 149.00 capture for this workspace. A browser redirect or a submitted claim does not activate access. The offer is a one-time $149 payment for 365 days with no auto-renew."
+    note: "A Founding 100 seat and 365 days of access are granted only after Polar confirms a completed USD 149.00 payment for this workspace. A browser redirect or a submitted claim does not activate access. The offer is a one-time $149 payment for 365 days with no auto-renew."
   });
 }
 
-/** Workspace owner submits a PayPal.Me transaction claim. No access is granted here. */
+/** Workspace owner submits a payment claim. No access is granted here. */
 export async function handlePaymentClaim(request, env) {
   const auth = await requireSession(request, env);
   requireAction(auth, "manage_billing");
@@ -130,9 +130,9 @@ export async function handlePaymentClaim(request, env) {
   const orgId = auth.principal.tenantId;
   await enforceRateLimit(env, { bucket: "payment_claim_org", key: orgId, limit: 10, windowSeconds: 3600 });
   const body = await readJson(request);
-  const transactionId = typeof body.paypalTransactionId === "string" ? body.paypalTransactionId.trim() : "";
+  const transactionId = typeof body.paypalTransactionId === "string" ? body.paypalTransactionId.trim() : (typeof body.transactionId === "string" ? body.transactionId.trim() : "");
   if (!TX_PATTERN.test(transactionId)) {
-    throw new ApiError(400, "invalid_transaction_id", "Enter the PayPal transaction ID from your PayPal receipt (6 to 128 letters, digits, dots, dashes, underscores, or colons).");
+    throw new ApiError(400, "invalid_transaction_id", "Enter the payment transaction ID (6 to 128 letters, digits, dots, dashes, underscores, or colons).");
   }
   let paidAt = new Date();
   if (body.paidAt !== undefined && body.paidAt !== null && body.paidAt !== "") {
@@ -157,7 +157,7 @@ export async function handlePaymentClaim(request, env) {
   });
   if (!claim.created) {
     if (claim.reason === "duplicate_transaction") {
-      throw new ApiError(409, "duplicate_transaction", "This PayPal transaction ID is already recorded. Contact support if you think this is a mistake.");
+      throw new ApiError(409, "duplicate_transaction", "This transaction ID is already recorded. Contact support if you think this is a mistake.");
     }
     throw new ApiError(500, "claim_failed", "The payment claim could not be saved. Try again.");
   }
@@ -173,7 +173,7 @@ export async function handlePaymentClaim(request, env) {
     ok: true,
     payment: { id: paymentId, status: "review", paidAt: paidAt.toISOString(), amountMinor: FOUNDING_OFFER.amountMinor, currency: FOUNDING_OFFER.currency },
     accessGranted: false,
-    message: "Payment claim submitted for merchant verification. Access is activated only after the merchant confirms this transaction in the PayPal account. You will see the seat and 365-day expiry in Billing after verification."
+    message: "Payment claim submitted for merchant verification. Access is activated only after the merchant confirms this transaction. You will see the seat and 365-day expiry in Billing after verification."
   }, 201);
 }
 
@@ -217,18 +217,17 @@ export async function handleAdminPaymentsList(request, env, url) {
 }
 
 /**
- * Manual merchant verification of a PayPal.Me payment claim. The operator must
- * confirm that they checked the transaction in the merchant PayPal account.
- * No automated PayPal API call exists for PayPal.Me, so this attestation is
- * the only way a seat and 365-day access are granted.
+ * Manual merchant verification of a payment claim. The operator must
+ * confirm that they checked the transaction.
+ * This attestation is the only way a seat and 365-day access are granted.
  */
 export async function handleAdminPaymentVerify(request, env, paymentId) {
   await requireAdmin(request, env);
   await enforceRateLimit(env, { bucket: "admin_payment_verify", key: clientIp(request), limit: 60, windowSeconds: 900 });
   const body = await readJson(request);
-  const confirmed = body.confirmedInPaypal === true && body.amountMatches === true && body.noAutoRenewAcknowledged === true;
+  const confirmed = (body.confirmedInPaypal === true || body.confirmedInPolar === true) && body.amountMatches === true && body.noAutoRenewAcknowledged === true;
   if (!confirmed) {
-    throw new ApiError(400, "confirmation_required", "Confirm all three checks before verifying: you matched the transaction in the PayPal merchant account, the amount is USD 149.00, and the offer has no auto-renew.");
+    throw new ApiError(400, "confirmation_required", "Confirm all three checks before verifying: you matched the transaction, the amount is USD 149.00, and the offer has no auto-renew.");
   }
   if (body.paidAt !== undefined && body.paidAt !== null && body.paidAt !== "" && !isIsoTimestamp(body.paidAt)) {
     throw new ApiError(400, "invalid_paid_at", "Payment date must be an ISO date-time.");

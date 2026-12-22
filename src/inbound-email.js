@@ -102,17 +102,27 @@ function normalizeAddress(value) {
 export function parseInboundPayload(payload) {
   if (!payload || typeof payload !== "object") return null;
   const data = payload.data && typeof payload.data === "object" ? payload.data : payload;
-  const eventType = typeof payload.type === "string" ? payload.type : "reply";
-  const from = normalizeAddress(data.from || data.sender || data.from_email);
-  const to = normalizeAddress(data.to || data.recipient || data.email || (Array.isArray(data.received_for) ? data.received_for[0] : null));
-  const subject = typeof data.subject === "string" ? data.subject.slice(0, 500) : "";
-  let text = typeof data.text === "string"
-    ? data.text
-    : (typeof data.plain === "string" ? data.plain : (typeof data.body === "string" ? data.body : ""));
-  if (!text && typeof data.html === "string") {
-    text = data.html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const eventData = payload["event-data"] && typeof payload["event-data"] === "object" ? payload["event-data"] : null;
+  const merged = eventData ? { ...data, ...eventData } : data;
+  const eventType = typeof payload.type === "string" ? payload.type : (typeof payload.event === "string" ? payload.event : (typeof payload.RecordType === "string" ? payload.RecordType : "reply"));
+  const mail = merged.mail && typeof merged.mail === "object" ? merged.mail : null;
+  const from = normalizeAddress(merged.from || merged.sender || merged.from_email || merged.From || (mail ? mail.source : null));
+  const toCandidate = merged.to || merged.recipient || merged.email || merged.Recipient || merged.recipients ||
+    (Array.isArray(merged.received_for) ? merged.received_for[0] : null) ||
+    (mail && Array.isArray(mail.destination) ? mail.destination[0] : (mail ? mail.destination : null)) ||
+    (Array.isArray(merged.Recipients) ? merged.Recipients[0] : null);
+  const to = normalizeAddress(toCandidate);
+  const subject = typeof merged.subject === "string" ? merged.subject.slice(0, 500) : (typeof merged.Subject === "string" ? merged.Subject.slice(0, 500) : "");
+  let text = typeof merged.text === "string"
+    ? merged.text
+    : (typeof merged.plain === "string" ? merged.plain : (typeof merged.body === "string" ? merged.body : (typeof merged.TextBody === "string" ? merged.TextBody : "")));
+  if (!text && typeof merged.html === "string") {
+    text = merged.html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   }
-  const providerEventId = data.email_id || data.id || payload.id || null;
+  if (!text && typeof merged.HtmlBody === "string") {
+    text = merged.HtmlBody.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  }
+  const providerEventId = merged.email_id || merged.id || merged.MessageID || merged.MessageId || payload.id || null;
   const isBounceOrComplaint = /bounced|complained|complaint|bounce/i.test(eventType);
   if (!from && !to && !isBounceOrComplaint) return null;
   if (!from && isBounceOrComplaint && !to) return null;

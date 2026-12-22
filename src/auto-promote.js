@@ -5,7 +5,7 @@
  *   1. Auto-qualifies discovered prospects that have a verified email and an
  *      observed need (sets contact_permitted = 1).
  *   2. For each workspace with eligible prospects, auto-creates a campaign draft,
- *      auto-approves it, and auto-sends it (subject to the global 100/day cap,
+ *      creates a draft for manual review; it never sends automatically (subject to the global 100/day cap,
  *      suppression, and contact permission checks).
  *
  * Safety: suppression, opt-out, and the 100/day cap are still enforced.
