@@ -13,6 +13,7 @@ import * as inboundHandlers from "./handlers/inbound.js";
 import * as unsubscribeHandlers from "./handlers/unsubscribe.js";
 import * as sendingHandlers from "./handlers/sending.js";
 import * as prospectDiscoveryHandlers from "./handlers/prospect-discovery.js";
+import * as emailIntelligenceHandlers from "./handlers/email-intelligence.js";
 import { runScheduledCycle } from "./automation.js";
 
 function decodeSegment(value) {
@@ -138,6 +139,10 @@ async function route(request, env, url, method, path) {
   // ---- Inbound email webhooks (replies, bounces, complaints) ----
   if (method === "POST" && path === "/api/webhooks/inbound") return inboundHandlers.handleInboundEmailWebhook(request, env);
   if (method === "POST" && path === "/api/webhooks/email") return inboundHandlers.handleInboundEmailWebhook(request, env);
+  // ---- Multi-provider email webhooks ----
+  if (method === "POST" && path === "/api/webhooks/ses") return inboundHandlers.handleInboundEmailWebhook(request, env);
+  if (method === "POST" && (path === "/api/webhooks/mailgun" || path === "/api/webhooks/mailgun/events")) return inboundHandlers.handleInboundEmailWebhook(request, env);
+  if (method === "POST" && path === "/api/webhooks/postmark") return inboundHandlers.handleInboundEmailWebhook(request, env);
 
   // ---- Unsubscribe (public) ----
   if (method === "GET" && path === "/unsubscribe") return unsubscribeHandlers.handleUnsubscribe(request, env, url);
@@ -153,6 +158,11 @@ async function route(request, env, url, method, path) {
   if (method === "POST" && path === "/api/sequences/process") return sendingHandlers.handleSequencesProcess(request, env);
   const sequenceStopId = matchId(path, /^\/api\/sequences\/([^/]+)\/stop$/);
   if (method === "POST" && sequenceStopId !== null) return sendingHandlers.handleSequenceStop(request, env, sequenceStopId);
+
+  // ---- Email providers and inbox intelligence ----
+  if (method === "GET" && path === "/api/email/providers") return emailIntelligenceHandlers.handleEmailProviders(request, env);
+  if (method === "GET" && path === "/api/email/dns-auth") return emailIntelligenceHandlers.handleDnsAuthCheck(request, env);
+  if (method === "GET" && path === "/api/email/happydeliver") return emailIntelligenceHandlers.handleHappyDeliverStatus(request, env);
 
   // ---- Prospect Discovery agent (source-backed, public data only) ----
   if (method === "GET" && path === "/api/agents/prospect-discovery") return prospectDiscoveryHandlers.handleProspectDiscoveryStatus(request, env);
@@ -235,6 +245,7 @@ async function route(request, env, url, method, path) {
   if (method === "GET" && path === "/api/admin/inbox") return adminHandlers.handleAdminInbox(request, env, url);
   if (method === "GET" && path === "/api/admin/follow-ups") return adminHandlers.handleAdminFollowUps(request, env, url);
   if (method === "GET" && path === "/api/admin/analytics") return adminHandlers.handleAdminAnalytics(request, env);
+  if (method === "GET" && path === "/api/admin/sending") return emailIntelligenceHandlers.handleAdminSendingDashboard(request, env);
   if (method === "GET" && path === "/api/admin/ai-agents") return adminHandlers.handleAdminAiAgents(request, env);
   if (method === "GET" && path === "/api/admin/integrations") return adminHandlers.handleAdminIntegrations(request, env);
   if (method === "POST" && path === "/api/admin/automation/run") {

@@ -5,6 +5,7 @@ import {
   enqueueSend, processSendQueue, remainingDailySends, getDailySendCount, DAILY_SEND_LIMIT,
   isSuppressed, outreachSendingStatus, isRecipientAllowed, utcDay
 } from "../sending-engine.js";
+import { chooseProvider } from "../email-providers/index.js";
 import { requireSession, requireAction, requireRole } from "../session-guard.js";
 import {
   enrollProspectForFollowUps, listSequenceEnrollments, processFollowUpSequences, stopSequencesForProspect
@@ -54,6 +55,7 @@ export async function handleSendEnqueue(request, env) {
     throw new ApiError(409, "outreach_sending_disabled", "Outbound sending is not enabled on this deployment.");
   }
 
+  const provider = chooseProvider(env, { messageType: "transactional" });
   const result = await enqueueSend(db, {
     organizationId: membership.tenantId,
     toEmail: prospect.email,
@@ -62,7 +64,8 @@ export async function handleSendEnqueue(request, env) {
     prospectId: prospect.id,
     campaignId: body?.campaignId || null,
     idempotencyKey,
-    baseUrl: new URL(request.url).origin
+    baseUrl: new URL(request.url).origin,
+    provider: provider ? provider.id : null
   });
   return json({
     ok: true,
@@ -161,6 +164,7 @@ export async function handleCampaignSend(request, env, campaignId) {
       continue;
     }
     if (!isRecipientAllowed(env, row.recipient_email)) heldByMode += 1;
+    const provider = chooseProvider(env, { messageType: "campaign" });
     const result = await enqueueSend(db, {
       organizationId: membership.tenantId,
       toEmail: row.recipient_email,
@@ -169,7 +173,8 @@ export async function handleCampaignSend(request, env, campaignId) {
       prospectId: row.prospect_id,
       campaignId,
       idempotencyKey: `campaign:${campaignId}:${row.id}`,
-      baseUrl
+      baseUrl,
+      provider: provider ? provider.id : null
     });
     if (result.duplicate) duplicates += 1;
     else if (result.queued) {

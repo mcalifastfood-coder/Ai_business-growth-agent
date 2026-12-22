@@ -3,6 +3,8 @@
  * operator explicitly configures an approved provider. No provider is enabled
  * by default, and no outbound email is sent in tests or production without it.
  */
+export * from "./email-providers/index.js";
+
 export function emailDeliveryStatus(env) {
   const provider = env?.EMAIL_PROVIDER;
   if (provider === "resend" && typeof env.EMAIL_API_KEY === "string" && env.EMAIL_API_KEY && typeof env.EMAIL_FROM === "string" && env.EMAIL_FROM) {
