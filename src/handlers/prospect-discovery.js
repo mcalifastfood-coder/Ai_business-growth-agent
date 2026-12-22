@@ -25,6 +25,10 @@ export async function handleProspectDiscoveryRun(request, env) {
   if (flags.jobsPaused) throw new ApiError(503, "jobs_paused", "Background jobs are paused by the platform administrator.");
 
   await enforceRateLimit(env, { bucket: "prospect_discovery_org", key: orgId, limit: 20, windowSeconds: 3600 });
+  const settings = await env.DB.prepare(
+    "SELECT COALESCE(enrichment_enabled, 1) AS enrichment_enabled FROM organization_settings WHERE organization_id = ? LIMIT 1"
+  ).bind(orgId).first();
+  const enrichmentEnabled = settings ? Number(settings.enrichment_enabled) !== 0 : true;
 
   const body = await readJson(request);
   const countryInput = body.country;
@@ -53,7 +57,9 @@ export async function handleProspectDiscoveryRun(request, env) {
       country: countryInput,
       industry: typeof body.industry === "string" ? body.industry : null,
       limit,
-      importResults: body.import !== false
+      importResults: body.import !== false,
+      triggerSource: "manual",
+      ...(enrichmentEnabled ? {} : { enrichImpl: null })
     });
     return json({ ok: true, ...result }, 201);
   } catch (error) {

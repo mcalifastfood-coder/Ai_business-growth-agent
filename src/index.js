@@ -9,7 +9,8 @@ import { ApiError, SECURITY_HEADERS, errorJson, htmlResponse } from "./http.js";
 import { emailDeliveryStatus } from "./email-provider.js";
 import { aiStatus } from "./ai-client.js";
 import { readPlatformFlags } from "./store.js";
-import { processSendQueue } from "./sending-engine.js";
+import { outreachSendingStatus } from "./sending-engine.js";
+import { runScheduledCycle } from "./automation.js";
 import { billingStatus } from "./plan-catalog.js";
 import { logEvent, newRequestId } from "./logging.js";
 
@@ -65,6 +66,7 @@ async function routeRequest(request, env, url, method) {
     }
     const ai = aiStatus(env);
     const billing = billingStatus(env);
+    const outreach = outreachSendingStatus(env);
     const response = Response.json({
       ok: true,
       service: "AI Business Growth Agent",
@@ -85,7 +87,11 @@ async function routeRequest(request, env, url, method) {
       features: {
         accounts: "available",
         workspaces: "available",
-        outreachSending: "disabled",
+        outreachSending: outreach.enabled ? "enabled" : "disabled",
+        outreachMode: outreach.mode,
+        inboundEmail: (env.INBOUND_WEBHOOK_SECRET || env.RESEND_WEBHOOK_SECRET) ? "configured" : "not_configured",
+        prospectDiscovery: "autonomous_daily",
+        followUpSequences: outreach.enabled ? "autonomous" : "disabled",
         billing: billing.status,
         aiMode: ai.configured ? "cloudflare_workers_ai" : "rules_only_until_ai_binding_deployed",
         aiWorkflows: env.GROWTH_AGENT ? "durable_agent_queue" : "inline_without_durable_binding",
@@ -157,6 +163,6 @@ export default {
     const flags = await readPlatformFlags(env);
     if (!flags.available || flags.jobsPaused) return;
     if (!env?.DB) return;
-    ctx.waitUntil(processSendQueue(env, env.DB).catch(() => {}));
+    ctx.waitUntil(runScheduledCycle(env, { now: new Date() }).catch(() => {}));
   }
 };

@@ -14,7 +14,7 @@ This document describes the implemented multi-tenant SaaS application and separa
 | Prospect import/export | Implemented | Validated import skips duplicates/suppressed; tenant-scoped CSV export. |
 | Lead scoring | Implemented | Deterministic rule-based scoring with stored factors; never authorizes outreach. |
 | Tasks and follow-up queue | Implemented | Blocking reasons for missing permission/provenance, suppression, pause states. |
-| Campaign drafts and approval | Implemented (draft-only) | Deterministic template drafts, submit, human approval with confirmation and eligibility re-check, pause/resume. No message is sent. |
+| Campaign drafts, approval and sending | Implemented (gated) | Deterministic template drafts, submit, human approval with confirmation and eligibility re-check, pause/resume. After approval an owner/admin can explicitly send via Resend when `OUTREACH_ENABLED=true`; suppression/permission checks run again at enqueue and delivery. Optional `OUTREACH_TEST_RECIPIENTS` allowlist holds all non-allowlisted recipients. |
 | AI agents (Workers AI) | Implemented | Six specialized agents in a durable six-step workflow with validated JSON, server-side extraction validation, resume after restart, quota metering, and usage logs. Live calls need the AI binding deployed. |
 | Agents SDK queue and recovery | Implemented | `GrowthOpsAgent` Durable Object queues workflow steps with retries and a 300-second stalled-workflow recovery schedule. Server-only methods; WebSocket disabled. |
 | Inbox reply logging and opt-out suppression | Implemented | Keyword classification; opt-out suppresses immediately and excludes drafts/follow-ups. |
@@ -24,11 +24,13 @@ This document describes the implemented multi-tenant SaaS application and separa
 | Super Admin panel (`/admin`) | Implemented | `ADMIN_API_KEY` only. Overview counts, organizations + plan change, users, payments verify/release, AI usage/errors, pause controls, audit log. |
 | Observability | Implemented | Structured JSON request logs, request ids, error names, latency, per-call AI usage rows; `[observability] enabled = true`. |
 | Account export and deletion | Implemented | Owner delete requires sole active member; workspace data cascade-deleted; audit rows kept without user id. Accounts with payment records cannot self-delete (financial retention) and receive a clear 409 message. |
-| Outbound email sending (outreach) | Not enabled (gated) | No send path exists; approved campaigns remain unsent drafts. |
-| Monthly self-serve billing | Not enabled | Monthly plan prices are reference limits; only Founding 100 with manual verification is purchasable. |
+| Outbound email sending (outreach) | Implemented (gated) | Resend delivery for approved campaigns with unsubscribe links and `List-Unsubscribe` headers. Requires `EMAIL_PROVIDER=resend`, `EMAIL_API_KEY`, `EMAIL_FROM`, `OUTREACH_ENABLED=true`. Global 100 emails/day ceiling reserved atomically in D1 before delivery. Test allowlist mode holds non-allowlisted recipients. |
+| Monthly self-serve billing | Not enabled | Monthly plan prices are reference limits; only the Founding 100 offer is purchasable. |
 | Automatic PayPal checkout / webhooks | Implemented (live ready) | Founding 100 uses PayPal Orders API v2: `POST /api/billing/paypal/orders` creates a USD 149.00 order bound to the owner workspace, `POST /api/billing/paypal/orders/{orderId}/capture` captures it after an ownership check, and `POST /api/webhooks/paypal` verifies signatures via the official PayPal API, deduplicates events, and handles `PAYMENT.CAPTURE.COMPLETED`, `PAYMENT.CAPTURE.DENIED`, `PAYMENT.CAPTURE.REFUNDED`, and `PAYMENT.CAPTURE.REVERSED`. A seat and 365-day access activate only after a confirmed USD 149.00 capture. Requires `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`, and `PAYPAL_API_BASE=https://api-m.paypal.com` secrets. `GET /api/admin/paypal/status` and `POST /api/admin/paypal/webhook` are admin-key endpoints for readiness checks and idempotent webhook registration. |
-| Automated prospect scraping/discovery | Not implemented | Discovery agent produces lawful manual research queries only; no fabricated contacts. Prospects enter only through validated manual creation or import with provenance. |
-| Provider webhooks / unsubscribe links | Not implemented | Required before any real sending is enabled. |
+| Autonomous prospect discovery + enrichment | Implemented | Daily scheduler + on-demand `POST /api/agents/prospect-discovery`: Wikidata SPARQL, GLEIF LEI verification, DNS-over-HTTPS MX checks. Website enrichment extracts publicly listed decision-maker names/titles and MX-verified published emails from the company's own pages. No invented contacts; discovered records are review-only (`contact_permitted = 0`). |
+| Automated inbound email / reply processing | Implemented | `POST /api/webhooks/inbound` verifies Resend/Svix signatures or HMAC-SHA256 (`INBOUND_WEBHOOK_SECRET`/`RESEND_WEBHOOK_SECRET`), deduplicates events, fetches Resend received-email bodies, classifies replies, logs them to the timeline, creates human review tasks, and suppresses opt-outs/bounces/complaints. |
+| Autonomous follow-up sequences | Implemented | Approved-campaign recipients are enrolled; deterministic follow-ups at 72 hours and 7 days are queued only if the initial message was sent and the contact is permitted/not suppressed. Any reply, opt-out, bounce, complaint or suppression stops the sequence. |
+| Provider webhooks / unsubscribe links | Implemented | Resend/Svix + HMAC inbound webhook, PayPal webhook, tokenized public `/unsubscribe` endpoint with suppression. |
 
 ## Workspace dashboard
 
@@ -51,11 +53,13 @@ Authenticated (session cookie + CSRF on unsafe methods):
 - Account/workspace: `GET /api/me`, `GET/PATCH /api/workspace`, `PATCH /api/workspace/settings`, `POST /api/workspace/automation`, `POST /api/workspace/switch`, `GET /api/workspace/members`, `PATCH /api/workspace/members/:userId`, `GET/POST /api/workspace/invitations`, `POST /api/workspace/invitations/:id/revoke`, `POST /api/invitations/accept`, `POST /api/account/export`, `POST /api/account/delete`
 - Dashboard: `GET /api/overview`, `GET /api/reports`, `GET /api/usage`, `GET /api/integrations`
 - AI: `GET/POST /api/ai/workflows`, `GET /api/ai/workflows/:id`, `POST /api/ai/workflows/:id/resume`, `POST /api/ai/extract`
-- Billing: `GET /api/billing`, `POST /api/billing/payments/claim` (owner only)
+- Billing: `GET /api/billing`, `POST /api/billing/payments/claim` (owner only), `POST /api/billing/paypal/orders`, `POST /api/billing/paypal/orders/:id/capture`
 - Prospects: `GET/POST /api/leads`, `POST /api/leads/import`, `GET /api/leads/export`, `GET/PATCH/DELETE /api/leads/:id`, `POST /api/leads/:id/notes`, `POST /api/leads/:id/score`, `POST /api/leads/:id/suppress`
 - Tasks: `GET/POST /api/tasks`, `PATCH /api/tasks/:id`, `GET /api/follow-ups`
 - Campaigns: `GET/POST /api/campaigns`, `GET /api/campaigns/:id`, `POST /api/campaigns/:id/submit`, `POST /api/campaigns/:id/approve`, `POST /api/campaigns/:id/pause`, `POST /api/campaigns/:id/resume`
 - Inbox: `GET /api/inbox`, `POST /api/inbox/replies`
+- Discovery and automation: `GET/POST /api/agents/prospect-discovery`, `POST /api/campaigns/:id/send`, `GET /api/sending/quota`, `GET /api/sequences`, `POST /api/sequences/:id/stop`, `POST /api/sequences/process`
+- Webhooks: `POST /api/webhooks/paypal`, `POST /api/webhooks/inbound` (Resend/Svix or HMAC signed), `GET/POST /unsubscribe`
 
 Admin (`ADMIN_API_KEY` via `x-admin-key` or `Authorization: Bearer`):
 
@@ -85,7 +89,7 @@ Admin (`ADMIN_API_KEY` via `x-admin-key` or `Authorization: Bearer`):
 
 - AI: Cloudflare Workers AI through the `AI` binding (`@cf/meta/llama-3.1-8b-instruct-fast` by default). If the binding is missing, AI endpoints return 503 `ai_not_configured` and deterministic rule features (lead scoring, template drafts, reply classification, recommendations) continue to work. See [AI_AGENTS.md](AI_AGENTS.md).
 - Email: `EMAIL_PROVIDER=capture` stores messages in memory for tests; `resend` sends transactional account email only when explicitly configured with `EMAIL_API_KEY` and `EMAIL_FROM`; otherwise status is `not_configured`. No outreach is sent under any configuration.
-- Payments: Founding 100 claims and manual merchant verification with paid invoices; no live card charges, no webhooks.
+- Payments: automatic PayPal Live Orders API v2 create/capture plus signature-verified webhooks for completed/denied/refunded/reversed captures. Only a confirmed completed USD 149.00 capture activates a seat and 365 days. Manual claim remains as a fallback only when automatic checkout is unavailable.
 
 ## Security controls
 

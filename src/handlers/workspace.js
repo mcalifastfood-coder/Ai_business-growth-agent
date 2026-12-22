@@ -157,6 +157,13 @@ export async function handleWorkspaceSettingsUpdate(request, env) {
         value_proposition = ?, timezone = ?, updated_at = ?
     WHERE organization_id = ?
   `).bind(businessName, website, industry, country, targetCustomer, valueProposition, timezone, nowIso, orgId).run();
+  for (const [field, column] of [["discoveryEnabled", "discovery_enabled"], ["enrichmentEnabled", "enrichment_enabled"], ["followupsEnabled", "followups_enabled"]]) {
+    if (body[field] !== undefined) {
+      if (typeof body[field] !== "boolean") throw new ApiError(400, "invalid_field", `${field} must be true or false.`);
+      await env.DB.prepare(`UPDATE organization_settings SET ${column} = ?, updated_at = ? WHERE organization_id = ?`)
+        .bind(body[field] ? 1 : 0, nowIso, orgId).run();
+    }
+  }
   await recordAudit(env.DB, {
     organizationId: orgId,
     actorUserId: auth.principal.userId,

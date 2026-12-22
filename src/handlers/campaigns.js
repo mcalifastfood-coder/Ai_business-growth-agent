@@ -8,6 +8,7 @@ import { buildGrowthReport } from "../growth-report.js";
 import { buildGrowthRecommendations } from "../growth-recommendations.js";
 import { evaluatePlanUsage } from "../plan-usage.js";
 import { emailDeliveryStatus } from "../email-provider.js";
+import { outreachSendingStatus } from "../sending-engine.js";
 import {
   addSuppression, assertOutreachAllowed, consumeUsage, getOrganization, getOrgSettings,
   getUsageMap, isValidId, readPlatformFlags
@@ -319,17 +320,21 @@ export async function handleCampaignApprove(request, env, campaignId) {
     env.DB.prepare("UPDATE campaign_messages SET status = 'approved', approved_at = ?, approved_by_user_id = ? WHERE organization_id = ? AND campaign_id = ? AND status = 'draft'")
       .bind(nowIso, auth.principal.userId, orgId, campaignId)
   ]);
+  const outreach = outreachSendingStatus(env);
+  const sendingLabel = outreach.enabled ? outreach.mode : "disabled";
   await recordAudit(env.DB, {
     organizationId: orgId, actorUserId: auth.principal.userId, action: "campaign.approved", resourceType: "campaign", resourceId: campaignId,
-    metadata: { recipients: rows.length, sending: "disabled" }
+    metadata: { recipients: rows.length, sending: sendingLabel }
   });
   return json({
     ok: true,
     status: "approved",
     approvedMessages: rows.length,
-    sending: "disabled",
+    sending: sendingLabel,
     sent: 0,
-    message: "Campaign approved by a human reviewer. Sending is not configured, so no messages were sent."
+    message: outreach.enabled
+      ? "Campaign approved by a human reviewer. No messages were sent yet. Use the send action to enqueue the approved messages."
+      : "Campaign approved by a human reviewer. Sending is not configured, so no messages were sent."
   });
 }
 
@@ -628,6 +633,7 @@ export async function handleIntegrations(request, env) {
   const email = emailDeliveryStatus(env);
   const ai = aiStatus(env);
   const billing = billingStatus(env);
+  const outreach = outreachSendingStatus(env);
   return json({
     integrations: [
       {
@@ -643,11 +649,42 @@ export async function handleIntegrations(request, env) {
       },
       {
         id: "email",
-        name: "Email delivery",
+        name: "Email delivery (Resend)",
         status: email.configured ? "configured" : "not_configured",
-        detail: "Transactional account emails only (verification and password reset). Outreach sending is not implemented; drafts never send automatically.",
-        outboundSending: "disabled",
+        detail: outreach.enabled
+          ? (outreach.mode === "test_allowlist"
+            ? `Resend is configured. Outbound sending is enabled in test-allowlist mode: only ${outreach.allowlistCount} allowlisted controlled recipient(s) can receive mail; other recipients are held. The global ceiling is 100 emails/day.`
+            : "Resend is configured. Outbound sending is enabled for human-approved campaigns and approved follow-up sequences. The global ceiling is 100 emails/day.")
+          : "Resend transactional delivery is configured, but outbound sales sending is disabled until the operator sets OUTREACH_ENABLED=true.",
+        outboundSending: outreach.enabled ? outreach.mode : "disabled",
+        provider: email.provider,
+        allowlistCount: outreach.allowlistCount,
         configured: email.configured
+      },
+      {
+        id: "inbound",
+        name: "Inbound email and reply processing",
+        status: (env.INBOUND_WEBHOOK_SECRET || env.RESEND_WEBHOOK_SECRET) ? "configured" : "not_configured",
+        detail: (env.INBOUND_WEBHOOK_SECRET || env.RESEND_WEBHOOK_SECRET)
+          ? "Signed inbound webhooks (Resend/Svix or HMAC-SHA256) are verified, deduplicated, classified and mapped to the workspace. Opt-outs, bounces and complaints suppress immediately and stop follow-ups."
+          : "Set INBOUND_WEBHOOK_SECRET (or RESEND_WEBHOOK_SECRET) to enable signed inbound reply processing.",
+        webhookPath: "/api/webhooks/inbound",
+        configured: Boolean(env.INBOUND_WEBHOOK_SECRET || env.RESEND_WEBHOOK_SECRET)
+      },
+      {
+        id: "prospect_discovery",
+        name: "Autonomous prospect discovery and enrichment",
+        status: "configured",
+        detail: "Source-backed discovery runs daily per workspace from public business sources (Wikidata, GLEIF, DNS MX) and enriches decision-makers and MX-verified published emails from each company's own website. Discovered records stay review-only until a human confirms permission.",
+        schedule: "daily",
+        configured: true
+      },
+      {
+        id: "follow_up_sequences",
+        name: "Autonomous follow-up sequences",
+        status: outreach.enabled ? "configured" : "not_configured",
+        detail: "Two deterministic follow-ups (72 hours and 7 days after the initial sent message) run on the 5-minute scheduler, respect the global 100/day ceiling and stop automatically on any reply, opt-out, bounce or suppression.",
+        configured: outreach.enabled
       },
       {
         id: "payments",

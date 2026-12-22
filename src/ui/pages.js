@@ -117,7 +117,7 @@ function landingBody(env, request) {
   <div class="grid grid-3">
     <article class="card"><h3>Prospects with provenance</h3><p>Store each prospect with source, source URL, collection time, lawful basis, and explicit contact permission. Deduplicate imports and keep research separate from outreach.</p></article>
     <article class="card"><h3>Transparent lead scoring</h3><p>Score fit only from explicit evidence signals. Every score shows which signals are present and which evidence is missing. No black-box guesses.</p></article>
-    <article class="card"><h3>Draft-only campaigns</h3><p>Generate outreach drafts from your own value proposition and observed facts. A human must submit and approve each campaign. Sending is disabled.</p></article>
+    <article class="card"><h3>Human-approved campaigns</h3><p>Generate outreach drafts from your own value proposition and observed facts. A human must submit and approve each campaign. Sending is disabled by default and requires explicit operator enablement.</p></article>
     <article class="card"><h3>Instant opt-out suppression</h3><p>Log replies and classify intent with transparent keyword rules. Any opt-out immediately suppresses the contact across drafts, follow-ups, and re-imports.</p></article>
     <article class="card"><h3>Follow-up queue</h3><p>See which follow-ups are due, paused, or blocked, with the exact reason. Missing permission or provenance blocks a follow-up instead of silently failing.</p></article>
     <article class="card"><h3>Honest reporting</h3><p>Track imported, qualified, replied, interested, converted, suppressed, and excluded records from your own workspace rows. No fabricated analytics or attribution.</p></article>
@@ -133,7 +133,7 @@ function landingBody(env, request) {
   <div class="grid grid-2">
     <article class="card"><h3>01 &middot; Add or import prospects</h3><p>Add prospects manually or import a JSON list from your own lawful sources. Every record keeps its source, source URL, collection time, lawful basis, and contact permission status.</p></article>
     <article class="card"><h3>02 &middot; Understand and score needs</h3><p>Summarize observed business needs and score fit from explicit signals. The product distinguishes observed facts from inferences and shows missing evidence.</p></article>
-    <article class="card"><h3>03 &middot; Draft and approve outreach</h3><p>Run the AI agent workflow for market insight, strategy, and campaign copy, or use the deterministic template drafts. Submit for review, then approve as an owner or admin. Sending is disabled, so approved drafts remain unsent.</p></article>
+    <article class="card"><h3>03 &middot; Draft and approve outreach</h3><p>Run the AI agent workflow for market insight, strategy, and campaign copy, or use the deterministic template drafts. Submit for review, then approve as an owner or admin. Sending is disabled by default, so approved drafts remain unsent unless the operator enables outreach and a reviewer chooses Send.</p></article>
     <article class="card"><h3>04 &middot; Handle replies and follow up</h3><p>Log replies manually, classify them, and suppress opt-outs immediately. Plan follow-ups with clear next actions and blocking reasons; pause automation at any time.</p></article>
   </div>
 </div></section>
@@ -148,7 +148,7 @@ function landingBody(env, request) {
 <section class="section" id="faq"><div class="container">
   <div class="section-head"><h2>Frequently asked questions</h2></div>
   <div class="prose">
-    <details open><summary>Does the product send emails or messages to prospects?</summary><p>No. Outreach is draft-only. Sending is disabled and no email provider is configured for outreach. Approved campaigns stay unsent until a reviewed sending integration is enabled by the operator.</p></details>
+    <details open><summary>Does the product send emails or messages to prospects?</summary><p>Outreach sending is disabled by default. When the operator enables it, every campaign still requires human approval, includes an unsubscribe link, honors suppression and opt-outs, and is capped at 100 emails per day across the platform. No campaign is sent without approval.</p></details>
     <details><summary>Where does prospect data come from?</summary><p>Only from what you add or import from lawful sources you choose. The product does not scrape websites, bypass access controls, or buy contact lists. Every prospect keeps its source, source URL, collection time, lawful basis, and permission status.</p></details>
     <details><summary>Does AI invent facts about prospects?</summary><p>AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Each request uses only your workspace facts and the text you supply, and every AI output is validated by the server before it is saved. Agents are instructed not to invent contact details or results. Lead scoring, template drafts, reply classification, and recommendations use transparent deterministic rules. You can also run the product without AI.</p></details>
     <details><summary>Can I stop all outreach or background work?</summary><p>Yes. Workspace owners and admins can pause workspace automation and campaign actions. The platform operator can pause outreach and background jobs for the whole service.</p></details>

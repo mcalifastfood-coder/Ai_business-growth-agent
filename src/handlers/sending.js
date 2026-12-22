@@ -1,36 +1,77 @@
 import { ApiError, json, readJson } from "../http.js";
-import { resolveActiveMembership } from "../store.js";
-import { requireAdmin, requireSession } from "./admin.js";
-import { enqueueSend, processSendQueue, remainingDailySends, DAILY_SEND_LIMIT, isSuppressed } from "../sending-engine.js";
+import { assertOutreachAllowed, resolveActiveMembership } from "../store.js";
+import { requireAdmin } from "./admin.js";
+import {
+  enqueueSend, processSendQueue, remainingDailySends, getDailySendCount, DAILY_SEND_LIMIT,
+  isSuppressed, outreachSendingStatus, isRecipientAllowed, utcDay
+} from "../sending-engine.js";
+import { requireSession, requireAction, requireRole } from "../session-guard.js";
+import {
+  enrollProspectForFollowUps, listSequenceEnrollments, processFollowUpSequences, stopSequencesForProspect
+} from "../follow-up-sequences.js";
 
-// requireSession lives in session-guard, not admin. Re-export usage below.
-import { requireSession as requireSessionGuard } from "../session-guard.js";
-
-export async function handleSendEnqueue(request, env) {
+async function activeMembership(request, env) {
   const db = env?.DB;
   if (!db) throw new ApiError(503, "database_not_configured", "Database is not configured.");
-
-  const auth = await requireSessionGuard(request, env);
+  const auth = await requireSession(request, env);
+  requireAction(auth, "read");
   const membership = await resolveActiveMembership(db, auth.principal.userId);
   if (!membership) throw new ApiError(403, "no_active_membership", "No active workspace membership.");
+  return { db, auth, membership };
+}
+
+export async function handleSendEnqueue(request, env) {
+  const { db, auth, membership } = await activeMembership(request, env);
+  requireAction(auth, "create");
+  requireRole(auth, ["owner", "admin"]);
+  await assertOutreachAllowed(db, env, membership.tenantId);
 
   const body = await readJson(request);
   const toEmail = body?.toEmail || body?.to;
   const subject = body?.subject;
   const bodyText = body?.body || body?.text;
+  const prospectId = body?.prospectId || null;
   const idempotencyKey = body?.idempotencyKey || body?.idempotency_key || `auto_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+
+  // Direct sends are only allowed to a permitted prospect owned by this workspace.
+  if (!prospectId) throw new ApiError(400, "prospect_required", "A permitted prospect from this workspace is required.");
+  const prospect = await db.prepare(
+    "SELECT id, email, contact_permitted, status FROM prospects WHERE organization_id = ? AND id = ? LIMIT 1"
+  ).bind(membership.tenantId, prospectId).first();
+  if (!prospect) throw new ApiError(404, "not_found", "Prospect not found.");
+  if (Number(prospect.contact_permitted) !== 1 || prospect.status === "suppressed") {
+    throw new ApiError(409, "contact_not_permitted", "Explicit contact permission is required for this prospect.");
+  }
+  if (toEmail && String(toEmail).trim().toLowerCase() !== String(prospect.email).trim().toLowerCase()) {
+    throw new ApiError(400, "recipient_mismatch", "Recipient must match the prospect email address.");
+  }
+  if (await isSuppressed(db, membership.tenantId, prospect.email)) {
+    throw new ApiError(409, "contact_suppressed", "This contact is suppressed.");
+  }
+
+  const status = outreachSendingStatus(env);
+  if (!status.enabled) {
+    throw new ApiError(409, "outreach_sending_disabled", "Outbound sending is not enabled on this deployment.");
+  }
 
   const result = await enqueueSend(db, {
     organizationId: membership.tenantId,
-    toEmail,
+    toEmail: prospect.email,
     subject,
     body: bodyText,
-    prospectId: body?.prospectId || null,
+    prospectId: prospect.id,
     campaignId: body?.campaignId || null,
     idempotencyKey,
     baseUrl: new URL(request.url).origin
   });
-  return json({ ok: true, dailyLimit: DAILY_SEND_LIMIT, remainingToday: await remainingDailySends(db), ...result });
+  return json({
+    ok: true,
+    dailyLimit: DAILY_SEND_LIMIT,
+    remainingToday: await remainingDailySends(db),
+    recipientAllowedByMode: isRecipientAllowed(env, prospect.email),
+    mode: status.mode,
+    ...result
+  });
 }
 
 export async function handleSendProcess(request, env) {
@@ -42,44 +83,84 @@ export async function handleSendProcess(request, env) {
 }
 
 export async function handleSendQueueList(request, env) {
-  const db = env?.DB;
-  if (!db) throw new ApiError(503, "database_not_configured", "Database is not configured.");
-  const auth = await requireSessionGuard(request, env);
-  const membership = await resolveActiveMembership(db, auth.principal.userId);
-  if (!membership) throw new ApiError(403, "no_active_membership", "No active workspace membership.");
-
+  const { db, membership } = await activeMembership(request, env);
   const rows = await db.prepare(
     "SELECT id, to_email, subject, status, attempts, created_at, sent_at, error FROM send_queue WHERE organization_id = ? ORDER BY created_at DESC LIMIT 100"
   ).bind(membership.tenantId).all();
   return json({ ok: true, items: rows?.results ?? [] });
 }
 
+export async function handleSendingQuota(request, env) {
+  const { db } = await activeMembership(request, env);
+  const status = outreachSendingStatus(env);
+  const day = utcDay();
+  const used = await getDailySendCount(db, day);
+  return json({
+    ok: true,
+    day,
+    dailyLimit: DAILY_SEND_LIMIT,
+    usedToday: used,
+    remainingToday: Math.max(0, DAILY_SEND_LIMIT - used),
+    outreach: {
+      enabled: status.enabled,
+      mode: status.mode,
+      provider: status.provider,
+      allowlistConfigured: status.allowlistConfigured,
+      allowlistCount: status.allowlistCount
+    },
+    inbound: {
+      configured: Boolean(env.INBOUND_WEBHOOK_SECRET || env.RESEND_WEBHOOK_SECRET),
+      provider: env.EMAIL_PROVIDER === "resend" ? "resend_svix_or_hmac" : "hmac_sha256"
+    },
+    sequences: { autonomous: status.enabled }
+  });
+}
+
 export async function handleCampaignSend(request, env, campaignId) {
-  const db = env?.DB;
-  if (!db) throw new ApiError(503, "database_not_configured", "Database is not configured.");
-  const auth = await requireSessionGuard(request, env);
-  const membership = await resolveActiveMembership(db, auth.principal.userId);
-  if (!membership) throw new ApiError(403, "no_active_membership", "No active workspace membership.");
+  const { db, auth, membership } = await activeMembership(request, env);
+  requireAction(auth, "update");
+  requireRole(auth, ["owner", "admin"]);
   if (!campaignId || typeof campaignId !== "string") throw new ApiError(400, "invalid_campaign", "Campaign id is required.");
+  await assertOutreachAllowed(db, env, membership.tenantId);
+
+  const status = outreachSendingStatus(env);
+  if (!status.enabled) {
+    throw new ApiError(409, "outreach_sending_disabled", "Outbound sending is not enabled on this deployment. Configure Resend and OUTREACH_ENABLED=true.");
+  }
 
   const campaign = await db.prepare(
-    "SELECT id, status FROM growth_campaigns WHERE organization_id = ? AND id = ? LIMIT 1"
+    "SELECT id, status, name FROM growth_campaigns WHERE organization_id = ? AND id = ? LIMIT 1"
   ).bind(membership.tenantId, campaignId).first();
   if (!campaign) throw new ApiError(404, "not_found", "Campaign not found.");
-  if (campaign.status !== "approved") throw new ApiError(409, "invalid_state", "Only approved campaigns can be enqueued for sending.");
+  if (campaign.status !== "approved") throw new ApiError(409, "invalid_state", "Only approved campaigns can be sent.");
 
-  const messages = await db.prepare(
-    "SELECT id, prospect_id, recipient_email, subject, body FROM campaign_messages WHERE organization_id = ? AND campaign_id = ? AND status = 'approved'"
-  ).bind(membership.tenantId, campaignId).all();
+  const messages = await db.prepare(`
+    SELECT m.id, m.prospect_id, m.recipient_email, m.subject, m.body,
+           p.contact_permitted, p.status AS prospect_status, p.email AS prospect_email
+    FROM campaign_messages m
+    INNER JOIN prospects p ON p.id = m.prospect_id AND p.organization_id = m.organization_id
+    WHERE m.organization_id = ? AND m.campaign_id = ? AND m.status = 'approved'
+  `).bind(membership.tenantId, campaignId).all();
   const rows = messages?.results ?? [];
+  if (rows.length < 1) throw new ApiError(409, "no_approved_messages", "This campaign has no approved messages to send.");
 
   const baseUrl = new URL(request.url).origin;
-  let enqueued = 0, skippedSuppressed = 0, duplicates = 0;
+  let enqueued = 0, skippedSuppressed = 0, skippedUnpermitted = 0, duplicates = 0, heldByMode = 0;
+  const enqueuedProspects = [];
   for (const row of rows) {
-    if (await isSuppressed(db, membership.tenantId, row.recipient_email)) {
-      skippedSuppressed += 1;
+    if (Number(row.contact_permitted) !== 1 || row.prospect_status === "suppressed") {
+      skippedUnpermitted += 1;
+      await db.prepare("UPDATE campaign_messages SET status = 'excluded', exclusion_reason = 'permission missing or suppressed at send' WHERE organization_id = ? AND id = ?")
+        .bind(membership.tenantId, row.id).run();
       continue;
     }
+    if (await isSuppressed(db, membership.tenantId, row.recipient_email)) {
+      skippedSuppressed += 1;
+      await db.prepare("UPDATE campaign_messages SET status = 'excluded', exclusion_reason = 'suppressed at send' WHERE organization_id = ? AND id = ?")
+        .bind(membership.tenantId, row.id).run();
+      continue;
+    }
+    if (!isRecipientAllowed(env, row.recipient_email)) heldByMode += 1;
     const result = await enqueueSend(db, {
       organizationId: membership.tenantId,
       toEmail: row.recipient_email,
@@ -93,9 +174,78 @@ export async function handleCampaignSend(request, env, campaignId) {
     if (result.duplicate) duplicates += 1;
     else if (result.queued) {
       enqueued += 1;
-      await db.prepare("UPDATE campaign_messages SET status = 'queued' WHERE organization_id = ? AND id = ?")
-        .bind(membership.tenantId, row.id).run();
+      enqueuedProspects.push(row.prospect_id);
     }
   }
-  return json({ ok: true, enqueued, skippedSuppressed, duplicates, total: rows.length });
+
+  // Process immediately (bounded). The scheduled cron continues remaining queue rows and retries.
+  const sendSummary = await processSendQueue(env, db, { maxBatch: 25, organizationId: membership.tenantId });
+
+  // Register sent/queued recipients for autonomous follow-up sequences.
+  let enrolled = 0;
+  for (const prospectId of [...new Set(enqueuedProspects)]) {
+    const q = await db.prepare(
+      "SELECT id, status FROM send_queue WHERE organization_id = ? AND prospect_id = ? AND campaign_id = ? ORDER BY created_at DESC LIMIT 1"
+    ).bind(membership.tenantId, prospectId, campaignId).first();
+    if (!q || (q.status !== "sent" && q.status !== "queued")) continue;
+    const result = await enrollProspectForFollowUps(db, { organizationId: membership.tenantId, prospectId, campaignId });
+    if (result.enrolled) enrolled += 1;
+  }
+
+  return json({
+    ok: true,
+    sending: status.mode,
+    enqueued,
+    skippedSuppressed,
+    skippedUnpermitted,
+    duplicates,
+    heldByMode,
+    total: rows.length,
+    enrolledInFollowUps: enrolled,
+    sendSummary
+  });
+}
+
+export async function handleSequencesList(request, env) {
+  const { db, membership } = await activeMembership(request, env);
+  const items = await listSequenceEnrollments(db, membership.tenantId);
+  const status = outreachSendingStatus(env);
+  return json({
+    ok: true,
+    items,
+    count: items.length,
+    autonomous: status.enabled,
+    steps: [
+      { step: 1, delayHours: 72, description: "First follow-up 72 hours after the initial sent message if there is no reply." },
+      { step: 2, delayHours: 168, description: "Final follow-up 7 days after the initial sent message if there is no reply." }
+    ],
+    note: "Sequences stop automatically on any reply, opt-out, bounce, complaint or suppression."
+  });
+}
+
+export async function handleSequenceStop(request, env, enrollmentId) {
+  const { db, auth, membership } = await activeMembership(request, env);
+  requireAction(auth, "update");
+  requireRole(auth, ["owner", "admin"]);
+  if (!enrollmentId || typeof enrollmentId !== "string") throw new ApiError(400, "invalid_sequence", "Sequence id is required.");
+  const row = await db.prepare(
+    "SELECT id, prospect_id FROM sequence_enrollments WHERE organization_id = ? AND id = ? LIMIT 1"
+  ).bind(membership.tenantId, enrollmentId).first();
+  if (!row) throw new ApiError(404, "not_found", "Not found.");
+  const changed = await stopSequencesForProspect(db, {
+    organizationId: membership.tenantId, prospectId: row.prospect_id, status: "stopped", reason: "manual_stop"
+  });
+  return json({ ok: true, stopped: changed > 0 });
+}
+
+export async function handleSequencesProcess(request, env) {
+  const { db, auth, membership } = await activeMembership(request, env);
+  requireAction(auth, "update");
+  requireRole(auth, ["owner", "admin"]);
+  await assertOutreachAllowed(db, env, membership.tenantId);
+  const status = outreachSendingStatus(env);
+  if (!status.enabled) throw new ApiError(409, "outreach_sending_disabled", "Outbound sending is not enabled on this deployment.");
+  const sequences = await processFollowUpSequences(env, db, { organizationId: membership.tenantId });
+  const sending = await processSendQueue(env, db, { organizationId: membership.tenantId, maxBatch: 25 });
+  return json({ ok: true, sequences, sending, mode: status.mode });
 }

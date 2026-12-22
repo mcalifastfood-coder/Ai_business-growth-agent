@@ -510,6 +510,13 @@ export const APP_JS = String.raw`
       '<div class="page-head"><div><h1>Prospects</h1><p>' + data.total + " prospects in this workspace. Research is separate from outreach authorization.</p></div>" +
       '<div class="row"><a class="btn btn-secondary" href="/api/leads/export" download>Export CSV</a></div></div>' +
       '<div id="prospect-msg"></div>' +
+      '<details style="margin-bottom:14px"><summary>Autonomous real prospect discovery &amp; enrichment</summary>' +
+      '<form id="discovery-form" class="inline-form" style="margin-top:10px">' +
+      '<div class="field"><label for="d-country">Country</label><select id="d-country"><option value="US">United States</option><option value="GB">United Kingdom</option><option value="CA">Canada</option><option value="AU">Australia</option></select></div>' +
+      '<div class="field" style="max-width:120px"><label for="d-limit">Limit</label><input id="d-limit" type="number" min="1" max="10" value="5"></div>' +
+      '<button class="btn" type="submit">Run discovery now</button></form>' +
+      '<p class="muted small">Runs daily automatically. Uses public business sources (Wikidata, GLEIF, DNS MX) and enriches decision-makers and MX-verified published emails from each company website. Imported records stay review-only (contact not permitted) until a human confirms permission.</p>' +
+      '<div id="discovery-msg"></div></details>' +
       '<form id="prospect-search" class="inline-form" style="margin-bottom:14px">' +
       '<div class="field"><label for="p-q">Search</label><input id="p-q" type="search" placeholder="Company, email, contact, industry, website" value="' + esc(q) + '"></div>' +
       '<div class="field" style="max-width:190px"><label for="p-status">Status</label><select id="p-status"><option value="">All statuses</option>' +
@@ -565,6 +572,15 @@ export const APP_JS = String.raw`
         renderRoute();
         showMessage("prospect-msg", "Imported " + result.imported + " of " + result.total + ". Skipped duplicates: " + result.skippedDuplicates + ". Skipped suppressed: " + result.skippedSuppressed + ".", "ok");
       } catch (err) { showMessage("prospect-msg", err.message, "error"); }
+    });
+    bindOptional("discovery-form", "submit", async function (ev) {
+      ev.preventDefault();
+      showMessage("discovery-msg", "Running real source-backed discovery and website enrichment...", "warn");
+      try {
+        var result = await api("/api/agents/prospect-discovery", { method: "POST", body: { country: byId("d-country").value, limit: Number(byId("d-limit").value) || 5, import: true } });
+        renderRoute();
+        showMessage("discovery-msg", "Fetched " + result.fetchedCount + ", qualified " + result.acceptedCount + ", imported " + result.importedCount + ", rejected " + result.rejectedCount + ". Enrichment and source evidence are stored on each discovered record.", "ok");
+      } catch (err) { showMessage("discovery-msg", err.message, "error"); }
     });
   };
 
@@ -665,7 +681,7 @@ export const APP_JS = String.raw`
       return '<label class="check"><input type="checkbox" data-lead="' + esc(p.id) + '"> ' + esc(p.company) + (p.email ? " &middot; " + esc(p.email) : "") + (flags.length ? ' <span class="badge badge-warn">' + esc(flags.join(", ")) + "</span>" : ' <span class="badge badge-ok">eligible</span>') + "</label>";
     }).join("");
     view.innerHTML =
-      '<div class="page-head"><div><h1>Campaigns</h1><p>Draft-only outreach workspace. Sending is disabled and nothing is sent automatically.</p></div></div>' +
+      '<div class="page-head"><div><h1>Campaigns</h1><p>Human-approved outreach workspace. Campaigns are never sent without approval, and sending stays gated until an operator enables it.</p></div></div>' +
       '<div id="campaign-msg"></div>' +
       '<details style="margin-bottom:16px"><summary>Create a draft campaign</summary>' +
       '<form id="campaign-form" class="form-grid" style="margin-top:12px">' +
@@ -702,7 +718,7 @@ export const APP_JS = String.raw`
         : '<span class="muted">Waiting for an owner or admin to approve.</span>';
       actions += '<button class="btn btn-secondary" id="pause-campaign" type="button">Pause</button>';
     }
-    if (c.status === "approved") actions = '<button class="btn btn-secondary" id="pause-campaign" type="button">Pause</button>';
+    if (c.status === "approved") actions = '<button class="btn" id="send-campaign" type="button">Send approved campaign</button><button class="btn btn-secondary" id="pause-campaign" type="button">Pause</button>';
     if (c.status === "paused") actions = '<button class="btn" id="resume-campaign" type="button">Resume for review</button>';
     var rows = data.messages.length
       ? '<div class="table-wrap"><table><thead><tr><th>Recipient</th><th>Subject &amp; body</th><th>Status</th></tr></thead><tbody>' +
@@ -713,7 +729,7 @@ export const APP_JS = String.raw`
     view.innerHTML =
       '<div class="page-head"><div><p><a href="#/campaigns">&larr; Back to campaigns</a></p><h1>' + esc(c.name) + "</h1><p>" + statusBadge(c.status) + (c.approvedAt ? ' <span class="muted small">Approved ' + esc(fmtDate(c.approvedAt)) + "</span>" : "") + "</p></div></div>" +
       '<div id="campaign-detail-msg"></div>' +
-      '<div class="alert alert-warn"><strong>Sending is disabled.</strong> Approved campaigns remain unsent drafts. No email provider is configured for outreach.</div>' +
+      '<div class="alert alert-warn"><strong>Human approval is required.</strong> Use “Send approved campaign” to deliver only to contacts with explicit permission and no suppression. Sending is disabled unless the operator has enabled Resend outreach (and while a test allowlist is set, only allowlisted controlled inboxes receive mail). The global ceiling is 100 emails/day.</div>' +
       '<section class="panel" style="margin-bottom:16px"><h3>Campaign details</h3><ul class="list"><li>Audience: ' + esc(c.audience || "—") + "</li><li>Value proposition: " + esc(c.valueProposition) + "</li><li>Call to action: " + esc(c.callToAction) + "</li><li>Created: " + esc(fmtDate(c.createdAt)) + "</li></ul>" +
       '<div class="row" style="margin-top:12px">' + actions + "</div></section>" +
       "<h3>Recipients &amp; drafts</h3>" + rows +
@@ -724,8 +740,16 @@ export const APP_JS = String.raw`
     });
     bindOptional("approve-campaign", "click", async function () {
       if (!byId("approve-confirm").checked) { showMessage("campaign-detail-msg", "Tick the review confirmation before approving.", "error"); return; }
-      try { await api("/api/campaigns/" + encodeURIComponent(id) + "/approve", { method: "POST", body: { confirm: true } }); renderRoute(); showMessage("campaign-detail-msg", "Campaign approved. Sending is disabled, so no messages were sent.", "ok"); }
+      try { await api("/api/campaigns/" + encodeURIComponent(id) + "/approve", { method: "POST", body: { confirm: true } }); renderRoute(); showMessage("campaign-detail-msg", "Campaign approved. No messages were sent yet. Use Send approved campaign when you are ready.", "ok"); }
       catch (err) { renderRoute(); showMessage("campaign-detail-msg", err.message, "error"); }
+    });
+    bindOptional("send-campaign", "click", async function () {
+      if (!window.confirm("Send this approved campaign to its eligible recipients? The global limit is 100 emails/day.")) return;
+      try {
+        var sent = await api("/api/campaigns/" + encodeURIComponent(id) + "/send", { method: "POST", body: {} });
+        renderRoute();
+        showMessage("campaign-detail-msg", "Enqueued " + sent.enqueued + ". Sent now: " + ((sent.sendSummary && sent.sendSummary.sent) || 0) + ". Held by test allowlist: " + sent.heldByMode + ". Enrolled in follow-ups: " + sent.enrolledInFollowUps + ".", "ok");
+      } catch (err) { showMessage("campaign-detail-msg", err.message, "error"); }
     });
     bindOptional("pause-campaign", "click", async function () {
       try { await api("/api/campaigns/" + encodeURIComponent(id) + "/pause", { method: "POST", body: {} }); renderRoute(); }
@@ -768,7 +792,11 @@ export const APP_JS = String.raw`
   };
 
   views.tasks = async function (view) {
-    var [followData, tasksData, leadsData] = await Promise.all([api("/api/follow-ups"), api("/api/tasks"), api("/api/leads?limit=100")]);
+    var [followData, tasksData, leadsData, seqData] = await Promise.all([api("/api/follow-ups"), api("/api/tasks"), api("/api/leads?limit=100"), api("/api/sequences")]);
+    var seqRows = (seqData.items || []).length
+      ? '<div class="table-wrap"><table><thead><tr><th>Prospect</th><th>Campaign</th><th>Step</th><th>Status</th><th>Next run</th></tr></thead><tbody>' +
+        seqData.items.map(function (s) { return "<tr><td><strong>" + esc(s.company || "") + "</strong><br><span class=\"muted small\">" + esc(s.email || "") + "</span></td><td>" + esc(s.campaignName || "—") + "</td><td>" + esc(s.step) + "/2</td><td>" + statusBadge(s.status) + (s.stoppedReason ? '<br><span class="muted small">' + esc(s.stoppedReason) + "</span>" : "") + "</td><td>" + esc(fmtDate(s.nextRunAt)) + "</td></tr>"; }).join("") + "</tbody></table></div>"
+      : '<p class="muted">No autonomous follow-up sequences yet. Sending an approved campaign enrolls its recipients.</p>';
     var queue = followData.followUps.length
       ? '<div class="table-wrap"><table><thead><tr><th>Follow-up</th><th>Due</th><th>Next action</th><th>Status</th><th></th></tr></thead><tbody>' +
         followData.followUps.map(function (f) {
@@ -787,6 +815,7 @@ export const APP_JS = String.raw`
       '<div class="page-head"><div><h1>Tasks &amp; follow-ups</h1><p>Review queue only. Nothing is sent automatically. ' + esc(followData.note) + "</p></div></div>" +
       '<div id="tasks-msg"></div>' +
       (followData.automationPaused ? '<div class="alert alert-warn">Automation is paused. Follow-ups are blocked until it resumes.</div>' : "") +
+      '<section class="panel" style="margin-bottom:16px"><h3>Autonomous follow-up sequences</h3><p class="muted small">Two deterministic follow-ups (72 hours and 7 days after the initial sent message) run automatically on the scheduler. Any reply, opt-out, bounce, complaint or suppression stops the sequence.</p><div class="row" style="margin-bottom:10px"><button class="btn btn-secondary btn-small" id="process-sequences" type="button">Process due follow-ups now</button></div>' + seqRows + "</section>" +
       '<section class="panel" style="margin-bottom:16px"><h3>Follow-up queue</h3>' + queue + "</section>" +
       '<section class="panel" style="margin-bottom:16px"><h3>Create a task</h3><form id="task-form" class="form-grid">' +
       '<div class="grid grid-2"><div class="field"><label for="t-title">Title *</label><input id="t-title" required maxlength="200"></div>' +
@@ -795,6 +824,13 @@ export const APP_JS = String.raw`
       '<div class="field"><label for="t-priority">Priority</label><select id="t-priority"><option value="normal">Normal</option><option value="high">High</option><option value="low">Low</option></select></div></div>' +
       '<div><button class="btn" type="submit">Create task</button></div></form></section>' +
       "<h3>All tasks</h3>" + taskRows;
+    bindOptional("process-sequences", "click", async function () {
+      try {
+        var result = await api("/api/sequences/process", { method: "POST", body: {} });
+        renderRoute();
+        showMessage("tasks-msg", "Sequences processed: " + result.sequences.queued + " queued. Sent now: " + result.sending.sent + ".", "ok");
+      } catch (err) { showMessage("tasks-msg", err.message, "error"); }
+    });
     bindOptional("task-form", "submit", async function (ev) {
       ev.preventDefault();
       var due = byId("t-due").value ? new Date(byId("t-due").value + "Z").toISOString() : "";

@@ -92,7 +92,7 @@ test("authentication pages render with CSRF cookie and app shell requires a sess
 test("worker entry wires health, assets, pages, API, durable agent pause controls and safe 404s", () => {
   assert.match(indexSource, /url\.pathname === "\/api\/health"/);
   assert.match(indexSource, /ai: ai\.configured \? "configured" : "not_configured"/);
-  assert.match(indexSource, /outreachSending: "disabled"/);
+  assert.match(indexSource, /outreachSending: outreach\.enabled \? "enabled" : "disabled"/);
   assert.match(indexSource, /billing: billing\.status/);
   assert.match(indexSource, /handleApi\(request, env, url\)/);
   assert.match(indexSource, /handlePage\(request, env, url\)/);

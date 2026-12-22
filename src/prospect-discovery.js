@@ -5,6 +5,7 @@ import { consumeUsage, getUsageMap, listSuppressedEmails } from "./store.js";
 import { quotasForPlan } from "./plan-catalog.js";
 import { resolveEffectivePlan } from "./entitlements.js";
 import { recordAudit } from "./audit.js";
+import { enrichProspectFromWebsite, publicEnrichment } from "./prospect-enrichment.js";
 import {
   DiscoverySourceError, MAX_DISCOVERY_LIMIT, WIKIDATA_SOURCE,
   discoverySourcesStatus, fetchWikidataCompanies, findContactPage,
@@ -127,6 +128,8 @@ export async function evaluateDiscoveredCandidates(candidates, {
   verifyEmailImpl = verifyEmail,
   verifyLeiImpl = (lei) => verifyLeiWithGleif(lei),
   findContactPageImpl = findContactPage,
+  enrichImpl = null,
+  fetchImpl = null,
   maxContactPages = 5,
   maxAccepted = MAX_DISCOVERY_LIMIT,
   now = new Date()
@@ -168,6 +171,8 @@ export async function evaluateDiscoveredCandidates(candidates, {
       gleifVerified: false,
       emailVerified: false,
       emailVerification: null,
+      businessEmail: null,
+      enrichment: null,
       score: null,
       scoreBand: null,
       scoreFactors: null,
@@ -227,6 +232,48 @@ export async function evaluateDiscoveredCandidates(candidates, {
       }
     }
 
+    if (typeof findContactPageImpl === "function" && contactPageLookups < maxContactPages) {
+      contactPageLookups += 1;
+      try {
+        const contactPage = await findContactPageImpl(website);
+        if (isHttpUrl(contactPage)) record.contactPageUrl = new URL(contactPage).toString().slice(0, 2048);
+      } catch {
+        record.contactPageUrl = null;
+      }
+    }
+
+    record.businessEmail = record.publishedEmail;
+    if (typeof enrichImpl === "function") {
+      try {
+        const rawEnrichment = await enrichImpl({
+          website,
+          sourceUrl: record.sourceUrl,
+          contactPageUrl: record.contactPageUrl,
+          publishedEmail: record.publishedEmail,
+          contactName: record.contactName,
+          jobTitle: record.jobTitle,
+          existingVerification: emailResult,
+          verifyEmailImpl,
+          findContactPageImpl,
+          ...(typeof fetchImpl === "function" ? { fetchImpl } : {})
+        });
+        record.enrichment = rawEnrichment ? (publicEnrichment(rawEnrichment) ?? rawEnrichment) : null;
+        const enrichedName = rawEnrichment?.decisionMaker?.name;
+        if (typeof enrichedName === "string" && enrichedName.trim() && !record.contactName) {
+          record.contactName = enrichedName.trim().slice(0, 120);
+          record.jobTitle = typeof rawEnrichment.decisionMaker.title === "string"
+            ? rawEnrichment.decisionMaker.title.trim().slice(0, 120) : record.jobTitle;
+        }
+        const enrichedEmail = normalizeEmail(rawEnrichment?.businessEmail?.email);
+        if (enrichedEmail && rawEnrichment.businessEmail.mxVerified === true && isValidSyntax(enrichedEmail)
+          && !existingEmails.has(enrichedEmail) && !suppressedEmails.has(enrichedEmail)) {
+          record.businessEmail = enrichedEmail;
+        }
+      } catch {
+        record.enrichment = null;
+      }
+    }
+
     const scored = scoreProspect({
       verifiedBusinessIdentity: record.gleifVerified,
       relevantNeedSignal: false,
@@ -239,16 +286,6 @@ export async function evaluateDiscoveredCandidates(candidates, {
     record.scoreFactors = scored.factors;
 
     if (accepted >= maxAccepted) { reject("run_limit_reached"); continue; }
-
-    if (typeof findContactPageImpl === "function" && contactPageLookups < maxContactPages) {
-      contactPageLookups += 1;
-      try {
-        const contactPage = await findContactPageImpl(website);
-        if (isHttpUrl(contactPage)) record.contactPageUrl = new URL(contactPage).toString().slice(0, 2048);
-      } catch {
-        record.contactPageUrl = null;
-      }
-    }
 
     record.status = "qualified";
     record.rejectionReason = null;
@@ -268,6 +305,8 @@ function publicDiscoveredRecord(row) {
     website: row.website,
     contactPageUrl: row.contactPageUrl,
     publishedEmail: row.publishedEmail,
+    businessEmail: row.businessEmail ?? row.publishedEmail ?? null,
+    enrichment: row.enrichment ?? null,
     country: row.country,
     industry: row.industry,
     source: row.source,
@@ -299,8 +338,8 @@ async function runBatches(db, statements, size = 30) {
 export async function runProspectDiscovery({
   env, organizationId, userId, country, industry = null, limit = MAX_DISCOVERY_LIMIT,
   importResults = true, fetchImpl = fetch, verifyEmailImpl = verifyEmail,
-  findContactPageImpl = findContactPage, maxContactPages = 5, maxAccepted = null,
-  now = new Date()
+  findContactPageImpl = findContactPage, enrichImpl = enrichProspectFromWebsite, maxContactPages = 5, maxAccepted = null,
+  triggerSource = "manual", now = new Date()
 } = {}) {
   const db = env?.DB;
   if (!db) throw new DiscoverySourceError("database_not_configured", "Database is not configured.");
@@ -312,8 +351,8 @@ export async function runProspectDiscovery({
   const startedAt = now.toISOString();
 
   await db.prepare(
-    "INSERT INTO discovery_runs (id, organization_id, source, country, industry, requested_limit, status, created_by_user_id, started_at) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?)"
-  ).bind(runId, organizationId, WIKIDATA_SOURCE.id, resolved.name, industryFilter, requestedLimit, userId, startedAt).run();
+    "INSERT INTO discovery_runs (id, organization_id, source, country, industry, requested_limit, status, created_by_user_id, started_at, trigger_source) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?)"
+  ).bind(runId, organizationId, WIKIDATA_SOURCE.id, resolved.name, industryFilter, requestedLimit, userId, startedAt, triggerSource).run();
 
   try {
     const candidates = await fetchWikidataCompanies({ country: resolved, limit: requestedLimit, fetchImpl, now });
@@ -335,6 +374,8 @@ export async function runProspectDiscovery({
       suppressedEmails,
       verifyEmailImpl,
       findContactPageImpl,
+      enrichImpl,
+      fetchImpl,
       maxContactPages,
       maxAccepted: maxAccepted ?? requestedLimit,
       now
@@ -367,6 +408,7 @@ export async function runProspectDiscovery({
         acceptedIndex += 1;
         if (acceptedIndex <= importCount) {
           const prospectId = newId("prs");
+          const importedEmail = record.businessEmail || record.publishedEmail;
           importedProspectId = prospectId;
           importedCount += 1;
           ledgerStatus = "imported";
@@ -374,7 +416,7 @@ export async function runProspectDiscovery({
             INSERT INTO prospects (id, organization_id, company, contact_name, email, website, industry, country, need_summary, source, source_url, collected_at, lawful_basis, contact_permitted, status, score, score_factors_json, created_by_user_id, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 0, 'new', ?, ?, ?, ?, ?)
           `).bind(
-            prospectId, organizationId, record.companyName, record.contactName, record.publishedEmail, record.website,
+            prospectId, organizationId, record.companyName, record.contactName, importedEmail, record.website,
             record.industry, record.country, record.source, record.sourceUrl, record.collectedAt, LAWFUL_BASIS,
             record.score, JSON.stringify({
               band: record.scoreBand,
@@ -383,7 +425,9 @@ export async function runProspectDiscovery({
               discoveryRunId: runId,
               contactPermitted: false,
               outreachAuthorized: false,
-              humanReviewRequired: true
+              humanReviewRequired: true,
+              enriched: Boolean(record.enrichment?.enriched),
+              enrichment: record.enrichment ?? null
             }), userId, nowIso, nowIso
           ));
           statements.push(db.prepare(
@@ -399,14 +443,15 @@ export async function runProspectDiscovery({
         }
       }
       statements.push(db.prepare(`
-        INSERT INTO discovered_prospects (id, organization_id, run_id, company_name, contact_name, job_title, website, contact_page_url, published_email, country, industry, source, source_url, source_license, collected_at, verified_at, verification_status, rejection_reason, gleif_lei, gleif_verified, email_verified, score, score_band, score_factors_json, dedupe_key, imported_prospect_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO discovered_prospects (id, organization_id, run_id, company_name, contact_name, job_title, website, contact_page_url, published_email, country, industry, source, source_url, source_license, collected_at, verified_at, verification_status, rejection_reason, gleif_lei, gleif_verified, email_verified, score, score_band, score_factors_json, dedupe_key, imported_prospect_id, enrichment_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).bind(
         ledgerId, organizationId, runId, record.companyName, record.contactName, record.jobTitle, record.website,
         record.contactPageUrl, record.publishedEmail, record.country, record.industry, record.source, record.sourceUrl,
         record.sourceLicense, record.collectedAt, record.verifiedAt, ledgerStatus, record.rejectionReason,
         record.gleifLei, record.gleifVerified ? 1 : 0, record.emailVerified ? 1 : 0, record.score, record.scoreBand,
-        record.scoreFactors ? JSON.stringify(record.scoreFactors) : null, record.dedupeKey, importedProspectId
+        record.scoreFactors ? JSON.stringify(record.scoreFactors) : null, record.dedupeKey, importedProspectId,
+        record.enrichment ? JSON.stringify(record.enrichment) : null
       ));
       publicRecords.push(publicDiscoveredRecord({
         id: ledgerId,
@@ -448,6 +493,7 @@ export async function runProspectDiscovery({
       runId,
       agent: "prospect_discovery",
       status: "completed",
+      triggerSource,
       source: { id: WIKIDATA_SOURCE.id, name: WIKIDATA_SOURCE.name, license: WIKIDATA_SOURCE.license },
       country: resolved.name,
       industry: industryFilter,

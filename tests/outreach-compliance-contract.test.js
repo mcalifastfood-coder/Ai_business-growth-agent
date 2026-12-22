@@ -22,7 +22,9 @@ test("outreach compliance must be reviewed for each market and channel", () => {
   }
 });
 
-test("compliance document does not claim sending features are implemented", () => {
-  assert.match(compliance, /outbound email sending is disabled, no email provider is activated, and no provider webhooks or unsubscribe-link endpoints exist yet/i);
-  assert.match(compliance, /Automated prospect discovery\/collection and third-party enrichment are not implemented/i);
+test("compliance document states the operator gates for real sending and discovery", () => {
+  assert.match(compliance, /requires explicit operator enablement/i);
+  assert.match(compliance, /while `OUTREACH_TEST_RECIPIENTS` is set, only allowlisted controlled test inboxes receive mail/i);
+  assert.match(compliance, /Autonomous source-backed discovery .* and website enrichment .* are implemented/i);
+  assert.match(compliance, /Real marketing sending to non-allowlisted recipients and real PayPal charges remain owner-gated/i);
 });

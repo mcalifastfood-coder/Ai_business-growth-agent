@@ -13,7 +13,7 @@ test("health route is implemented with no-store and honest integration status", 
   assert.match(source, /url\.pathname === "\/api\/health"/);
   assert.match(source, /"cache-control": "no-store"/);
   assert.match(source, /integrations: \{[\s\S]*ai: ai\.configured \? "configured" : "not_configured"/);
-  assert.match(source, /outreachSending: "disabled"/);
+  assert.match(source, /outreachSending: outreach\.enabled \? "enabled" : "disabled"/);
   assert.match(source, /billing: billing\.status/);
   assert.match(source, /payments: billing\.status/);
   assert.doesNotMatch(source, /manual_paypal_verification/);

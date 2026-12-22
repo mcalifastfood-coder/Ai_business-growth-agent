@@ -13,6 +13,7 @@ import * as inboundHandlers from "./handlers/inbound.js";
 import * as unsubscribeHandlers from "./handlers/unsubscribe.js";
 import * as sendingHandlers from "./handlers/sending.js";
 import * as prospectDiscoveryHandlers from "./handlers/prospect-discovery.js";
+import { runScheduledCycle } from "./automation.js";
 
 function decodeSegment(value) {
   try {
@@ -147,10 +148,15 @@ async function route(request, env, url, method, path) {
   if (method === "POST" && path === "/unsubscribe") return unsubscribeHandlers.handleUnsubscribe(request, env, url);
   if (method === "POST" && path === "/api/unsubscribe") return unsubscribeHandlers.handleUnsubscribe(request, env, url);
 
-  // ---- Sending engine ----
+  // ---- Sending engine and autonomous follow-up sequences ----
   if (method === "POST" && path === "/api/sending/enqueue") return sendingHandlers.handleSendEnqueue(request, env);
   if (method === "POST" && path === "/api/sending/process") return sendingHandlers.handleSendProcess(request, env);
   if (method === "GET" && path === "/api/sending/queue") return sendingHandlers.handleSendQueueList(request, env);
+  if (method === "GET" && path === "/api/sending/quota") return sendingHandlers.handleSendingQuota(request, env);
+  if (method === "GET" && path === "/api/sequences") return sendingHandlers.handleSequencesList(request, env);
+  if (method === "POST" && path === "/api/sequences/process") return sendingHandlers.handleSequencesProcess(request, env);
+  const sequenceStopId = matchId(path, /^\/api\/sequences\/([^/]+)\/stop$/);
+  if (method === "POST" && sequenceStopId !== null) return sendingHandlers.handleSequenceStop(request, env, sequenceStopId);
 
   // ---- Prospect Discovery agent (source-backed, public data only) ----
   if (method === "GET" && path === "/api/agents/prospect-discovery") return prospectDiscoveryHandlers.handleProspectDiscoveryStatus(request, env);
@@ -224,6 +230,10 @@ async function route(request, env, url, method, path) {
   const adminOrgPlanId = matchId(path, /^\/api\/admin\/organizations\/([^/]+)\/plan$/);
   if (method === "PATCH" && adminOrgPlanId !== null) return paymentHandlers.handleAdminOrganizationPlan(request, env, adminOrgPlanId);
   if (method === "GET" && path === "/api/admin/ai-usage") return paymentHandlers.handleAdminAiUsage(request, env, url);
+  if (method === "POST" && path === "/api/admin/automation/run") {
+    await adminHandlers.requireAdmin(request, env);
+    return json({ ok: true, ...(await runScheduledCycle(env, { now: new Date() })) });
+  }
 
   throw new ApiError(404, "not_found", "Not found");
 }
