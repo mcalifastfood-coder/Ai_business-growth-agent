@@ -542,6 +542,11 @@ export const APP_JS = String.raw`
       '<div class="field"><label for="i-basis">Lawful basis for this import *</label><input id="i-basis" required maxlength="300" placeholder="Legitimate interest / consent / contract"></div>' +
       '<div class="field"><label for="i-records">Records (JSON array, max 500)</label><textarea id="i-records" style="min-height:150px" placeholder=\'[{"company":"Acme Co","contactEmail":"sales@acme.com","source":"Company website","sourceUrl":"https://acme.com/contact","contactPermitted":false}]\'></textarea><span class="hint">Each record needs company, contactEmail, source, sourceUrl, and an explicit boolean contactPermitted. Duplicates and suppressed contacts are skipped.</span></div>' +
       '<div><button class="btn" type="submit">Import</button></div></form></details>' +
+      '<details style="margin-bottom:16px"><summary>Import pipeline CSV (review-only)</summary>' +
+      '<form id="import-csv" class="form-grid" style="margin-top:12px">' +
+      '<div class="field"><label for="ic-basis">Lawful basis for this import *</label><input id="ic-basis" required maxlength="300" placeholder="Legitimate interest / consent / contract"></div>' +
+      '<div class="field"><label for="ic-csv">Pipeline CSV content *</label><textarea id="ic-csv" style="min-height:200px" placeholder="company_name,website,first_name,last_name,job_title,verified_email,intent_signal,qualification_score,icebreaker"></textarea><span class="hint">Paste the contents of pipeline/out/leads_*.csv. Imported records are review-only (contact not permitted). Verify and approve before any outreach.</span></div>' +
+      '<div><button class="btn" type="submit">Import CSV</button></div></form></details>' +
       rows +
       '<div class="row" style="margin-top:12px"><button class="btn btn-secondary btn-small" id="prev-page"' + (pageNum <= 1 ? " disabled" : "") + '>Previous</button><span class="muted">Page ' + pageNum + " of " + pages + '</span><button class="btn btn-secondary btn-small" id="next-page"' + (pageNum >= pages ? " disabled" : "") + '>Next</button></div>';
 
@@ -569,6 +574,15 @@ export const APP_JS = String.raw`
       try { records = JSON.parse(byId("i-records").value); } catch (e) { showMessage("prospect-msg", "Records must be valid JSON.", "error"); return; }
       try {
         var result = await api("/api/leads/import", { method: "POST", body: { lawfulBasis: byId("i-basis").value, records: records } });
+        renderRoute();
+        showMessage("prospect-msg", "Imported " + result.imported + " of " + result.total + ". Skipped duplicates: " + result.skippedDuplicates + ". Skipped suppressed: " + result.skippedSuppressed + ".", "ok");
+      } catch (err) { showMessage("prospect-msg", err.message, "error"); }
+    });
+    var csvForm = byId("import-csv");
+    if (csvForm) csvForm.addEventListener("submit", async function (ev) {
+      ev.preventDefault();
+      try {
+        var result = await api("/api/leads/import-csv", { method: "POST", body: { lawfulBasis: byId("ic-basis").value, csv: byId("ic-csv").value } });
         renderRoute();
         showMessage("prospect-msg", "Imported " + result.imported + " of " + result.total + ". Skipped duplicates: " + result.skippedDuplicates + ". Skipped suppressed: " + result.skippedSuppressed + ".", "ok");
       } catch (err) { showMessage("prospect-msg", err.message, "error"); }

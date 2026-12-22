@@ -268,6 +268,135 @@ function csvEscape(value) {
   return text;
 }
 
+function parseCsv(text) {
+  const rows = [];
+  let current = [];
+  let field = "";
+  let inQuotes = false;
+  let atFieldStart = true;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { field += '"'; i += 1; }
+        else inQuotes = false;
+      } else field += ch;
+    } else {
+      if (ch === '"' && atFieldStart) { inQuotes = true; atFieldStart = false; }
+      else if (ch === ",") { current.push(field); field = ""; atFieldStart = true; }
+      else if (ch === "\n") { current.push(field); rows.push(current); current = []; field = ""; atFieldStart = true; }
+      else if (ch === "\r") { /* skip */ }
+      else { field += ch; atFieldStart = false; }
+    }
+  }
+  if (field !== "" || current.length > 0) { current.push(field); rows.push(current); }
+  return rows.filter((r) => r.some((c) => String(c).trim() !== ""));
+}
+
+export async function handleProspectImportCsv(request, env) {
+  const auth = await requireSession(request, env);
+  requireAction(auth, "create");
+  const orgId = auth.principal.tenantId;
+  const userId = auth.principal.userId;
+  await enforceRateLimit(env, { bucket: "prospect_import_org", key: orgId, limit: 20, windowSeconds: 3600 });
+  const body = await readJson(request, 5_000_000);
+  const csvText = typeof body.csv === "string" ? body.csv : "";
+  if (!csvText.trim()) throw new ApiError(400, "invalid_csv", "CSV content is required.");
+  const lawfulBasis = textField(body.lawfulBasis, "Lawful basis", { required: true, max: 300 });
+  const rows = parseCsv(csvText);
+  if (rows.length < 2) throw new ApiError(400, "invalid_csv", "CSV must include a header row and at least one data row.");
+  const header = rows[0].map((h) => String(h).trim().toLowerCase());
+  const idx = (name) => header.indexOf(name);
+  const requiredCols = ["company_name", "verified_email"];
+  for (const col of requiredCols) {
+    if (idx(col) === -1) throw new ApiError(400, "invalid_csv", `Missing required column: ${col}`);
+  }
+  const records = [];
+  for (let r = 1; r < rows.length; r += 1) {
+    const row = rows[r];
+    const company = (row[idx("company_name")] ?? "").trim();
+    const email = (row[idx("verified_email")] ?? "").trim();
+    if (!company || !email) continue;
+    const firstName = idx("first_name") >= 0 ? (row[idx("first_name")] ?? "").trim() : "";
+    const lastName = idx("last_name") >= 0 ? (row[idx("last_name")] ?? "").trim() : "";
+    const contactName = [firstName, lastName].filter(Boolean).join(" ") || null;
+    const website = idx("website") >= 0 ? (row[idx("website")] ?? "").trim() : "";
+    const jobTitle = idx("job_title") >= 0 ? (row[idx("job_title")] ?? "").trim() : "";
+    const intent = idx("intent_signal") >= 0 ? (row[idx("intent_signal")] ?? "").trim() : "";
+    const icebreaker = idx("icebreaker") >= 0 ? (row[idx("icebreaker")] ?? "").trim() : "";
+    const needSummary = [intent, jobTitle ? `Role: ${jobTitle}` : "", icebreaker].filter(Boolean).join(" | ").slice(0, 1000) || null;
+    const sourceUrl = website && /^https?:\/\//i.test(website) ? website : "https://pipeline-export";
+    const normalizedEmail = normalizeEmail(email);
+    if (!normalizedEmail) continue;
+    records.push({
+      company,
+      contactEmail: normalizedEmail,
+      contactName,
+      website: website && /^https?:\/\//i.test(website) ? website : null,
+      needSummary,
+      source: "pipeline_csv",
+      sourceUrl,
+      contactPermitted: false
+    });
+  }
+  if (records.length === 0) throw new ApiError(400, "invalid_csv", "No valid rows found in CSV.");
+
+  // Reuse import validation? validateProspectImport expects records with contactEmail etc. Use direct insert like handleProspectImport.
+  const existingResult = await env.DB.prepare(
+    "SELECT lower(email) AS email FROM prospects WHERE organization_id = ? AND email IS NOT NULL"
+  ).bind(orgId).all();
+  const existing = new Set((existingResult?.results ?? []).map((row) => row.email));
+  const suppressed = await listSuppressedEmails(env.DB, orgId);
+  const toInsert = [];
+  let skippedDuplicates = 0;
+  let skippedSuppressed = 0;
+  for (const record of records) {
+    if (suppressed.has(record.contactEmail)) { skippedSuppressed += 1; continue; }
+    if (existing.has(record.contactEmail)) { skippedDuplicates += 1; continue; }
+    existing.add(record.contactEmail);
+    toInsert.push(record);
+  }
+  if (toInsert.length === 0) {
+    return json({ ok: true, imported: 0, skippedDuplicates, skippedSuppressed, total: records.length, note: "All rows were duplicates or suppressed. No outreach is authorized." });
+  }
+  const effective = await resolveEffectivePlan(env.DB, orgId);
+  const consumption = await consumeUsage(env.DB, {
+    organizationId: orgId, metric: "prospects", quantity: toInsert.length, plan: effective.plan
+  });
+  if (!consumption.allowed) {
+    throw new ApiError(402, "plan_quota_exceeded", `This import would exceed the monthly prospect limit (${consumption.limit}) for your plan.`);
+  }
+  const nowIso = new Date().toISOString();
+  const statements = [];
+  for (const record of toInsert) {
+    const id = newId("prs");
+    statements.push(env.DB.prepare(`
+      INSERT INTO prospects (id, organization_id, company, contact_name, email, website, industry, country, need_summary, source, source_url, collected_at, lawful_basis, contact_permitted, status, score, score_factors_json, created_by_user_id, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, 0, 'new', NULL, NULL, ?, ?, ?)
+    `).bind(id, orgId, record.company, record.contactName, record.contactEmail, record.website, record.needSummary, record.source, record.sourceUrl, nowIso, lawfulBasis, userId, nowIso, nowIso));
+    statements.push(env.DB.prepare(
+      "INSERT INTO prospect_activities (id, organization_id, prospect_id, campaign_id, type, detail, metadata_json, actor_user_id, created_at) VALUES (?, ?, ?, NULL, 'prospect_imported', ?, NULL, ?, ?)"
+    ).bind(newId("act"), orgId, id, `Imported from pipeline CSV`, userId, nowIso));
+  }
+  await runBatches(env.DB, statements, 30);
+  await recordAudit(env.DB, {
+    organizationId: orgId,
+    actorUserId: userId,
+    action: "prospect.imported_csv",
+    resourceType: "prospect",
+    resourceId: null,
+    metadata: { imported: toInsert.length, skippedDuplicates, skippedSuppressed }
+  });
+  return json({
+    ok: true,
+    imported: toInsert.length,
+    skippedDuplicates,
+    skippedSuppressed,
+    total: records.length,
+    note: "Imported from pipeline CSV as review-only records (contact_permitted=false). Verify and approve before any outreach."
+  }, 201);
+}
+
 export async function handleProspectExportCsv(request, env) {
   const auth = await requireSession(request, env);
   requireAction(auth, "read");

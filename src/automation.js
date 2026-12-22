@@ -12,6 +12,7 @@ import { readPlatformFlags } from "./store.js";
 import { processSendQueue } from "./sending-engine.js";
 import { processFollowUpSequences } from "./follow-up-sequences.js";
 import { runProspectDiscovery, resolveDiscoveryCountry } from "./prospect-discovery.js";
+import { runAutoPromote, autoPromoteEnabled } from "./auto-promote.js";
 
 const DISCOVERY_INTERVAL_MS = 24 * 3600 * 1000;
 const MAX_DISCOVERY_WORKSPACES_PER_CYCLE = 2;
@@ -100,6 +101,13 @@ export async function runScheduledCycle(env, { now = new Date(), discovery = tru
       summary.sending = await processSendQueue(env, db, { now });
     } catch (error) {
       summary.sending = { processed: 0, sent: 0, failed: 0, skipped: 0, reason: "send_cycle_failed" };
+    }
+  }
+  if (autoPromoteEnabled(env)) {
+    try {
+      summary.autoPromote = await runAutoPromote(env, { now });
+    } catch (error) {
+      summary.autoPromote = { ran: 0, reason: "auto_promote_failed", errorCode: error?.code ?? "auto_promote_failed" };
     }
   }
   return summary;

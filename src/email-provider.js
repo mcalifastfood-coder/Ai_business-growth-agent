@@ -18,25 +18,27 @@ export function emailDeliveryStatus(env) {
  * Deliver one transactional account email (verification or password reset).
  * Returns { delivered, reason }. Never throws with secret or token details.
  */
-export async function deliverAccountEmail(env, { to, subject, text }) {
+export async function deliverAccountEmail(env, { to, subject, text, html }) {
   const status = emailDeliveryStatus(env);
   if (!status.configured) {
     return { delivered: false, reason: "email_not_configured" };
   }
   if (status.provider === "capture") {
     // Test-only in-memory capture. Requires an explicit Array on env.
-    env.EMAIL_CAPTURE.push({ to, subject, text });
+    env.EMAIL_CAPTURE.push({ to, subject, text, html: html ?? null });
     return { delivered: true, reason: "captured" };
   }
   if (status.provider === "resend") {
     try {
+      const payload = { from: env.EMAIL_FROM, to: [to], subject, text };
+      if (html) payload.html = html;
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: {
           authorization: `Bearer ${env.EMAIL_API_KEY}`,
           "content-type": "application/json"
         },
-        body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text })
+        body: JSON.stringify(payload)
       });
       if (!response.ok) return { delivered: false, reason: "provider_error" };
       return { delivered: true, reason: "sent" };

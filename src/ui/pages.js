@@ -32,7 +32,7 @@ function publicFooter() {
     <a href="/contact">Contact &amp; support</a>
     <a href="/login">Sign in</a>
   </div>
-  <p>AI Business Growth Agent helps teams find better leads, understand their needs, and turn qualified conversations into growth. It does not promise or guarantee leads, sales, or revenue. AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Email delivery for account emails depends on operator configuration. The Founding 100 annual offer is USD 149 one-time for 365 days, limited to the first 100 verified companies, with automatic PayPal Checkout and activation only after PayPal confirms the capture. Outreach sending is disabled.</p>
+  <p>AI Business Growth Agent helps teams find better leads, understand their needs, and turn qualified conversations into growth. It does not promise or guarantee leads, sales, or revenue. AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Email delivery for account emails depends on operator configuration. The Founding 100 annual offer is USD 149 one-time for 365 days, limited to the first 100 verified companies, with manual payment through PayPal.Me and merchant verification before activation. Outreach sending is disabled.</p>
   <p>&copy; 2026 AI Business Growth Agent. All rights reserved.</p>
 </div></footer>`;
 }
@@ -78,24 +78,22 @@ function foundingOfferCard(env, request) {
   const hasSession = cookie.includes("__Host-sid=");
   const buyHref = hasSession ? "/app#/billing" : "/login?next=%2Fapp%23%2Fbilling";
   const billing = billingStatus(env);
-  const checkoutLine = billing.liveChargesEnabled
-    ? "PayPal Live automatic checkout is active. Buy Now opens PayPal Checkout, and your seat activates automatically after PayPal confirms the USD 149.00 capture."
-    : "Buy Now opens PayPal Checkout when automatic payments are enabled. The Billing page always shows the current payment status.";
+  const checkoutLine = "Payment is manual only: pay USD 149.00 through PayPal.Me, then submit your PayPal transaction ID in Billing. Your seat and 365-day access are activated only after the merchant verifies the payment against the PayPal account.";
   return `<article class="card" id="founding" style="margin-top:24px;border-color:#3f7bff">
     <div class="row-between"><h3>${FOUNDING_OFFER.name}</h3><span class="badge">First 100 verified companies</span></div>
     <div class="price">$${FOUNDING_OFFER.priceUsd}<small> one-time / 365 days</small></div>
     <ul class="plan-list">
-      <li>USD ${FOUNDING_OFFER.priceUsd} paid once with PayPal Checkout; no auto-renew.</li>
+      <li>USD ${FOUNDING_OFFER.priceUsd} paid once through PayPal.Me; no auto-renew.</li>
       <li>365 days of access from the verified payment time.</li>
       <li>Grants Agency-level limits (${PLAN_CATALOG.agency.quotas.prospects.toLocaleString("en-US")} prospects, ${PLAN_CATALOG.agency.quotas.campaignDrafts.toLocaleString("en-US")} drafts, ${PLAN_CATALOG.agency.quotas.reports} reports, ${PLAN_CATALOG.agency.quotas.aiRuns.toLocaleString("en-US")} AI runs per month).</li>
-      <li>Limited to the first 100 companies with PayPal-confirmed payments.</li>
-      <li>Automatic activation: after PayPal confirms the USD 149.00 capture, your seat and access appear in Billing.</li>
+      <li>Limited to the first 100 companies with merchant-verified payments.</li>
+      <li>Manual verification: after the merchant verifies the PayPal.Me payment against the PayPal account, your seat and 365-day access appear in Billing.</li>
     </ul>
     <div class="actions">
       <a class="btn" href="${buyHref}">Buy Now — USD ${FOUNDING_OFFER.priceUsd} with PayPal</a>
       <a class="btn btn-secondary" href="/signup">Create a free account</a>
     </div>
-    <p class="muted small" style="margin-top:12px">${checkoutLine} A browser redirect never grants access. Prices are in USD and exclude any taxes your jurisdiction may require.</p>
+    <p class="muted small" style="margin-top:12px">${checkoutLine} A submitted claim alone never grants access. Prices are in USD and exclude any taxes your jurisdiction may require.</p>
   </article>`;
 }
 
@@ -153,7 +151,7 @@ function landingBody(env, request) {
     <details><summary>Does AI invent facts about prospects?</summary><p>AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Each request uses only your workspace facts and the text you supply, and every AI output is validated by the server before it is saved. Agents are instructed not to invent contact details or results. Lead scoring, template drafts, reply classification, and recommendations use transparent deterministic rules. You can also run the product without AI.</p></details>
     <details><summary>Can I stop all outreach or background work?</summary><p>Yes. Workspace owners and admins can pause workspace automation and campaign actions. The platform operator can pause outreach and background jobs for the whole service.</p></details>
     <details><summary>Can I export or delete my data?</summary><p>Yes. Workspace owners and admins can export workspace data as JSON, prospects as CSV, and delete their account from Workspace settings. Account deletion requires your password and a typed confirmation.</p></details>
-    <details><summary>How do I buy the Founding 100 annual offer?</summary><p>The Founding 100 offer is USD 149 paid once with PayPal Checkout for 365 days of access, limited to the first 100 verified companies, with no auto-renew. Sign in as a workspace owner, open Billing, and click Buy Now. After PayPal confirms the USD 149.00 capture, your seat and access activate automatically. Monthly Starter, Pro, and Agency prices are reference limits, and self-serve monthly billing is not enabled.</p></details>
+    <details><summary>How do I buy the Founding 100 annual offer?</summary><p>The Founding 100 offer is USD 149 paid once through PayPal.Me for 365 days of access, limited to the first 100 verified companies, with no auto-renew. Sign in as a workspace owner, open Billing, pay through the PayPal.Me link, then submit your PayPal transaction ID. After the merchant verifies the payment against the PayPal account, your seat and access activate. Monthly Starter, Pro, and Agency prices are reference limits, and self-serve monthly billing is not enabled.</p></details>
     <details><summary>Do you guarantee leads, sales, or revenue?</summary><p>No. The product helps you organize and review prospecting work. It does not promise or guarantee any business result.</p></details>
   </div>
 </div></section>`;
@@ -182,7 +180,7 @@ function pricingBody(env, request) {
     </div>
     <h2 style="margin-top:32px">Billing questions</h2>
     <div class="prose">
-      <details open><summary>How is a payment verified?</summary><p>Founding 100 uses automatic PayPal Checkout. The server creates a USD 149.00 PayPal order for your workspace, captures it after you approve it at PayPal, and activates the seat and 365-day access only after PayPal confirms the completed capture through the signature-verified webhook or the verified capture response. A browser redirect or a submitted claim never grants access on its own.</p></details>
+      <details open><summary>How is a payment verified?</summary><p>Founding 100 uses manual payment through PayPal.Me. You pay USD 149.00 through the PayPal.Me link, then submit your PayPal transaction ID in Billing. The merchant verifies the payment against the PayPal account and activates the seat and 365-day access only after that verification. A submitted claim alone never grants access.</p></details>
       <details><summary>Does Founding 100 renew automatically?</summary><p>No. It is a one-time payment for 365 days with no auto-renew. When it expires, the workspace returns to its stored plan (Starter by default).</p></details>
       <details><summary>What happens when I reach a plan limit?</summary><p>New prospect imports, outreach drafts, reports, and AI agent runs are blocked with a clear message when the monthly limit is reached. Existing data stays readable and exportable. A Founding 100 purchase grants Agency-level limits for 365 days.</p></details>
       <details><summary>What if a payment is refunded or reversed?</summary><p>If a verified payment is refunded, reversed, or disputed, the seat is released for another buyer, the paid invoice is marked void, and the Founding access ends. Contact support for refund requests before filing a dispute.</p></details>
@@ -489,12 +487,23 @@ function adminPage() {
   </div>
   <div class="tabs" id="admin-tabs" role="tablist">
     <button type="button" data-tab="overview" class="active">Overview</button>
+    <button type="button" data-tab="discovery">Discovery</button>
+    <button type="button" data-tab="leads">Leads</button>
+    <button type="button" data-tab="verification">Verification</button>
+    <button type="button" data-tab="qualification">Qualification</button>
+    <button type="button" data-tab="emailgen">Email generation</button>
+    <button type="button" data-tab="campaigns">Campaigns</button>
+    <button type="button" data-tab="sending">Sending queue</button>
+    <button type="button" data-tab="inbox">Inbox</button>
+    <button type="button" data-tab="followups">Follow-ups</button>
+    <button type="button" data-tab="analytics">Analytics</button>
+    <button type="button" data-tab="aiagents">AI agents</button>
     <button type="button" data-tab="organizations">Organizations</button>
     <button type="button" data-tab="users">Users</button>
-    <button type="button" data-tab="payments">Payments</button>
-    <button type="button" data-tab="ai">AI usage</button>
-    <button type="button" data-tab="audit">Audit</button>
-    <button type="button" data-tab="controls">Controls</button>
+    <button type="button" data-tab="integrations">Integrations</button>
+    <button type="button" data-tab="billing">Billing</button>
+    <button type="button" data-tab="audit">Audit logs</button>
+    <button type="button" data-tab="settings">Settings</button>
   </div>
   <section id="admin-content" aria-live="polite"><p class="muted">Connect with the admin key to view platform data.</p></section>
 </main>

@@ -168,6 +168,7 @@ async function route(request, env, url, method, path) {
   if (method === "GET" && path === "/api/leads") return prospectHandlers.handleProspectsList(request, env, url);
   if (method === "POST" && path === "/api/leads") return prospectHandlers.handleProspectCreate(request, env);
   if (method === "POST" && path === "/api/leads/import") return prospectHandlers.handleProspectImport(request, env);
+  if (method === "POST" && path === "/api/leads/import-csv") return prospectHandlers.handleProspectImportCsv(request, env);
   if (method === "GET" && path === "/api/leads/export") return prospectHandlers.handleProspectExportCsv(request, env);
   const leadNotesId = matchId(path, /^\/api\/leads\/([^/]+)\/notes$/);
   if (method === "POST" && leadNotesId !== null) return prospectHandlers.handleProspectNoteCreate(request, env, leadNotesId);
@@ -215,6 +216,7 @@ async function route(request, env, url, method, path) {
   // ---- Platform administration (ADMIN_API_KEY only; never customer sessions) ----
   if (method === "GET" && path === "/api/admin/overview") return adminHandlers.handleAdminOverview(request, env);
   if (method === "POST" && path === "/api/admin/email/test") return adminHandlers.handleAdminEmailTest(request, env);
+  if (method === "POST" && path === "/api/admin/owner/evidence") return adminHandlers.handleAdminOwnerEvidence(request, env);
   if (method === "GET" && path === "/api/admin/organizations") return adminHandlers.handleAdminOrganizations(request, env, url);
   if (method === "GET" && path === "/api/admin/users") return adminHandlers.handleAdminUsers(request, env, url);
   if (method === "GET" && path === "/api/admin/audit") return adminHandlers.handleAdminAudit(request, env, url);
@@ -230,6 +232,15 @@ async function route(request, env, url, method, path) {
   const adminOrgPlanId = matchId(path, /^\/api\/admin\/organizations\/([^/]+)\/plan$/);
   if (method === "PATCH" && adminOrgPlanId !== null) return paymentHandlers.handleAdminOrganizationPlan(request, env, adminOrgPlanId);
   if (method === "GET" && path === "/api/admin/ai-usage") return paymentHandlers.handleAdminAiUsage(request, env, url);
+  if (method === "GET" && path === "/api/admin/discovery-runs") return adminHandlers.handleAdminDiscoveryRuns(request, env, url);
+  if (method === "GET" && path === "/api/admin/leads") return adminHandlers.handleAdminLeads(request, env, url);
+  if (method === "GET" && path === "/api/admin/campaigns") return adminHandlers.handleAdminCampaigns(request, env, url);
+  if (method === "GET" && path === "/api/admin/sending-queue") return adminHandlers.handleAdminSendingQueue(request, env, url);
+  if (method === "GET" && path === "/api/admin/inbox") return adminHandlers.handleAdminInbox(request, env, url);
+  if (method === "GET" && path === "/api/admin/follow-ups") return adminHandlers.handleAdminFollowUps(request, env, url);
+  if (method === "GET" && path === "/api/admin/analytics") return adminHandlers.handleAdminAnalytics(request, env);
+  if (method === "GET" && path === "/api/admin/ai-agents") return adminHandlers.handleAdminAiAgents(request, env);
+  if (method === "GET" && path === "/api/admin/integrations") return adminHandlers.handleAdminIntegrations(request, env);
   if (method === "POST" && path === "/api/admin/automation/run") {
     await adminHandlers.requireAdmin(request, env);
     return json({ ok: true, ...(await runScheduledCycle(env, { now: new Date() })) });

@@ -115,7 +115,7 @@ export const ADMIN_JS = String.raw`
               var actions = "";
               if (p.status === "review") actions += '<button class="btn btn-small" type="button" data-pay-verify="' + esc(p.id) + '">Verify payment</button> ';
               if (p.status === "completed") actions += '<button class="btn btn-danger btn-small" type="button" data-pay-release="' + esc(p.id) + '">Release seat</button>';
-              return [esc(fmt(p.createdAt)), esc(p.organizationName || "—") + '<br><span class="muted small">' + esc(p.organizationId || "") + '</span>', esc(p.ownerEmail || "—"), '<span class="code-box">' + esc(p.providerTransactionId) + '</span><br><span class="muted small">Paid claim: ' + esc(fmt(p.paidAt)) + '</span>', statusBadge(p.status), p.seatNumber === null ? "—" : p.seatNumber, p.accessExpiresAt ? esc(fmt(p.accessExpiresAt)) : "—", actions];
+              return [esc(fmt(p.createdAt)), esc(p.organizationName || "—") + '<br><span class="muted small">' + esc(p.organizationId || "") + '</span>', esc(p.ownerEmail || "—"), '<span class="code-box">' + esc(p.providerTransactionId) + '</span><br><span class="muted small">Paid claim: ' + esc(fmt(p.paidAt)) + '</span>', '<span class="badge">' + esc(p.status) + '</span>', p.seatNumber === null ? "—" : p.seatNumber, p.accessExpiresAt ? esc(fmt(p.accessExpiresAt)) : "—", actions];
             })
           );
         var verifyButtons = content.querySelectorAll("[data-pay-verify]");
@@ -185,6 +185,77 @@ export const ADMIN_JS = String.raw`
           try { await adminApi("/api/admin/controls", { method: "POST", body: { pauseJobs: !ctrl.jobsPaused } }); message("Background job control updated.", "ok"); loadTab(); }
           catch (err) { message(err.message, "error"); }
         });
+      } else if (currentTab === "discovery") {
+        var dr = await adminApi("/api/admin/discovery-runs?limit=100");
+        content.innerHTML = "<h3>Discovery runs</h3>" + table(["Started", "Organization", "Source", "Country", "Status", "Fetched", "Accepted", "Rejected", "Imported", "Error"], dr.runs.map(function (r) { return [esc(fmt(r.startedAt)), esc(r.organizationName || "—"), esc(r.source), esc(r.country || "—"), esc(r.status), r.fetchedCount, r.acceptedCount, r.rejectedCount, r.importedCount, esc(r.errorCode || "")]; }));
+      } else if (currentTab === "leads") {
+        var ld = await adminApi("/api/admin/leads?limit=200");
+        content.innerHTML = "<h3>Leads (platform-wide)</h3>" + table(["Created", "Organization", "Company", "Contact", "Email", "Country", "Contact permitted", "Status", "Score", "Source"], ld.leads.map(function (l) { return [esc(fmt(l.createdAt)), esc(l.organizationName || "—"), esc(l.company), esc(l.contactName || "—"), esc(l.email || "—"), esc(l.country || "—"), l.contactPermitted ? "yes" : "no", esc(l.status), l.score === null ? "—" : l.score, esc(l.source || "")]; }));
+      } else if (currentTab === "verification") {
+        var vdr = await adminApi("/api/admin/discovery-runs?limit=100");
+        var vld = await adminApi("/api/admin/leads?limit=200");
+        var verified = vld.leads.filter(function (l) { return l.contactPermitted === false && l.email; }).length;
+        content.innerHTML = "<h3>Verification summary</h3>" +
+          '<div class="metric-grid"><div class="metric"><small>Discovery runs</small><strong>' + vdr.runs.length + '</strong></div><div class="metric"><small>Leads</small><strong>' + vld.leads.length + '</strong></div><div class="metric"><small>With email</small><strong>' + vld.leads.filter(function (l){return !!l.email;}).length + '</strong></div><div class="metric"><small>Contact permitted</small><strong>' + vld.leads.filter(function (l){return l.contactPermitted;}).length + '</strong></div></div>' +
+          "<h3 style=\"margin-top:16px\">Recent discovery runs (verification outcomes)</h3>" + table(["Started", "Organization", "Status", "Fetched", "Accepted", "Rejected", "Imported"], vdr.runs.map(function (r) { return [esc(fmt(r.startedAt)), esc(r.organizationName || "—"), esc(r.status), r.fetchedCount, r.acceptedCount, r.rejectedCount, r.importedCount]; }));
+      } else if (currentTab === "qualification") {
+        var qld = await adminApi("/api/admin/leads?limit=200");
+        var bands = {};
+        qld.leads.forEach(function (l) { var b = (l.scoreFactors && l.scoreFactors.band) || (l.score === null ? "unscored" : "scored"); bands[b] = (bands[b] || 0) + 1; });
+        content.innerHTML = "<h3>Qualification summary</h3>" +
+          '<div class="metric-grid">' + Object.keys(bands).map(function (b) { return '<div class="metric"><small>' + esc(b) + '</small><strong>' + bands[b] + '</strong></div>'; }).join("") + '</div>' +
+          "<h3 style=\"margin-top:16px\">Leads with scores</h3>" + table(["Organization", "Company", "Score", "Band", "Status", "Source"], qld.leads.map(function (l) { return [esc(l.organizationName || "—"), esc(l.company), l.score === null ? "—" : l.score, esc((l.scoreFactors && l.scoreFactors.band) || "—"), esc(l.status), esc(l.source || "")]; }));
+      } else if (currentTab === "emailgen") {
+        var ecm = await adminApi("/api/admin/campaigns?limit=100");
+        content.innerHTML = "<h3>Campaigns & generated messages</h3>" + table(["Created", "Organization", "Campaign", "Status", "Messages", "Sent"], ecm.campaigns.map(function (c) { return [esc(fmt(c.createdAt)), esc(c.organizationName || "—"), esc(c.name), esc(c.status), c.messageCount, c.sentCount]; }));
+      } else if (currentTab === "campaigns") {
+        var cmp = await adminApi("/api/admin/campaigns?limit=100");
+        content.innerHTML = "<h3>Campaigns (platform-wide)</h3>" + table(["Created", "Organization", "Campaign", "Status", "Messages", "Sent"], cmp.campaigns.map(function (c) { return [esc(fmt(c.createdAt)), esc(c.organizationName || "—"), esc(c.name), esc(c.status), c.messageCount, c.sentCount]; }));
+      } else if (currentTab === "sending") {
+        var sq = await adminApi("/api/admin/sending-queue?limit=200");
+        content.innerHTML = "<h3>Sending queue (platform-wide)</h3>" + table(["Created", "Organization", "Recipient", "Subject", "Status", "Attempts", "Sent at", "Provider id", "Error"], sq.queue.map(function (q) { return [esc(fmt(q.createdAt)), esc(q.organizationName || "—"), esc(q.toEmail), esc(q.subject), esc(q.status), q.attempts, esc(fmt(q.sentAt)), esc(q.providerMessageId || ""), esc(q.error || "")]; }));
+      } else if (currentTab === "inbox") {
+        var inb = await adminApi("/api/admin/inbox?limit=200");
+        content.innerHTML = "<h3>Inbox & conversations (platform-wide)</h3>" + table(["Time", "Organization", "Type", "Prospect", "Campaign", "Detail"], inb.events.map(function (e) { return [esc(fmt(e.createdAt)), esc(e.organizationName || "—"), esc(e.type), esc(e.prospectId || "—"), esc(e.campaignId || "—"), esc(e.detail || "")]; }));
+      } else if (currentTab === "followups") {
+        var fu = await adminApi("/api/admin/follow-ups?limit=200");
+        content.innerHTML = "<h3>Follow-ups (platform-wide)</h3>" + table(["Created", "Organization", "Title", "Prospect", "Due", "Priority", "Status"], fu.tasks.map(function (t) { return [esc(fmt(t.createdAt)), esc(t.organizationName || "—"), esc(t.title), esc(t.prospectId || "—"), esc(fmt(t.dueAt)), esc(t.priority), esc(t.status)]; }));
+      } else if (currentTab === "analytics") {
+        var an = await adminApi("/api/admin/analytics");
+        var tot = an.totals;
+        content.innerHTML = "<h3>Analytics & reports (real DB data)</h3>" +
+          '<div class="metric-grid">' +
+          '<div class="metric"><small>Prospects</small><strong>' + tot.prospects + '</strong></div>' +
+          '<div class="metric"><small>Permitted</small><strong>' + tot.permittedProspects + '</strong></div>' +
+          '<div class="metric"><small>Discovered</small><strong>' + tot.discovered + '</strong></div>' +
+          '<div class="metric"><small>Imported</small><strong>' + tot.imported + '</strong></div>' +
+          '<div class="metric"><small>Campaigns</small><strong>' + tot.campaigns + '</strong></div>' +
+          '<div class="metric"><small>Messages</small><strong>' + tot.messages + '</strong></div>' +
+          '<div class="metric"><small>Sent</small><strong>' + tot.sent + '</strong></div>' +
+          '<div class="metric"><small>Failed</small><strong>' + tot.failed + '</strong></div>' +
+          '<div class="metric"><small>Follow-ups</small><strong>' + tot.followUps + '</strong></div>' +
+          '<div class="metric"><small>Replies</small><strong>' + tot.replies + '</strong></div>' +
+          '<div class="metric"><small>Suppressions</small><strong>' + tot.suppressions + '</strong></div></div>' +
+          "<h3 style=\"margin-top:16px\">Send status breakdown</h3>" + table(["Status", "Count"], an.sendByStatus.map(function (s) { return [esc(s.status), s.count]; }));
+      } else if (currentTab === "aiagents") {
+        var ag = await adminApi("/api/admin/ai-agents");
+        content.innerHTML = "<h3>AI agent team panel</h3>" + table(["Agent", "Status", "Runs", "Failed", "Est. tokens", "Avg ms", "Last run"], ag.agents.map(function (a) { return [esc(a.name), esc(a.status), a.runs, a.failed, a.estimatedTokens, a.avgLatencyMs, esc(fmt(a.lastRun))]; })) +
+          "<h3 style=\"margin-top:16px\">Workflows</h3>" + table(["Status", "Count"], ag.workflows.map(function (w) { return [esc(w.status), w.count]; })) +
+          "<h3 style=\"margin-top:16px\">Discovery runs</h3>" + table(["Status", "Count"], ag.discoveryRuns.map(function (d) { return [esc(d.status), d.count]; }));
+      } else if (currentTab === "integrations") {
+        var ig = await adminApi("/api/admin/integrations");
+        content.innerHTML = "<h3>Integrations (status only, no secrets)</h3>" + table(["Integration", "Status", "Detail"], ig.integrations.map(function (i) { return [esc(i.name), esc(i.status), esc(i.detail || "")]; })) +
+          "<p class=\"muted small\">Outreach paused: " + (ig.platformControls.outreachPaused ? "yes" : "no") + "; jobs paused: " + (ig.platformControls.jobsPaused ? "yes" : "no") + ".</p>";
+      } else if (currentTab === "billing") {
+        var bl = await adminApi("/api/admin/payments?limit=200");
+        content.innerHTML = '<div class="alert alert-info">Founding 100 seats: ' + bl.availability.confirmedPaid + ' / ' + bl.availability.capacity + ' verified, ' + bl.availability.remaining + ' remaining. Paid invoices: ' + bl.paidInvoices + '.</div>' +
+          table(["Submitted", "Workspace", "Owner", "PayPal transaction ID", "Status", "Seat", "Access until"], bl.payments.map(function (p) { return [esc(fmt(p.createdAt)), esc(p.organizationName || "—"), esc(p.ownerEmail || "—"), esc(p.providerTransactionId), esc(p.status), p.seatNumber === null ? "—" : p.seatNumber, p.accessExpiresAt ? esc(fmt(p.accessExpiresAt)) : "—"]; }));
+      } else if (currentTab === "settings") {
+        var st = await adminApi("/api/admin/controls");
+        var sctrl = st.controls;
+        content.innerHTML = "<h3>Platform settings & controls</h3>" +
+          '<ul class="list"><li>Outreach: <strong>' + (sctrl.outreachPaused ? "PAUSED" : "ACTIVE") + '</strong></li><li>Background jobs: <strong>' + (sctrl.jobsPaused ? "PAUSED" : "ACTIVE") + '</strong></li><li>Controls available: <strong>' + (sctrl.available ? "yes" : "no") + '</strong></li></ul>' +
+          '<p class="muted small">Use the Controls tab to toggle outreach and background jobs. No secret values are displayed.</p>';
       }
     } catch (err) {
       if (err.status === 401) { message("Admin key was rejected. Check the key and try again.", "error"); }

@@ -1,0 +1,13 @@
+.git
+.github
+node_modules
+.wrangler
+.dev.vars
+.env
+.env.*
+backups
+out
+pipeline/out
+pipeline/__pycache__
+pipeline/tests
+*.log

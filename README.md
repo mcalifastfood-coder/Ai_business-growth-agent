@@ -81,6 +81,10 @@ Then open http://localhost:3000/ for the public site, `/signup` to create an acc
 
 A static, isolated UI concept is available at [prototypes/workspace-preview.html](prototypes/workspace-preview.html). It uses fictional sample content only and is not served by the Worker or connected to customer data.
 
+## Standalone B2B lead pipeline (Python)
+
+The `pipeline/` folder contains a separate Python service for live intent discovery, decision-maker enrichment, email verification through Reacher, AI qualification, and CSV export. See [pipeline/README.md](pipeline/README.md). It needs `SERPER_API_KEY`, `GEMINI_API_KEY`, and `REACHER_API_URL`. It does not change the Cloudflare Worker.
+
 ## Engineering release criteria and operations
 
 See [docs/PRODUCT_IMPLEMENTATION.md](docs/PRODUCT_IMPLEMENTATION.md), [docs/OPERATIONS_AND_COSTS.md](docs/OPERATIONS_AND_COSTS.md), [docs/AI_AGENTS.md](docs/AI_AGENTS.md), [docs/FOUNDING_CUSTOMER_OFFER.md](docs/FOUNDING_CUSTOMER_OFFER.md), and [docs/OUTREACH_COMPLIANCE_GATES.md](docs/OUTREACH_COMPLIANCE_GATES.md).

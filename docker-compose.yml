@@ -1,0 +1,30 @@
+services:
+  # Self-hosted Reacher from https://github.com/reacherhq/check-if-email-exists
+  # SMTP verification needs outbound TCP port 25 on this host.
+  reacher:
+    image: reacherhq/backend:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      RCH__FROM_EMAIL: ${VERIFY_FROM_EMAIL:-hello@example.com}
+      RCH__HELLO_NAME: ${REACHER_HELLO_NAME:-localhost}
+      RCH__HEADER_SECRET: ${REACHER_API_KEY:-}
+      RCH__SMTP_TIMEOUT: "45"
+
+  pipeline:
+    build:
+      context: .
+      dockerfile: pipeline/Dockerfile
+    environment:
+      SERPER_API_KEY: ${SERPER_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      REACHER_API_URL: http://reacher:8080/v0/check_email
+      REACHER_API_KEY: ${REACHER_API_KEY:-}
+      PIPELINE_OUT_DIR: /app/pipeline/out
+      USE_JOBSPY: ${USE_JOBSPY:-true}
+      USE_CRAWL4AI: ${USE_CRAWL4AI:-true}
+    volumes:
+      - ./pipeline/out:/app/pipeline/out
+    depends_on:
+      - reacher

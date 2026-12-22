@@ -276,6 +276,42 @@ export { requireSession, requireAdmin };
  * Sends one fixed-recipient diagnostic email. Admin-key protected and rate limited
  * by requireAdmin; recipient cannot be supplied by the request.
  */
+export async function handleAdminOwnerEvidence(request, env) {
+  await requireAdmin(request, env);
+  await enforceRateLimit(env, { bucket: "admin_owner_evidence", key: clientIp(request), limit: 5, windowSeconds: 3600 });
+  const status = emailDeliveryStatus(env);
+  if (!status.configured || status.provider !== "resend") {
+    throw new ApiError(503, "email_not_configured", "Resend email is not configured.");
+  }
+  const owners = await env.DB.prepare(
+    `SELECT DISTINCT u.email AS email
+     FROM send_queue q JOIN organizations o ON o.id = q.organization_id JOIN users u ON u.id = o.owner_user_id
+     WHERE q.status = 'sent'`
+  ).all();
+  const ownerEmails = [...new Set((owners?.results ?? []).map((r) => r.email).filter(Boolean))];
+  const totalRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM send_queue WHERE status = 'sent'").first();
+  const byRecipient = await env.DB.prepare("SELECT to_email, COUNT(*) AS n FROM send_queue WHERE status = 'sent' GROUP BY to_email").all();
+  const idRows = await env.DB.prepare("SELECT provider_message_id FROM send_queue WHERE status = 'sent' AND provider_message_id IS NOT NULL LIMIT 10").all();
+  const lines = [
+    "SCALEFLOW outreach evidence",
+    `Total sent: ${Number(totalRow?.n) || 0}`,
+    "",
+    "Recipients:",
+    ...(byRecipient?.results ?? []).map((r) => `- ${r.to_email}: ${r.n}`),
+    "",
+    "Sample provider message IDs:",
+    ...(idRows?.results ?? []).map((r) => `- ${r.provider_message_id}`)
+  ];
+  const text = lines.join("\n");
+  const html = `<div style="font-family:Inter,Arial,sans-serif;padding:32px;background:#f1f5f9;"><div style="max-width:640px;margin:0 auto;background:#fff;border-radius:14px;padding:32px;"><h1 style="margin:0 0 12px;color:#0f172a;">Outreach send evidence</h1><pre style="white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:13px;color:#334155;background:#f8fafc;padding:16px;border-radius:8px;">${text.replace(/</g, "&lt;")}</pre><p style="color:#94a3b8;font-size:12px;margin-top:24px;">&copy; 2026 SCALEFLOW. All rights reserved.</p></div></div>`;
+  const results = [];
+  for (const email of ownerEmails) {
+    const r = await deliverAccountEmail(env, { to: email, subject: "SCALEFLOW — outreach send evidence", text, html });
+    results.push({ email, delivered: r.delivered, reason: r.reason });
+  }
+  return json({ ok: true, ownerEmails, results });
+}
+
 export async function handleAdminEmailTest(request, env) {
   await requireAdmin(request, env);
   await enforceRateLimit(env, { bucket: "admin_email_test", key: clientIp(request), limit: 1, windowSeconds: 3600 });
@@ -285,11 +321,163 @@ export async function handleAdminEmailTest(request, env) {
   }
   const result = await deliverAccountEmail(env, {
     to: "Jemst7480@gmail.com",
-    subject: "AI Business Growth Agent — email delivery test",
-    text: "This is a one-time test message from the AI Business Growth Agent project. No action is required."
+    subject: "SCALEFLOW — email delivery test",
+    text: "This is a one-time test message from the SCALEFLOW project. No action is required.",
+    html: "<div style='font-family:Inter,Arial,sans-serif;padding:32px;background:#f1f5f9;'><div style='max-width:560px;margin:0 auto;background:#fff;border-radius:14px;padding:32px;'><h1 style='margin:0 0 12px;color:#0f172a;'>Email delivery test</h1><p style='color:#334155;font-size:15px;line-height:1.6;'>This is a one-time test message from the SCALEFLOW project. No action is required.</p><p style='color:#94a3b8;font-size:12px;margin-top:24px;'>&copy; 2026 SCALEFLOW. All rights reserved.</p></div></div>"
   });
   if (!result.delivered) {
     throw new ApiError(502, "email_test_failed", "The email provider did not accept the test message. Check the Resend sender configuration.");
   }
   return json({ ok: true, status: "accepted_by_provider", recipient: "Jemst7480@gmail.com" });
+}
+
+export async function handleAdminDiscoveryRuns(request, env, url) {
+  await requireAdmin(request, env);
+  const limit = clampLimit(url, 100, 500);
+  const result = await env.DB.prepare(
+    "SELECT dr.id, dr.organization_id AS organizationId, o.name AS organizationName, dr.source, dr.country, dr.industry, dr.requested_limit AS requestedLimit, dr.fetched_count AS fetchedCount, dr.accepted_count AS acceptedCount, dr.rejected_count AS rejectedCount, dr.imported_count AS importedCount, dr.status, dr.error_code AS errorCode, dr.started_at AS startedAt, dr.completed_at AS completedAt, dr.trigger_source AS triggerSource FROM discovery_runs dr LEFT JOIN organizations o ON o.id = dr.organization_id ORDER BY dr.started_at DESC LIMIT ?"
+  ).bind(limit).all();
+  return json({ runs: (result?.results ?? []).map((r) => ({ ...r, requestedLimit: Number(r.requestedLimit ?? 0), fetchedCount: Number(r.fetchedCount ?? 0), acceptedCount: Number(r.acceptedCount ?? 0), rejectedCount: Number(r.rejectedCount ?? 0), importedCount: Number(r.importedCount ?? 0) })) });
+}
+
+export async function handleAdminLeads(request, env, url) {
+  await requireAdmin(request, env);
+  const limit = clampLimit(url, 100, 500);
+  const result = await env.DB.prepare(
+    "SELECT p.id, p.organization_id AS organizationId, o.name AS organizationName, p.company, p.contact_name AS contactName, p.email, p.website, p.industry, p.country, p.contact_permitted AS contactPermitted, p.status, p.score, p.score_factors_json AS scoreFactorsJson, p.source, p.source_url AS sourceUrl, p.collected_at AS collectedAt, p.created_at AS createdAt FROM prospects p LEFT JOIN organizations o ON o.id = p.organization_id ORDER BY p.created_at DESC LIMIT ?"
+  ).bind(limit).all();
+  return json({ leads: (result?.results ?? []).map((r) => ({ ...r, contactPermitted: Number(r.contactPermitted) === 1, score: r.score === null ? null : Number(r.score), scoreFactors: parseMetadata(r.scoreFactorsJson) })) });
+}
+
+export async function handleAdminCampaigns(request, env, url) {
+  await requireAdmin(request, env);
+  const limit = clampLimit(url, 100, 500);
+  const result = await env.DB.prepare(
+    "SELECT gc.id, gc.organization_id AS organizationId, o.name AS organizationName, gc.name, gc.status, gc.created_at AS createdAt, gc.updated_at AS updatedAt, (SELECT COUNT(*) FROM campaign_messages cm WHERE cm.campaign_id = gc.id) AS messageCount, (SELECT COUNT(*) FROM campaign_messages cm WHERE cm.campaign_id = gc.id AND cm.status = 'sent') AS sentCount FROM growth_campaigns gc LEFT JOIN organizations o ON o.id = gc.organization_id ORDER BY gc.created_at DESC LIMIT ?"
+  ).bind(limit).all();
+  return json({ campaigns: (result?.results ?? []).map((r) => ({ ...r, messageCount: Number(r.messageCount ?? 0), sentCount: Number(r.sentCount ?? 0) })) });
+}
+
+export async function handleAdminSendingQueue(request, env, url) {
+  await requireAdmin(request, env);
+  const limit = clampLimit(url, 100, 500);
+  const result = await env.DB.prepare(
+    "SELECT q.id, q.organization_id AS organizationId, o.name AS organizationName, q.prospect_id AS prospectId, q.campaign_id AS campaignId, q.to_email AS toEmail, q.subject, q.status, q.attempts, q.created_at AS createdAt, q.sent_at AS sentAt, q.provider_message_id AS providerMessageId, q.error FROM send_queue q LEFT JOIN organizations o ON o.id = q.organization_id ORDER BY q.created_at DESC LIMIT ?"
+  ).bind(limit).all();
+  return json({ queue: (result?.results ?? []).map((r) => ({ ...r, attempts: Number(r.attempts ?? 0) })) });
+}
+
+export async function handleAdminInbox(request, env, url) {
+  await requireAdmin(request, env);
+  const limit = clampLimit(url, 100, 500);
+  const result = await env.DB.prepare(
+    "SELECT pa.id, pa.organization_id AS organizationId, o.name AS organizationName, pa.prospect_id AS prospectId, pa.campaign_id AS campaignId, pa.type, pa.detail, pa.metadata_json AS metadataJson, pa.created_at AS createdAt FROM prospect_activities pa LEFT JOIN organizations o ON o.id = pa.organization_id WHERE pa.type IN ('incoming_reply','reply','opt_out','bounce','complaint') ORDER BY pa.created_at DESC LIMIT ?"
+  ).bind(limit).all();
+  return json({ events: (result?.results ?? []).map((r) => ({ ...r, metadata: parseMetadata(r.metadataJson) })) });
+}
+
+export async function handleAdminFollowUps(request, env, url) {
+  await requireAdmin(request, env);
+  const limit = clampLimit(url, 100, 500);
+  const result = await env.DB.prepare(
+    "SELECT f.id, f.organization_id AS organizationId, o.name AS organizationName, f.prospect_id AS prospectId, f.campaign_id AS campaignId, f.title, f.due_at AS dueAt, f.priority, f.status, f.created_at AS createdAt, f.updated_at AS updatedAt FROM follow_up_tasks f LEFT JOIN organizations o ON o.id = f.organization_id ORDER BY f.created_at DESC LIMIT ?"
+  ).bind(limit).all();
+  return json({ tasks: result?.results ?? [] });
+}
+
+export async function handleAdminAnalytics(request, env) {
+  await requireAdmin(request, env);
+  const nowIso = new Date().toISOString();
+  const month = utcMonth();
+  const [counts, byOrg, sendByStatus, replies] = await Promise.all([
+    env.DB.prepare("SELECT (SELECT COUNT(*) FROM prospects) AS prospects, (SELECT COUNT(*) FROM prospects WHERE contact_permitted = 1) AS permittedProspects, (SELECT COUNT(*) FROM discovered_prospects) AS discovered, (SELECT COUNT(*) FROM discovered_prospects WHERE verification_status = 'imported') AS imported, (SELECT COUNT(*) FROM growth_campaigns) AS campaigns, (SELECT COUNT(*) FROM campaign_messages) AS messages, (SELECT COUNT(*) FROM send_queue) AS queuedTotal, (SELECT COUNT(*) FROM send_queue WHERE status = 'sent') AS sent, (SELECT COUNT(*) FROM send_queue WHERE status = 'failed') AS failed, (SELECT COUNT(*) FROM follow_up_tasks) AS followUps, (SELECT COUNT(*) FROM prospect_activities WHERE type IN ('incoming_reply','reply')) AS replies, (SELECT COUNT(*) FROM suppressions) AS suppressions").first(),
+    env.DB.prepare("SELECT organization_id, COUNT(*) AS n FROM prospects GROUP BY organization_id").all(),
+    env.DB.prepare("SELECT status, COUNT(*) AS n FROM send_queue GROUP BY status").all(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM prospect_activities WHERE type IN ('incoming_reply','reply')").first()
+  ]);
+  return json({
+    generatedAt: nowIso,
+    month,
+    totals: {
+      prospects: Number(counts?.prospects ?? 0),
+      permittedProspects: Number(counts?.permittedProspects ?? 0),
+      discovered: Number(counts?.discovered ?? 0),
+      imported: Number(counts?.imported ?? 0),
+      campaigns: Number(counts?.campaigns ?? 0),
+      messages: Number(counts?.messages ?? 0),
+      queuedTotal: Number(counts?.queuedTotal ?? 0),
+      sent: Number(counts?.sent ?? 0),
+      failed: Number(counts?.failed ?? 0),
+      followUps: Number(counts?.followUps ?? 0),
+      replies: Number(counts?.replies ?? 0),
+      suppressions: Number(counts?.suppressions ?? 0)
+    },
+    sendByStatus: (sendByStatus?.results ?? []).map((r) => ({ status: r.status, count: Number(r.n ?? 0) })),
+    organizationsWithProspects: (byOrg?.results ?? []).length
+  });
+}
+
+export async function handleAdminAiAgents(request, env) {
+  await requireAdmin(request, env);
+  const result = await env.DB.prepare(
+    "SELECT agent_key AS agentKey, COUNT(*) AS runs, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed, SUM(estimated_tokens) AS estimatedTokens, AVG(latency_ms) AS avgLatencyMs, MAX(created_at) AS lastRun FROM ai_agent_runs GROUP BY agent_key ORDER BY agent_key"
+  ).all();
+  const workflows = await env.DB.prepare(
+    "SELECT status, COUNT(*) AS n FROM ai_workflows GROUP BY status"
+  ).all();
+  const discovery = await env.DB.prepare(
+    "SELECT status, COUNT(*) AS n FROM discovery_runs GROUP BY status"
+  ).all();
+  const agentNames = ["Discovery Agent","Verification Agent","Qualification Agent","Personalization Agent","Sending Agent","Inbox Agent","Follow-up Agent","Analytics Agent","Supervisor / Orchestrator"];
+  const rows = (result?.results ?? []).map((r) => ({
+    agentKey: r.agentKey,
+    runs: Number(r.runs ?? 0),
+    failed: Number(r.failed ?? 0),
+    estimatedTokens: Number(r.estimatedTokens ?? 0),
+    avgLatencyMs: Math.round(Number(r.avgLatencyMs ?? 0)),
+    lastRun: r.lastRun ?? null
+  }));
+  return json({
+    agents: agentNames.map((name) => {
+      const key = name.toLowerCase().replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "");
+      const match = rows.find((r) => r.agentKey === key || r.agentKey.includes(key.split("_")[0]));
+      return {
+        name,
+        status: match ? (match.failed > 0 && match.failed === match.runs ? "failing" : "active") : "idle",
+        runs: match ? match.runs : 0,
+        failed: match ? match.failed : 0,
+        estimatedTokens: match ? match.estimatedTokens : 0,
+        avgLatencyMs: match ? match.avgLatencyMs : 0,
+        lastRun: match ? match.lastRun : null
+      };
+    }),
+    aiAgentRuns: rows,
+    workflows: (workflows?.results ?? []).map((r) => ({ status: r.status, count: Number(r.n ?? 0) })),
+    discoveryRuns: (discovery?.results ?? []).map((r) => ({ status: r.status, count: Number(r.n ?? 0) }))
+  });
+}
+
+export async function handleAdminIntegrations(request, env) {
+  await requireAdmin(request, env);
+  const email = emailDeliveryStatus(env);
+  const billing = billingStatus(env);
+  const ai = aiStatus(env);
+  const flags = await readPlatformFlags(env);
+  return json({
+    integrations: [
+      { name: "Database (D1)", status: env.DB ? "configured" : "not_configured" },
+      { name: "KV", status: env.KV ? "configured" : "not_configured" },
+      { name: "Durable Object (GrowthOpsAgent)", status: env.GROWTH_AGENT ? "configured" : "not_configured" },
+      { name: "Workers AI", status: ai.configured ? "configured" : "not_configured", detail: ai.model },
+      { name: "Resend email", status: email.configured ? "configured" : "not_configured", detail: email.provider },
+      { name: "PayPal (manual PayPal.Me)", status: billing.status, detail: "liveChargesEnabled=" + billing.liveChargesEnabled },
+      { name: "Inbound email webhook", status: "implemented", detail: "signature verified" },
+      { name: "Follow-up sequences", status: "implemented" }
+    ],
+    platformControls: {
+      outreachPaused: flags.outreachPaused || !flags.available,
+      jobsPaused: flags.jobsPaused || !flags.available,
+      available: flags.available
+    }
+  });
 }
