@@ -1,4 +1,4 @@
-import { paypalPaymentStatus } from "./paypal-config.js";
+import { polarPaymentStatus } from "./polar-config.js";
 
 /**
  * Product plan configuration. Monthly plan prices are reference prices:
@@ -41,8 +41,8 @@ export const FOUNDING_OFFER = Object.freeze({
   capacity: 100,
   autoRenew: false,
   monthlySelfServe: false,
-  paymentUrl: "https://www.paypal.com/paypalme/Sellbird/149USD",
-  verification: "paypal_api_capture_webhook",
+  paymentUrl: null,
+  verification: "polar_webhook_signature",
   grantsPlan: "agency"
 });
 
@@ -72,7 +72,7 @@ export function publicFoundingOffer() {
 
 /** Payment state for the Founding 100 offer, derived from the environment only. */
 export function billingStatus(env = {}) {
-  const payment = paypalPaymentStatus(env);
+  const payment = polarPaymentStatus(env);
   return {
     configured: true,
     status: payment.status,
@@ -80,6 +80,12 @@ export function billingStatus(env = {}) {
     liveChargesEnabled: payment.liveChargesEnabled,
     monthlySelfServe: false,
     verification: FOUNDING_OFFER.verification,
+    polar: {
+      mode: payment.mode,
+      apiBase: payment.apiBase,
+      credentialsConfigured: payment.configured,
+      webhookConfigured: payment.webhookConfigured
+    },
     paypal: {
       mode: payment.mode,
       apiBase: payment.apiBase,

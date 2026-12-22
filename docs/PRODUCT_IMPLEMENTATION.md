@@ -8,7 +8,7 @@ This document describes the implemented multi-tenant SaaS application and separa
 | --- | --- | --- |
 | Public marketing and legal pages (`/`, `/pricing`, `/faq`, `/privacy`, `/terms`, `/contact`) | Implemented | Server-rendered, strict CSP, no external scripts. Pricing shows Founding 100 ($149, 365 days, first 100, no auto-renew) and monthly reference limits. |
 | Signup, login, logout, session | Implemented | PBKDF2-SHA-256 (six chained 100k rounds), signed `__Host-sid` cookie + D1 session, CSRF double-submit + Origin check, KV rate limits fail closed. |
-| Email verification and password reset | Implemented | One unified token store (`auth_tokens` via `src/account-token-store.js`), single use, hashed, expiring. Signup auto-sends verification when delivery is configured; without a provider, status is reported honestly as `not_configured`. |
+| Email verification and password reset | Implemented | One unified token store (`auth_tokens` via `src/account-token-store.js`), single use, hashed, expiring. Signup sends verification when delivery is configured; without a provider, status is reported honestly as `not_configured`. |
 | Workspaces, roles, invitations, member lifecycle | Implemented | Roles owner, admin, member, viewer enforced server-side; one-time invitation tokens. |
 | Prospect storage with provenance | Implemented | Required source, source URL, collection time, lawful basis, explicit contact permission. |
 | Prospect import/export | Implemented | Validated import skips duplicates/suppressed; tenant-scoped CSV export. |

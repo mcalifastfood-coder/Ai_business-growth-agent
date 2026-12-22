@@ -32,7 +32,7 @@ function publicFooter() {
     <a href="/contact">Contact &amp; support</a>
     <a href="/login">Sign in</a>
   </div>
-  <p>AI Business Growth Agent helps teams find better leads, understand their needs, and turn qualified conversations into growth. It does not promise or guarantee leads, sales, or revenue. AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Email delivery for account emails depends on operator configuration. The Founding 100 annual offer is USD 149 one-time for 365 days, limited to the first 100 verified companies, with manual payment through PayPal.Me and merchant verification before activation. Outreach sending is disabled.</p>
+  <p>AI Business Growth Agent helps teams find better leads, understand their needs, and turn qualified conversations into growth. It does not promise or guarantee leads, sales, or revenue. AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Email delivery for account emails depends on operator configuration. The Founding 100 annual offer is USD 149 one-time for 365 days, limited to the first 100 verified companies, with checkout through Polar and automatic activation after payment confirmation. Outreach sending is disabled.</p>
   <p>&copy; 2026 AI Business Growth Agent. All rights reserved.</p>
 </div></footer>`;
 }
@@ -78,19 +78,19 @@ function foundingOfferCard(env, request) {
   const hasSession = cookie.includes("__Host-sid=");
   const buyHref = hasSession ? "/app#/billing" : "/login?next=%2Fapp%23%2Fbilling";
   const billing = billingStatus(env);
-  const checkoutLine = "Payment is manual only: pay USD 149.00 through PayPal.Me, then submit your PayPal transaction ID in Billing. Your seat and 365-day access are activated only after the merchant verifies the payment against the PayPal account.";
+  const checkoutLine = "Pay USD 149.00 through Polar Checkout. Your seat and 365-day access activate automatically after Polar confirms the payment.";
   return `<article class="card" id="founding" style="margin-top:24px;border-color:#3f7bff">
     <div class="row-between"><h3>${FOUNDING_OFFER.name}</h3><span class="badge">First 100 verified companies</span></div>
     <div class="price">$${FOUNDING_OFFER.priceUsd}<small> one-time / 365 days</small></div>
     <ul class="plan-list">
-      <li>USD ${FOUNDING_OFFER.priceUsd} paid once through PayPal.Me; no auto-renew.</li>
+      <li>USD ${FOUNDING_OFFER.priceUsd} paid once through Polar Checkout; no auto-renew.</li>
       <li>365 days of access from the verified payment time.</li>
       <li>Grants Agency-level limits (${PLAN_CATALOG.agency.quotas.prospects.toLocaleString("en-US")} prospects, ${PLAN_CATALOG.agency.quotas.campaignDrafts.toLocaleString("en-US")} drafts, ${PLAN_CATALOG.agency.quotas.reports} reports, ${PLAN_CATALOG.agency.quotas.aiRuns.toLocaleString("en-US")} AI runs per month).</li>
       <li>Limited to the first 100 companies with merchant-verified payments.</li>
-      <li>Manual verification: after the merchant verifies the PayPal.Me payment against the PayPal account, your seat and 365-day access appear in Billing.</li>
+      <li>Automatic activation: after Polar confirms the payment, your seat and 365-day access appear in Billing.</li>
     </ul>
     <div class="actions">
-      <a class="btn" href="${buyHref}">Buy Now — USD ${FOUNDING_OFFER.priceUsd} with PayPal</a>
+      <a class="btn" href="${buyHref}">Buy Now — USD ${FOUNDING_OFFER.priceUsd} with Polar</a>
       <a class="btn btn-secondary" href="/signup">Create a free account</a>
     </div>
     <p class="muted small" style="margin-top:12px">${checkoutLine} A submitted claim alone never grants access. Prices are in USD and exclude any taxes your jurisdiction may require.</p>
@@ -107,7 +107,7 @@ function landingBody(env, request) {
     <a class="btn" href="/signup">Create a free account</a>
     <a class="btn btn-secondary" href="#workflow">See how it works</a>
   </div>
-  <p class="muted small" style="margin-top:18px">No guaranteed leads, sales, or revenue. Outreach sending is disabled. AI agents run on Cloudflare Workers AI when the deployment binding is enabled, and every draft needs your review. Founding 100 annual access is USD 149 one-time for 365 days with manual merchant verification.</p>
+  <p class="muted small" style="margin-top:18px">B2B market research and prospect organization. AI-assisted drafting with mandatory human approval. Manual review required before any message is sent. No guaranteed leads, sales, or revenue. Outreach sending is disabled. AI agents run on Cloudflare Workers AI when the deployment binding is enabled, and every draft needs your review. Founding 100 annual access is USD 149 one-time for 365 days with Polar checkout.</p>
 </div></section>
 
 <section class="section" id="features"><div class="container">
@@ -151,7 +151,7 @@ function landingBody(env, request) {
     <details><summary>Does AI invent facts about prospects?</summary><p>AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Each request uses only your workspace facts and the text you supply, and every AI output is validated by the server before it is saved. Agents are instructed not to invent contact details or results. Lead scoring, template drafts, reply classification, and recommendations use transparent deterministic rules. You can also run the product without AI.</p></details>
     <details><summary>Can I stop all outreach or background work?</summary><p>Yes. Workspace owners and admins can pause workspace automation and campaign actions. The platform operator can pause outreach and background jobs for the whole service.</p></details>
     <details><summary>Can I export or delete my data?</summary><p>Yes. Workspace owners and admins can export workspace data as JSON, prospects as CSV, and delete their account from Workspace settings. Account deletion requires your password and a typed confirmation.</p></details>
-    <details><summary>How do I buy the Founding 100 annual offer?</summary><p>The Founding 100 offer is USD 149 paid once through PayPal.Me for 365 days of access, limited to the first 100 verified companies, with no auto-renew. Sign in as a workspace owner, open Billing, pay through the PayPal.Me link, then submit your PayPal transaction ID. After the merchant verifies the payment against the PayPal account, your seat and access activate. Monthly Starter, Pro, and Agency prices are reference limits, and self-serve monthly billing is not enabled.</p></details>
+    <details><summary>How do I buy the Founding 100 annual offer?</summary><p>The Founding 100 offer is USD 149 paid once through Polar Checkout for 365 days of access, limited to the first 100 verified companies, with no auto-renew. Sign in as a workspace owner, open Billing, and click Buy Now. After Polar confirms the payment, your seat and access activate. Monthly Starter, Pro, and Agency prices are reference limits, and self-serve monthly billing is not enabled.</p></details>
     <details><summary>Do you guarantee leads, sales, or revenue?</summary><p>No. The product helps you organize and review prospecting work. It does not promise or guarantee any business result.</p></details>
   </div>
 </div></section>`;
@@ -218,7 +218,7 @@ function privacyBody() {
     <h2>How we use it</h2>
     <p>We use this data only to provide the service: authenticate you, isolate your workspace, meter plan usage, keep security audit records, and comply with legal obligations. We do not sell personal data.</p>
     <h2>Third parties</h2>
-    <p>The service is hosted on Cloudflare Workers, D1, KV, Durable Objects, and Cloudflare Workers AI. AI agent requests send only workspace facts you supplied (business profile, aggregate counts, and up to five eligible company summaries without email addresses) and text you paste for extraction to Workers AI for processing; results are stored in your workspace. Payments for the Founding 100 offer are made through PayPal.Me; we store the PayPal transaction ID, seat, amount, status, and invoice record, and do not receive your card or bank details. Transactional account email uses an operator-configured email provider when enabled. No third-party analytics or advertising trackers are used.</p>
+    <p>The service is hosted on Cloudflare Workers, D1, KV, Durable Objects, and Cloudflare Workers AI. AI agent requests send only workspace facts you supplied (business profile, aggregate counts, and up to five eligible company summaries without email addresses) and text you paste for extraction to Workers AI for processing; results are stored in your workspace. Payments for the Founding 100 offer are made through Polar; we store the transaction ID, seat, amount, status, and invoice record, and do not receive your card or bank details. Transactional account email uses an operator-configured email provider when enabled. No third-party analytics or advertising trackers are used.</p>
     <h2>Cookies</h2>
     <p>We use two strictly necessary cookies: <code>__Host-sid</code> (HttpOnly session cookie) and <code>__Host-csrf</code> (cross-site request forgery protection token). Both are Secure and host-only. We do not use marketing or analytics cookies.</p>
     <h2>Your choices</h2>
@@ -250,7 +250,7 @@ function termsBody() {
     <h2>4. Accounts and security</h2>
     <p>You are responsible for keeping your password and session secure and for the actions of members you invite. Workspace owners and admins manage roles, invitations, and workspace settings.</p>
     <h2>5. Founding 100 offer and billing</h2>
-    <p>The Founding 100 annual offer is USD 149 paid once through PayPal.Me for 365 days of access from the verified payment time, limited to the first 100 companies with merchant-verified payments, with no auto-renew. Access is granted only after the merchant verifies the payment against the PayPal account. If a verified payment is refunded, reversed, or disputed, the seat is released and access ends. Monthly Starter, Pro, and Agency prices are reference limits; self-serve monthly billing is not enabled. Prices exclude taxes that may apply in your jurisdiction.</p>
+    <p>The Founding 100 annual offer is USD 149 paid once through Polar Checkout for 365 days of access from the confirmed payment time, limited to the first 100 companies with confirmed payments, with no auto-renew. Access is granted only after Polar confirms the payment. If a verified payment is refunded, reversed, or disputed, the seat is released and access ends. Monthly Starter, Pro, and Agency prices are reference limits; self-serve monthly billing is not enabled. Prices exclude taxes that may apply in your jurisdiction.</p>
     <h2>5a. AI outputs</h2>
     <p>AI agents produce advisory analysis, strategy, extraction previews, and draft copy using Cloudflare Workers AI. Outputs are validated by the server but may contain mistakes. You must review every output before use. AI outputs do not authorize or send outreach, and the service does not guarantee any business result.</p>
     <h2>6. Availability and changes</h2>
@@ -276,7 +276,7 @@ function contactBody() {
     <h2>Security reports</h2>
     <p>If you find a vulnerability, open a minimal issue asking for a private contact channel. Do not test against other customers' workspaces or data.</p>
     <h2>Status of integrations</h2>
-    <p>AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Outbound outreach sending is disabled. Account email delivery (verification and password reset) depends on an operator-approved provider. Founding 100 payment claims are verified manually against the merchant PayPal account. No support email address is configured.</p>
+    <p>AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Outbound outreach sending is disabled. Account email delivery (verification and password reset) depends on an operator-approved provider. Founding 100 payments are confirmed automatically through Polar webhooks. No support email address is configured.</p>
   </div></section>`;
 }
 

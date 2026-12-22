@@ -65,8 +65,8 @@ export async function handleFoundingOffer(request, env) {
       automatic,
       mode: billing.paypal.mode,
       liveChargesEnabled: billing.liveChargesEnabled,
-      createOrderEndpoint: "POST /api/billing/paypal/orders",
-      captureEndpoint: "POST /api/billing/paypal/orders/{orderId}/capture",
+      createOrderEndpoint: "POST /api/billing/polar/checkout",
+      captureEndpoint: null,
       requiresRole: "owner"
     },
     steps: automatic

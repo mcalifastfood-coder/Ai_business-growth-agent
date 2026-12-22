@@ -470,7 +470,7 @@ export async function handleAdminIntegrations(request, env) {
       { name: "Durable Object (GrowthOpsAgent)", status: env.GROWTH_AGENT ? "configured" : "not_configured" },
       { name: "Workers AI", status: ai.configured ? "configured" : "not_configured", detail: ai.model },
       { name: "Resend email", status: email.configured ? "configured" : "not_configured", detail: email.provider },
-      { name: "PayPal (manual PayPal.Me)", status: billing.status, detail: "liveChargesEnabled=" + billing.liveChargesEnabled },
+      { name: "Polar (checkout)", status: billing.status, detail: "liveChargesEnabled=" + billing.liveChargesEnabled },
       { name: "Inbound email webhook", status: "implemented", detail: "signature verified" },
       { name: "Follow-up sequences", status: "implemented" }
     ],

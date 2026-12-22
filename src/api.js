@@ -9,6 +9,8 @@ import * as aiHandlers from "./handlers/ai.js";
 import * as paymentHandlers from "./handlers/payments.js";
 import * as paypalWebhookHandlers from "./handlers/paypal-webhook.js";
 import * as paypalOrderHandlers from "./handlers/paypal-orders.js";
+import * as polarCheckoutHandlers from "./handlers/polar-checkout.js";
+import * as polarWebhookHandlers from "./handlers/polar-webhook.js";
 import * as inboundHandlers from "./handlers/inbound.js";
 import * as unsubscribeHandlers from "./handlers/unsubscribe.js";
 import * as sendingHandlers from "./handlers/sending.js";
@@ -47,7 +49,7 @@ export async function handleApi(request, env, url) {
       return new Response(null, { status: 204, headers: { allow: "GET, HEAD, POST, PATCH, DELETE, OPTIONS", "cache-control": "no-store" } });
     }
     const isAdminPath = path === "/api/admin" || path.startsWith("/api/admin/");
-    const isWebhookPath = path === "/api/webhooks/paypal" || path.startsWith("/api/webhooks/");
+    const isWebhookPath = path === "/api/webhooks/paypal" || path === "/api/webhooks/polar" || path.startsWith("/api/webhooks/");
     const isUnsubscribePath = path === "/unsubscribe" || path === "/api/unsubscribe";
     const isAdminActionPath = path === "/api/sending/process";
     if (!isAdminPath && !isWebhookPath && !isUnsubscribePath && !isAdminActionPath && !["GET", "HEAD"].includes(method)) {
@@ -138,6 +140,12 @@ async function route(request, env, url, method, path) {
   if (method === "POST" && path === "/api/webhooks/paypal") return paypalWebhookHandlers.handlePayPalWebhook(request, env);
   if (method === "POST" && path === "/api/admin/paypal/webhook") return paypalWebhookHandlers.handlePayPalWebhookRegister(request, env);
   if (method === "GET" && path === "/api/admin/paypal/status") return paypalWebhookHandlers.handlePayPalStatus(request, env);
+
+  // ---- Polar Checkout (server-side create + webhook activation) ----
+  if (method === "POST" && (path === "/api/billing/polar/checkout" || path === "/api/billing/polar/orders" || path === "/api/billing/checkout")) return polarCheckoutHandlers.handlePolarCheckoutCreate(request, env);
+  if (method === "POST" && (path === "/api/webhooks/polar" || path === "/api/webhook/polar")) return polarWebhookHandlers.handlePolarWebhook(request, env);
+  if (method === "POST" && (path === "/api/admin/polar/webhook" || path === "/api/admin/polar/webhooks")) return polarWebhookHandlers.handlePolarWebhookRegister(request, env);
+  if (method === "GET" && (path === "/api/admin/polar/status")) return polarWebhookHandlers.handlePolarStatus(request, env);
 
   // ---- Inbound email webhooks (replies, bounces, complaints) ----
   if (method === "POST" && path === "/api/webhooks/inbound") return inboundHandlers.handleInboundEmailWebhook(request, env);

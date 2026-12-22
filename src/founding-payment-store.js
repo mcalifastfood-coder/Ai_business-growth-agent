@@ -30,7 +30,7 @@ export async function assignVerifiedFoundingSeat(db, input = {}) {
   if (organizationId !== null && (typeof organizationId !== "string" || !ID_RE.test(organizationId))) {
     throw new Error("invalid_organization_id");
   }
-  if (provider !== "paypal") throw new Error("unsupported_payment_provider");
+  if (provider !== "paypal" && provider !== "polar") throw new Error("unsupported_payment_provider");
   if (typeof providerTransactionId !== "string" || !TX_RE.test(providerTransactionId)) {
     throw new Error("invalid_provider_transaction_id");
   }
@@ -49,7 +49,7 @@ export async function assignVerifiedFoundingSeat(db, input = {}) {
       amount_minor, currency, status, verified_at, paid_at,
       access_starts_at, access_expires_at, seat_number, created_at, updated_at
     )
-    SELECT ?, 'paypal', ?, 'FOUNDING_100_ANNUAL', ?, ?, 14900, 'USD',
+    SELECT ?, ?, ?, 'FOUNDING_100_ANNUAL', ?, ?, 14900, 'USD',
       'completed', ?, ?, ?, ?,
       (
         WITH RECURSIVE seats(n) AS (
@@ -67,19 +67,19 @@ export async function assignVerifiedFoundingSeat(db, input = {}) {
       (SELECT COUNT(*) FROM founding_offer_payments WHERE status = 'completed') < 100
       AND NOT EXISTS (
         SELECT 1 FROM founding_offer_payments
-        WHERE provider = 'paypal' AND provider_transaction_id = ?
+        WHERE provider = ? AND provider_transaction_id = ?
       )
   `).bind(
-    id, providerTransactionId, userId, organizationId, verifiedTime, paidTime,
-    paidTime, expiresTime, createdTime, createdTime, providerTransactionId
+    id, provider, providerTransactionId, userId, organizationId, verifiedTime, paidTime,
+    paidTime, expiresTime, createdTime, createdTime, provider, providerTransactionId
   ).run();
 
   if (!result || result.success === false) throw new Error("founding_payment_insert_failed");
   const inserted = Number(result.meta?.changes ?? 0) === 1;
   if (!inserted) {
     const duplicate = await db.prepare(
-      "SELECT id, status, seat_number FROM founding_offer_payments WHERE provider = 'paypal' AND provider_transaction_id = ? LIMIT 1"
-    ).bind(providerTransactionId).first();
+      "SELECT id, status, seat_number FROM founding_offer_payments WHERE provider = ? AND provider_transaction_id = ? LIMIT 1"
+    ).bind(provider, providerTransactionId).first();
     if (duplicate) return { assigned: false, reason: "duplicate_transaction", payment: duplicate };
     const count = await db.prepare(
       "SELECT COUNT(*) AS total FROM founding_offer_payments WHERE status = 'completed'"
