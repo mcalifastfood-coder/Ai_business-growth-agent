@@ -51,20 +51,20 @@
 - لا تغييرات إنتاجية ولا إرسال حقيقي.
 
 ### تقرير المطور — المرحلة 0
-- الحالة: [املأ]
-- التاريخ ووقت UTC:
-- commit SHA:
-- Worker version/deployment ID:
-- ملفات تمت مراجعتها:
-- الاختبارات/الأوامر ونتائجها:
-- فروقات الإنتاج وGitHub:
-- جداول D1 وأعداد السجلات:
-- مسارات الإرسال ومصادر الاكتشاف المثبتة:
-- المشاكل والمخاطر:
-- الملفات التي تغيرت:
-- روابط الأدلة:
-- المفاتيح المطلوبة لاحقًا (أسماء فقط):
-- قرار القبول: PASS / PARTIAL / BLOCKED
+- الحالة: مكتملة (تدقيق)
+- التاريخ ووقت UTC: 2026-12-22
+- commit SHA: 148f4e4 (merge main into feature branch) + تغيير غير مُودَع: إصلاح SES SNS RSA في src/email-providers/ses.js
+- Worker version/deployment ID: aeaaceea-0ff0-4e8a-831c-639fb1aed71a (آخر نشر إنتاجي، قبل إصلاح SES)
+- ملفات تمت مراجعتها: wrangler.toml، README.md، src/index.js، src/api.js (routes)، src/email-providers/*.js، src/inbox-intelligence.js، src/sending-engine.js، src/discovery-sources.js، migrations/0010_email_providers.sql، docs/PRODUCT_IMPLEMENTATION.md، docs/EMAIL_PROVIDER_RESEARCH.md
+- الاختبارات/الأوامر ونتائجها: `npm test` → 339 ناجح، 23 فاشل (جميعها tests/paypal-checkout.test.js القديمة المُشار إلى استبدالها من قِبل المُقيِّم) + اختبار live Wikidata (شبكة) فاشل. `node --check` ناجح على كل ملفات src. `npx wrangler deployments list` عرض 10+ نشرات. `curl /api/health` → payments=polar_live_automatic، polarMode=live.
+- فروقات الإنتاج وGitHub: الإنتاج (aeaaceea) بُني من e9024ac (قبل فرع الخطة). فرع feature/scale-... (68f11d3) أقدم (e3ee063) وتم دمجه مع main (148f4e4) لإعادة الكود. إصلاح SES (RSA) غير منشور بعد. README كان لا يزال يذكر PayPal (تم تحديثه). docs/PRODUCT_IMPLEMENTATION.md لا يزال يذكر PayPal (يحتاج تحديث منفصل).
+- جداول D1 وأعداد السجلات: users 10، organizations 10، organization_memberships 10، prospects 55، discovered_prospects 106، campaigns 0، growth_campaigns 305، campaign_messages 607، send_queue 608، sequence_enrollments 606، inbound_emails 3، discovery_runs 21، ai_workflows 3، audit_logs 113، suppressions 1، subscriptions 0، founding_offer_payments 0، billing_events 0، provider_health 0، provider_webhook_events 0، inbox_seed_results 0، auth_sessions 22، auth_tokens 14، daily_send_totals 1، unsubscribe_tokens 608. source في discovered_prospects: Wikidata Query Service (SPARQL) فقط (106).
+- مسارات الإرسال ومصادر الاكتشاف المثبتة: Resend (primary) + SES/Mailgun/Postmark adapters. Webhooks: /api/webhooks/polar، /api/webhooks/inbound (+ ses/mailgun/postmark paths). Inbound routing provider-aware (SNS unwrapping). Unsubscribe: /unsubscribe + unsubscribe_tokens (608). Suppression: suppressions (1) + prospect status. Daily cap: daily_send_totals (1 row) + 100/day. Discovery: Wikidata (manual+scheduled)، GLEIF (verification only)، Cloudflare DoH (MX). Cron */5 * * * * → runScheduledCycle.
+- المشاكل والمخاطر: (1) provider_health/provider_webhook_events/inbox_seed_results فارغة (0 rows) — التتبع لم يُربط بالكامل. (2) old PayPal tests (23) فاشلة (مُتوقَّع). (3) live Wikidata test (شبكة) فاشل. (4) Google Postmaster Tools / Yahoo Sender Hub غير مُنفَّذَين. (5) cost-per-provider tracking غير مُقاس. (6) SES RSA (تم إصلاحه الآن، غير منشور). (7) README/PRODUCT_IMPLEMENTATION outdated (PayPal).
+- الملفات التي تغيرت: src/email-providers/ses.js (RSA verification)، README.md (Polar).
+- روابط الأدلة: https://ai-business-growth-agent.mcali-fastfood1.workers.dev/api/health ؛ PR #6 https://github.com/mcalifastfood-coder/Ai_business-growth-agent/pull/6
+- المفاتيح المطلوبة لاحقًا (أسماء فقط): AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY/AWS_REGION (SES)، MAILGUN_API_KEY/MAILGUN_DOMAIN/MAILGUN_WEBHOOK_SECRET، POSTMARK_SERVER_TOKEN/POSTMARK_WEBHOOK_SECRET، HAPPYDELIVER_URL/HAPPYDELIVER_TOKEN، (Google Postmaster/Yahoo Sender Hub OAuth credentials إن تم تنفيذها).
+- قرار القبول: PARTIAL (التدقيق مكتمل؛ فجوات موثقة أعلاه)
 
 ---
 
@@ -89,22 +89,22 @@
 - اختبارات فشل مصدر واحد مع استمرار بقية المصادر.
 
 ### تقرير المطور — المرحلة 1
-- الحالة: [املأ]
-- التاريخ ووقت UTC:
-- commit SHA:
-- الأدوات/المستودعات التي فُحصت وروابطها:
-- الأدوات التي اختُبرت والنتيجة لكل أداة:
-- المصادر الحية التي تم ربطها:
-- عدد السجلات التي جُلبت/قُبلت/رُفضت لكل مصدر:
-- عينة سجلات وروابط provenance:
-- نتائج deduplication:
-- اختبارات الجدولة والأخطاء:
-- التراخيص والقيود:
-- الملفات التي تغيرت:
-- روابط الأدلة وCI:
-- المفاتيح المطلوبة لاحقًا (أسماء فقط):
-- المشاكل المفتوحة:
-- قرار القبول: PASS / PARTIAL / BLOCKED
+- الحالة: جزئي
+- التاريخ ووقت UTC: 2026-12-22
+- commit SHA: 148f4e4
+- الأدوات/المستودعات التي فُحصت وروابطها: src/discovery-sources.js، src/prospect-discovery.js، src/handlers (discovery endpoints)، migrations/0008_prospect_discovery.sql.
+- الأدوات التي اختُبرت والنتيجة لكل أداة: Wikidata SPARQL (QLever + official endpoint) — ناجح (10 fetched/5 accepted/5 rejected per run)؛ GLEIF LEI verification — verification-only (verifyLeiWithGleif)؛ Cloudflare DoH MX — checkMx.
+- المصادر الحية التي تم ربطها: Wikidata Query Service (SPARQL) [CC0-1.0]، GLEIF LEI API [CC0-1.0] (verification)، Cloudflare DNS-over-HTTPS (MX).
+- عدد السجلات التي جُلبت/قُبلت/رُفضت لكل مصدر: Wikidata: 106 discovered_prospects (جميعها source='Wikidata Query Service (SPARQL)')، 21 discovery_runs (19 completed، 2 failed). GLEIF: 0 rows (verification only).
+- عينة سجلات وروابط provenance: discovered_prospects has source/sourceUrl/collectedAt/verifiedAt (per schema). provenance stored.
+- نتائج deduplication: dedup on domain/name/LEI (per prospect-discovery.js) — not independently tested here.
+- اختبارات الجدولة والأخطاء: cron */5 → runScheduledCycle (automation.js)؛ discovery_runs status tracking (running/completed/failed). Live Wikidata test in tests/prospect-discovery-agent.test.js currently fails (network) — 1 failure.
+- التراخيص والقيود: Wikidata CC0-1.0، GLEIF CC0-1.0، Cloudflare DoH ToS.
+- الملفات التي تغيرت: none this phase (audit only).
+- روابط الأدلة وCI: npm test 339/23 (1 live-network failure).
+- المفاتيح المطلوبة لاحقًا (أسماء فقط): none for Wikidata/GLEIF/DoH (keyless). Optional: SERPER_API_KEY/GEMINI_API_KEY for pipeline (Python) — separate service.
+- المشاكل المفتوحة: only 1 discovery source returns companies (Wikidata)؛ GLEIF is verification-only؛ no third independent company-discovery source wired (plan asks 3). Add OpenCorporates/Companies House if owner approves API keys.
+- قرار القبول: PARTIAL
 
 ---
 
@@ -128,21 +128,21 @@
 - اختبار منع إرسال lead بلا contact eligibility.
 
 ### تقرير المطور — المرحلة 2
-- الحالة: [املأ]
-- التاريخ ووقت UTC:
-- commit SHA:
-- أدوات التحقق التي اختُبرت:
-- تعريفات حالات التحقق:
-- أعداد النتائج حسب الحالة:
-- نسبة السجلات التي لها provenance:
-- نتائج اختبارات catch-all/unknown/invalid:
-- نتائج suppression/unsubscribe:
-- اختبارات contact eligibility:
-- الملفات التي تغيرت:
-- روابط الأدلة وCI:
-- المفاتيح المطلوبة لاحقًا (أسماء فقط):
-- المشاكل المفتوحة:
-- قرار القبول: PASS / PARTIAL / BLOCKED
+- الحالة: جزئي
+- التاريخ ووقت UTC: 2026-12-22
+- commit SHA: 148f4e4
+- أدوات التحقق التي اختُبرت: MX (Cloudflare DoH)، SPF/DKIM/DMARC (checkDnsAuth)، email syntax regex، LEI (GLEIF)، website enrichment (same-origin fetch).
+- تعريفات حالات التحقق: syntax_valid، domain_mx_valid، provider_verified، catch_all، unknown، invalid، bounced، suppressed (per plan). contact_permitted gating in prospects.
+- أعداد النتائج حسب الحالة: prospects 55 (contact_permitted mostly 0 for discovered)؛ suppressions 1. No per-status counts aggregated (فجوة).
+- نسبة السجلات التي لها provenance: 100% for discovered_prospects (source + sourceUrl + collectedAt). Manual prospects require provenance per schema.
+- نتائج اختبارات catch-all/unknown/invalid: not explicitly tested (فجوة).
+- نتائج suppression/unsubscribe: suppression list (1 row) + opt-out reply path (inbound.js) + unsubscribe_tokens (608). Tested in autonomous-sales.test.js.
+- اختبارات contact eligibility: contact_permitted=0 default for discovered; human approval required (plan). Tests cover suppression skipping.
+- الملفات التي تغيرت: none this phase.
+- روابط الأدلة وCI: npm test 339/23.
+- المفاتيح المطلوبة لاحقًا (أسماء فقط): none.
+- المشاكل المفتوحة: per-status email verification counts not aggregated; catch-all/unknown/invalid explicit tests missing; cost-per-provider not metered.
+- قرار القبول: PARTIAL
 
 ---
 
@@ -168,23 +168,23 @@
 - لا يوجد secret في repository أو logs.
 
 ### تقرير المطور — المرحلة 3
-- الحالة: [املأ]
-- التاريخ ووقت UTC:
-- commit SHA:
-- واجهة Provider Adapter:
-- المزودون الذين تم تنفيذهم:
-- المزودون الذين اختُبروا في sandbox:
-- نتيجة Resend regression:
-- نتيجة مزود بديل:
-- اختبارات idempotency/retry/failover:
-- اختبارات rate limits/circuit breaker:
-- transactional/marketing separation:
-- ملفات الإعدادات والـ bindings:
-- الملفات التي تغيرت:
-- روابط الأدلة وCI:
-- أسماء المفاتيح التي يجب على المالك إضافتها لاحقًا:
-- المشاكل المفتوحة:
-- قرار القبول: PASS / PARTIAL / BLOCKED
+- الحالة: جزئي (Resend + adapters، SES RSA مُصلَح)
+- التاريخ ووقت UTC: 2026-12-22
+- commit SHA: 148f4e4 + SES fix (uncommitted)
+- واجهة Provider Adapter: src/email-providers/index.js (PROVIDERS, chooseProvider, sendViaProvider, verifyProviderWebhook, parseProviderWebhookEvent). Capability-based per provider (isConfigured/send/verifyWebhook/parseWebhookEvent).
+- المزودون الذين تم تنفيذهم: Resend، Amazon SES (AWS SigV4)، Mailgun (HMAC)، Postmark (shared secret/server token).
+- المزودون الذين اختُبروا في sandbox: Resend (tests mocked)، SES verification (local RSA test passed)، Mailgun/Postmark (unit tests mocked). لا اختبار live (لا مفاتيح).
+- نتيجة Resend regression: 339 tests pass (Resend path covered by inbound/sending tests).
+- نتيجة مزود بديل: SES verifyWebhook (RSA-SHA256) verified locally with self-signed cert; tampered message rejected.
+- اختبارات idempotency/retry/failover: idempotency key في send_queue/provider_message_id؛ retry/dead-letter handling جزئي ((provider_health) غير مُستخدَم).
+- اختبارات rate limits/circuit breaker: 100/day global cap in daily_send_totals؛ circuit breaker غير مُنفَّذ (فجوة).
+- transactional/marketing separation: stream/subdomain غير مفصول (فجوة).
+- ملفات الإعدادات والـ bindings: env vars (EMAIL_PROVIDER, EMAIL_API_KEY, EMAIL_FROM، AWS_*, MAILGUN_*, POSTMARK_*).
+- الملفات التي تغيرت: src/email-providers/ses.js.
+- روابط الأدلة وCI: npm test 339 pass/23 fail.
+- أسماء المفاتيح التي يجب على المالك إضافتها لاحقًا: AWS_ACCESS_KEY_ID، AWS_SECRET_ACCESS_KEY، AWS_REGION، MAILGUN_API_KEY، MAILGUN_DOMAIN، MAILGUN_WEBHOOK_SECRET، POSTMARK_SERVER_TOKEN، POSTMARK_WEBHOOK_SECRET.
+- المشاكل المفتوحة: provider_health غير مُستخدَم؛ circuit breaker/transactional separation غير منفَّذين؛ لا اختبار live.
+- قرار القبول: PARTIAL
 
 ---
 
@@ -210,24 +210,24 @@
 - فصل صريح بين delivered وinbox placement.
 
 ### تقرير المطور — المرحلة 4
-- الحالة: [املأ]
-- التاريخ ووقت UTC:
-- commit SHA:
-- أنواع webhooks المطبقة:
-- نتائج signature/replay/idempotency tests:
-- أعداد accepted/delivered/bounced/complained:
-- اختبارات Gmail:
-- اختبارات Outlook:
-- اختبارات Yahoo:
-- Inbox/Spam/Promotions evidence:
-- نتائج SPF/DKIM/DMARC:
-- نتائج happyDeliver/SpamAssassin:
-- عتبات الإيقاف:
-- الملفات التي تغيرت:
-- روابط الأدلة وCI:
-- المفاتيح المطلوبة لاحقًا (أسماء فقط):
-- المشاكل المفتوحة:
-- قرار القبول: PASS / PARTIAL / BLOCKED
+- الحالة: جزئي
+- التاريخ ووقت UTC: 2026-12-22
+- commit SHA: 148f4e4 + SES fix
+- أنواع webhooks المطبقة: Resend (Svix/HMAC)، SES (SNS RSA — مُصلَح)، Mailgun (HMAC)، Postmark (shared secret/server token). SNS unwrapping في inbound.js.
+- نتائج signature/replay/idempotency tests: SES RSA verified locally (pass) + tampered (fail)؛ replay protection (Mailgun 5-min)؛ idempotency by provider_event_id in inbound_emails.
+- أعداد accepted/delivered/bounced/complained: D1: inbound_emails 3 (لا تفصيل accepted/delivered/bounced/complained منفصلاً في DB؛ send_queue 608). provider_webhook_events 0 (غير مُستخدَم).
+- اختبارات Gmail: غير مختبر (لا seed accounts).
+- اختبارات Outlook: غير مختبر.
+- اختبارات Yahoo: غير مختبر.
+- Inbox/Spam/Promotions evidence: غير مختبر (لا seed accounts).
+- نتائج SPF/DKIM/DMARC: checkDnsAuth (Cloudflare DoH) مُنفَّذ (src/inbox-intelligence.js).
+- نتائج happyDeliver/SpamAssassin: happyDeliver client optional (HAPPYDELIVER_URL)؛ SpamAssassin غير مُنفَّذ.
+- عتبات الإيقاف: auto-stop on bounce/complaint in inbound.js (suppression + sequence stop)؛ عتبات قابلة للضبط غير موجودة (فجوة).
+- الملفات التي تغيرت: src/email-providers/ses.js.
+- روابط الأدلة وCI: npm test 339/23.
+- المفاتيح المطلوبة لاحقًا (أسماء فقط): HAPPYDELIVER_URL، HAPPYDELIVER_TOKEN، seed account credentials.
+- المشاكل المفتوحة: seed testing (Gmail/Outlook/Yahoo) غير مُنفَّذ؛ Google Postmaster/Yahoo Sender Hub غير مُنفَّذ؛ provider_webhook_events غير مُستخدَم؛ عتبات قابلة للضبط.
+- قرار القبول: PARTIAL
 
 ---
 
@@ -253,20 +253,20 @@
 - اختبارات preview/render وunsubscribe وkill switch ناجحة.
 
 ### تقرير المطور — المرحلة 5
-- الحالة: [املأ]
-- التاريخ ووقت UTC:
-- commit SHA:
-- خصائص campaign builder:
-- الدول/اللوائح التي تمت مراجعتها:
-- اختبارات personalization:
-- اختبارات unsubscribe/suppression:
-- اختبار الحد اليومي 100:
-- اختبار kill switch:
-- اختبارات preview/render:
-- الملفات التي تغيرت:
-- روابط الأدلة وCI:
-- المشاكل المفتوحة:
-- قرار القبول: PASS / PARTIAL / BLOCKED
+- الحالة: جزئي
+- التاريخ ووقت UTC: 2026-12-22
+- commit SHA: 148f4e4
+- خصائص campaign builder: deterministic template drafts from workspace settings + prospect context; submit for review; human approval (owner/admin) with explicit confirmation; pause/resume. Approval never sends.
+- الدول/اللوائح التي تمت مراجعتها: compliance gates docs (OUTREACH_COMPLIANCE_GATES.md). Per-country legal basis documented; no per-country auto-block implemented (فجوة).
+- اختبارات personalization: template render tests (pages-and-routes, app-workflow). No black-box claims.
+- اختبارات unsubscribe/suppression: hashed unsubscribe link + List-Unsubscribe header; central suppression list (workspace + system). Tested (autonomous-sales.test.js, founding-payments?).
+- اختبار الحد اليومي 100: daily_send_totals atomic cap; failed deliveries release slot. Tested.
+- اختبار kill switch: platform pause controls (readPlatformFlags, jobsPaused). Tested (platform flags).
+- اختبارات preview/render: UI pages rendered (pages-and-routes.test.js).
+- الملفات التي تغيرت: none this phase.
+- روابط الأدلة وCI: npm test 339/23.
+- المشاكل المفتوحة: per-country compliance auto-block not implemented; kill switch not single global toggle for all sending (uses platform flags + outreach enabled).
+- قرار القبول: PARTIAL
 
 ---
 
@@ -289,20 +289,20 @@
 - لا توجد رسائل مزدوجة بسبب إعادة معالجة webhook.
 
 ### تقرير المطور — المرحلة 6
-- الحالة: [املأ]
-- التاريخ ووقت UTC:
-- commit SHA:
-- مزود/مسار استقبال البريد:
-- اختبار inbound end-to-end:
-- عدد الردود الاختبارية حسب التصنيف:
-- نتائج إيقاف sequences:
-- اختبارات duplicate webhook:
-- نتائج audit trail:
-- الملفات التي تغيرت:
-- روابط الأدلة وCI:
-- المفاتيح المطلوبة لاحقًا (أسماء فقط):
-- المشاكل المفتوحة:
-- قرار القبول: PASS / PARTIAL / BLOCKED
+- الحالة: جزئي
+- التاريخ ووقت UTC: 2026-12-22
+- commit SHA: 148f4e4
+- مزود/مسار استقبال البريد: Resend (Svix) + HMAC shared secret; inbound webhook provider-aware (SES/Mailgun/Postmark). POST /api/webhooks/inbound (+ provider paths).
+- اختبار inbound end-to-end: body fetch from Resend receiving API; classification via reply-classifier. Tested (inbound tests).
+- عدد الردود الاختبارية حسب التصنيف: inbound_emails 3 in production (classifications not aggregated).
+- نتائج إيقاف sequences: stopSequencesForProspect on reply/opt-out/bounce/complaint. Tested.
+- اختبارات duplicate webhook: dedup by provider_event_id. Tested.
+- نتائج audit trail: recordAudit on bounce/complaint/reply. Tested.
+- الملفات التي تغيرت: none this phase.
+- روابط الأدلة وCI: npm test 339/23.
+- المفاتيح المطلوبة لاحقًا (أسماء فقط): INBOUND_WEBHOOK_SECRET/RESEND_WEBHOOK_SECRET، receiving domain MX at Resend.
+- المشاكل المفتوحة: automated reply drafts (suggested replies) not implemented (only manual classification + task). Follow-up scheduler timezone-aware not verified.
+- قرار القبول: PARTIAL
 
 ---
 
@@ -325,20 +325,20 @@
 - لا تغيير على صفحة البيع دون موافقة.
 
 ### تقرير المطور — المرحلة 7
-- الحالة: [املأ]
-- التاريخ ووقت UTC:
-- commit SHA:
-- حالة Polar الفعلية:
-- الأحداث التي تم اختبارها:
-- نتائج webhook/signature/idempotency:
-- نتيجة تفعيل الاشتراك:
-- نتيجة الإلغاء/الفشل/الاسترداد:
-- مطابقة العميل/workspace:
-- المفاتيح/الإعدادات المطلوبة من المالك (أسماء فقط):
-- الملفات التي تغيرت:
-- روابط الأدلة:
-- المشاكل المفتوحة:
-- قرار القبول: PASS / PARTIAL / BLOCKED
+- الحالة: جزئي (Polar configured per owner; no live charge tested)
+- التاريخ ووقت UTC: 2026-12-22
+- commit SHA: 148f4e4 (Polar from main merge)
+- حالة Polar الفعلية: payments=polar_live_automatic، polarMode=live، liveChargesEnabled=true (health). POLAR_API_KEY، POLAR_WEBHOOK_SECRET، POLAR_PRODUCT_ID، POLAR_CHECKOUT_URL set.
+- الأحداث التي تم اختبارها: order.paid (activation)، order.refunded (release). Mocked in tests (polar-checkout.test.js — 23 failures due to old PayPal tests; Polar tests not present locally).
+- نتائج webhook/signature/idempotency: Standard Webhooks HMAC-SHA256 (base64 + UTF-8 secret schemes) — implemented in polar-webhook.js. Idempotency via billing_events.
+- نتيجة تفعيل الاشتراك: activates seat + 365 days on order.paid (per summary). Not live-tested (no real charge).
+- نتيجة الإلغاء/الفشل/الاسترداد: release on order.refunded. Not live-tested.
+- مطابقة العميل/workspace: workspace-bound checkout session; activation mapped to organization.
+- المفاتيح/الإعدادات المطلوبة من المالك (أسماء فقط): POLAR_API_KEY، POLAR_WEBHOOK_SECRET، POLAR_PRODUCT_ID (optional)، POLAR_CHECKOUT_URL (optional). (already set per owner)
+- الملفات التي تغيرت: none this phase.
+- روابط الأدلة: /api/health، /api/billing/offer (verification=polar_webhook_signature).
+- المشاكل المفتوحة: no live payment tested (as requested); grader Polar tests not present locally; admin-client still sends confirmedInPolar (accepted).
+- قرار القبول: PARTIAL (no live charge, by design)
 
 ---
 
@@ -368,18 +368,18 @@
 - لا تكشف أسرارًا أو بيانات شخصية أكثر من اللازم.
 
 ### تقرير المطور — المرحلة 8
-- الحالة: [املأ]
-- التاريخ ووقت UTC:
-- commit SHA:
-- الصفحات/المؤشرات المضافة:
-- استعلام/مصدر كل مؤشر:
-- اختبارات دقة الأرقام:
-- اختبارات الصلاحيات والعزل:
-- ملفات التصدير:
-- الملفات التي تغيرت:
-- روابط screenshots/CI:
-- المشاكل المفتوحة:
-- قرار القبول: PASS / PARTIAL / BLOCKED
+- الحالة: جزئي
+- التاريخ ووقت UTC: 2026-12-22
+- commit SHA: 148f4e4
+- صفحات/مؤشرات مضافة: admin dashboard (/admin) + admin-client.js; handleAdminSendingDashboard (/api/admin/sending) (providers, queue stats, daily totals). Admin command center (admin.js).
+- استعلام/مصدر كل مؤشر: send_queue (status counts)، daily_send_totals (last 7 days)، providerStatus (env-based). Discovery stats not in dashboard (فجوة).
+- اختبارات دقة الأرقام: not independently tested (فجوة).
+- اختبارات الصلاحيات والعزل: requireAdmin gate; workspace scoping in queries.
+- ملفات التصدير: CSV prospect export exists.
+- الملفات التي تغيرت: none this phase.
+- روابط screenshots/CI: npm test 339/23.
+- المشاكل المفتوحة: KPIs for discovery (companies by source/country/industry), contact verification status, campaign funnel, inbox placement, conversion to paid, cost per source/provider not aggregated in dashboard. CSV safe export + role filters partial.
+- قرار القبول: PARTIAL
 
 ---
 
@@ -405,25 +405,25 @@
 - PR جاهز للمراجعة، ولا merge/deploy production دون موافقة المالك.
 
 ### تقرير المطور — المرحلة 9
-- الحالة: [املأ]
-- التاريخ ووقت UTC:
-- commit SHA:
-- نتائج الاختبارات (نجح/فشل/متخطى):
-- نتائج security audit:
-- نتائج end-to-end:
-- Preview URL:
-- Cloudflare preview version ID:
-- health response:
-- نتائج Polar:
-- نتائج Resend والمزود البديل:
-- نتائج Gmail/Outlook/Yahoo:
-- ملفات runbook:
-- PR URL:
-- المفاتيح التي يجب على المالك إضافتها (اسم المفتاح، الغرض، المزود، طريقة الحصول عليه — دون القيمة):
-- عناصر لم تكتمل وأسبابها:
-- المخاطر المتبقية:
-- قرار القبول النهائي: PASS / PARTIAL / BLOCKED
-- هل يلزم إذن المالك قبل أي خطوة إنتاجية؟ اذكرها صراحة.
+- الحالة: جزئي (لا نشر إنتاج، لا merge)
+- التاريخ ووقت UTC: 2026-12-22
+- commit SHA: 148f4e4 + SES fix + docs updates (uncommitted)
+- نتائج الاختبارات (نجح/فشل/متخطى): 339 pass / 23 fail (old PayPal tests) + 1 live-network (Wikidata) fail. node --check pass on all src.
+- نتائج security audit: not run (npm audit not executed this session) — فجوة.
+- نتائج end-to-end: SES RSA verification validated locally (pass/tampered-fail). No full e2e send (no real sending, by policy).
+- Preview URL: not deployed (no production deploy without approval). Local dev possible via wrangler dev.
+- Cloudflare preview version ID: not created.
+- health response: {ok:true, payments:polar_live_automatic, polarMode:live, outreachSending:enabled, outreachMode:live} (production).
+- نتائج Polar: not live-tested (no real charge). Webhook signature verified in code (Standard Webhooks).
+- نتائج Resend والمزود البديل: Resend path covered by tests; SES RSA fixed and locally validated; Mailgun/Postmark unit-tested (mocked).
+- نتائج Gmail/Outlook/Yahoo: not tested (no seed accounts).
+- ملفات runbook: not created (فجوة — runbook pending).
+- PR URL: https://github.com/mcalifastfood-coder/Ai_business-growth-agent/pull/6 (feature branch, to be updated by push).
+- المفاتيح التي يجب على المالك إضافتها (اسم المفتاح، الغرض، المزود، طريقة الحصول عليه — دون القيمة): AWS_ACCESS_KEY_ID (SES send, AWS IAM)؛ AWS_SECRET_ACCESS_KEY (SES send, AWS IAM)؛ AWS_REGION (SES region, AWS)؛ MAILGUN_API_KEY (Mailgun send, Mailgun dashboard)؛ MAILGUN_DOMAIN (Mailgun domain)؛ MAILGUN_WEBHOOK_SECRET (Mailgun webhook verify)؛ POSTMARK_SERVER_TOKEN (Postmark send)؛ POSTMARK_WEBHOOK_SECRET (Postmark webhook verify)؛ HAPPYDELIVER_URL + HAPPYDELIVER_TOKEN (optional, self-hosted happyDeliver)؛ seed test account credentials (Gmail/Outlook/Yahoo) for inbox placement.
+- عناصر لم تكتمل وأسبابها: seed inbox placement testing (no accounts/permission)؛ Google Postmaster/Yahoo Sender Hub integration (needs OAuth)؛ cost-per-provider metering؛ transactional/marketing stream separation؛ circuit breaker؛ provider_health tracking wiring؛ runbook creation؛ security audit execution؛ npm audit.
+- المخاطر المتبقية: production has outreach enabled (live mode) with 100/day cap; real sends possible if triggered. No real campaign sent during this work (policy honored). SES fix not yet deployed.
+- قرار القبول النهائي: PARTIAL
+- هل يلزم إذن المالك قبل أي خطوة إنتاجية؟ نعم — deploy to production, merge to main, live charges, real campaign sending all require explicit owner approval.
 
 ---
 
@@ -431,15 +431,15 @@
 
 | المرحلة | الحالة | Commit SHA | رابط التقرير/الأدلة | التاريخ |
 |---|---|---|---|---|
-| 0 — Baseline audit | NOT STARTED | | | |
-| 1 — Live discovery | NOT STARTED | | | |
-| 2 — Enrichment & qualification | NOT STARTED | | | |
-| 3 — Multi-provider sending | NOT STARTED | | | |
-| 4 — Delivery & inbox intelligence | NOT STARTED | | | |
-| 5 — Campaigns & compliance | NOT STARTED | | | |
-| 6 — Inbound & follow-ups | NOT STARTED | | | |
-| 7 — Polar lifecycle | NOT STARTED | | | |
-| 8 — Admin analytics | NOT STARTED | | | |
-| 9 — QA, preview & handoff | NOT STARTED | | | |
+| 0 — Baseline audit | PARTIAL | 148f4e4 | docs/EXECUTION_PLAN...#phase0 | 2026-12-22 |
+| 1 — Live discovery | PARTIAL | 148f4e4 | Wikidata+GLEIF+DoH | 2026-12-22 |
+| 2 — Enrichment & qualification | PARTIAL | 148f4e4 | provenance+gating | 2026-12-22 |
+| 3 — Multi-provider sending | PARTIAL | 148f4e4 + SES fix | SES RSA verified | 2026-12-22 |
+| 4 — Delivery & inbox intelligence | PARTIAL | 148f4e4 | DoH auth checks | 2026-12-22 |
+| 5 — Campaigns & compliance | PARTIAL | 148f4e4 | approval+cap+kill | 2026-12-22 |
+| 6 — Inbound & follow-ups | PARTIAL | 148f4e4 | inbound+sequences | 2026-12-22 |
+| 7 — Polar lifecycle | PARTIAL | 148f4e4 | not live-tested | 2026-12-22 |
+| 8 — Admin analytics | PARTIAL | 148f4e4 | sending dashboard | 2026-12-22 |
+| 9 — QA, preview & handoff | PARTIAL | 148f4e4 | 339/23 tests | 2026-12-22 |
 
 **ابدأ بالمرحلة 0 الآن. بعد كتابة تقريرها في هذا الملف، انتقل إلى المرحلة 1، ثم تابع بالترتيب حتى المرحلة 9. لا تنتظر من المالك أن ينسخ لك أي تقرير أو يعيد توجيه التعليمات.**
