@@ -21,6 +21,7 @@ const TITLE_PRIORITY = [
 ];
 const NAME_BLOCKLIST = /\b(inc|llc|ltd|limited|corp|corporation|company|group|holdings|university|school|contact us|about us|our team|privacy policy|terms of service|all rights reserved)\b/i;
 const NAME_STOPWORDS = /\b(chief|technology|officer|currently|founder|co-?founder|ceo|owner|director|manager|head|president|partner|sales|marketing|executive|leadership|team|about|contact|privacy|policy|terms|our|the|services|solutions)\b/i;
+const ORG_NAME_STOPWORDS = /\b(air|airline|airlines|airways|aviation|group|inc|llc|ltd|corp|corporation|company|holdings|ventures|capital|partners|bank|university|school|institute|foundation|agency|council|association|society|ministry|department|media|news|press|studio|studios|lab|labs|technologies|systems|energy|motors|portugal|spain|france|germany|italy|japan|china|india|brazil|canada|mexico|australia|netherlands|belgium|sweden|norway|denmark|finland|ireland|poland|austria|switzerland|singapore|korea|taiwan|israel|turkey|russia|ukraine|africa|europe|asia|america)\b/i;
 const EMAIL_NOISE = /(?:example\.(?:com|org|net)|sentry\.|wixpress\.|domain\.com|email\.com|yourdomain|@.*\.[a-z]{2,}\.(?:png|jpe?g|gif|webp|svg)$)/i;
 
 function stripHtml(html) {
@@ -75,10 +76,12 @@ function cleanName(raw) {
   if (typeof raw !== "string") return null;
   const name = raw.replace(/\s+/g, " ").trim();
   if (name.length < 4 || name.length > 80) return null;
-  if (NAME_BLOCKLIST.test(name) || NAME_STOPWORDS.test(name)) return null;
+  if (NAME_BLOCKLIST.test(name) || NAME_STOPWORDS.test(name) || ORG_NAME_STOPWORDS.test(name)) return null;
   const words = name.split(" ");
   if (words.length < 2 || words.length > 4) return null;
   if (!words.every((word) => /^[A-Z][a-zA-Z'.-]+$/.test(word))) return null;
+  // Acronyms such as "TAP" or "IBM" are organization names, not people.
+  if (words.some((word) => /^[A-Z]{2,}$/.test(word))) return null;
   return name;
 }
 
