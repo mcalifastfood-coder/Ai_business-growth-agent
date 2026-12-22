@@ -615,7 +615,7 @@ export async function handleUsage(request, env) {
     },
     period: { month: utcMonth(now), resetAt: nextUtcMonthStart(now) },
     usage: evaluation.metrics,
-    billing: billingStatus(),
+    billing: billingStatus(env),
     catalog: publicPlanCatalog(),
     automationPaused: flags.outreachPaused || !flags.available || Number(settings.automation_paused) === 1,
     note: "Usage is metered server-side per workspace and month. Values supplied by the browser are never trusted."
@@ -627,6 +627,7 @@ export async function handleIntegrations(request, env) {
   requireAction(auth, "read");
   const email = emailDeliveryStatus(env);
   const ai = aiStatus(env);
+  const billing = billingStatus(env);
   return json({
     integrations: [
       {
@@ -651,11 +652,13 @@ export async function handleIntegrations(request, env) {
       {
         id: "payments",
         name: "Payments and billing",
-        status: "manual_verification",
-        detail: billingStatus().message,
-        liveChargesEnabled: true,
-        verification: "manual_merchant_verification",
-        configured: true
+        status: billing.status,
+        detail: billing.message,
+        liveChargesEnabled: billing.liveChargesEnabled,
+        automatic: billing.automaticPayments,
+        mode: billing.paypal.mode,
+        verification: billing.verification,
+        configured: billing.paypal.credentialsConfigured
       },
       {
         id: "queue",

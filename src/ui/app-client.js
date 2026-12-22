@@ -201,6 +201,29 @@ export const APP_JS = String.raw`
       if (err.status !== 401) setBanner('<div class="banner-strip">' + esc(err.message) + "</div>");
       return;
     }
+    var paypalQuery = new URLSearchParams(window.location.search);
+    if (paypalQuery.has("paypal_return") || paypalQuery.has("paypal_cancel")) {
+      window.history.replaceState(null, "", "/app#/billing");
+      if (paypalQuery.has("paypal_cancel")) {
+        state.billingMessage = { text: "PayPal checkout was canceled. No charge was made.", kind: "warn" };
+      } else {
+        var orderToken = paypalQuery.get("token") || "";
+        if (!orderToken) {
+          state.billingMessage = { text: "PayPal did not return an order reference, so nothing was captured. Open Billing to start again.", kind: "warn" };
+        } else {
+          try {
+            var captureResult = await api("/api/billing/paypal/orders/" + encodeURIComponent(orderToken) + "/capture", { method: "POST", body: {} });
+            if (captureResult.activated) {
+              state.billingMessage = { text: "Payment confirmed. Seat #" + captureResult.seatNumber + " is active until " + fmtDate(captureResult.accessExpiresAt) + ".", kind: "ok" };
+            } else {
+              state.billingMessage = { text: "PayPal capture result: " + (captureResult.reason || "not_activated") + ". Access is granted only after PayPal confirms the USD 149.00 capture.", kind: "warn" };
+            }
+          } catch (err) {
+            state.billingMessage = { text: "Payment capture check failed: " + err.message + " If PayPal charged you, the verified webhook still activates access automatically.", kind: "warn" };
+          }
+        }
+      }
+    }
     byId("org-badge").textContent = state.me.organization.name;
     byId("who").innerHTML = esc(state.me.user.email) + "<br>" + esc(state.me.organization.name) + " &middot; " + esc(state.me.role) + (state.me.user.emailVerified ? "" : " &middot; email not verified");
     if (state.me.automationPaused) {
@@ -930,7 +953,7 @@ export const APP_JS = String.raw`
     var data = await api("/api/integrations");
     view.innerHTML = '<div class="page-head"><div><h1>Integrations</h1><p>Honest connection status. No provider is enabled unless the operator configures and approves it.</p></div></div>' +
       '<div class="grid grid-2">' + data.integrations.map(function (i) {
-        return '<section class="panel"><div class="row-between"><h3>' + esc(i.name) + "</h3>" + statusBadge(i.status === "configured" || i.status === "manual_verification" ? "active" : "not_configured") + "</div><p>" + esc(i.detail) + '</p><p class="muted small">Status: ' + esc(i.status) + (i.model ? " &middot; model: " + esc(i.model) : "") + (i.outboundSending ? " &middot; outbound sending: " + esc(i.outboundSending) : "") + "</p></section>";
+        return '<section class="panel"><div class="row-between"><h3>' + esc(i.name) + "</h3>" + statusBadge(i.status === "configured" || i.status === "paypal_live_automatic" || i.status === "paypal_sandbox_automatic" ? "active" : "not_configured") + "</div><p>" + esc(i.detail) + '</p><p class="muted small">Status: ' + esc(i.status) + (i.model ? " &middot; model: " + esc(i.model) : "") + (i.outboundSending ? " &middot; outbound sending: " + esc(i.outboundSending) : "") + "</p></section>";
       }).join("") + "</div>";
   };
 
@@ -944,30 +967,39 @@ export const APP_JS = String.raw`
     var p = data.plan;
     var planLabel = esc(p.name) + (p.source === "founding_100" ? ' <span class="badge badge-ok">Founding 100 access</span>' : '');
     var entitlementLine = p.entitlement ? '<p class="muted small">Seat #' + esc(p.entitlement.seatNumber) + ' &middot; paid ' + esc(fmtDate(p.entitlement.paidAt)) + ' &middot; access until ' + esc(fmtDate(p.entitlement.accessExpiresAt)) + ' &middot; no auto-renew</p>' : '';
-    var paymentRows = (data.payments || []).length ? '<div class="table-wrap"><table><thead><tr><th>Submitted</th><th>PayPal transaction</th><th>Status</th><th>Seat</th><th>Access until</th></tr></thead><tbody>' + data.payments.map(function (pay) {
+    var automatic = Boolean(data.billing && data.billing.automaticPayments);
+    var paymentRows = (data.payments || []).length ? '<div class="table-wrap"><table><thead><tr><th>Created</th><th>PayPal transaction</th><th>Status</th><th>Seat</th><th>Access until</th></tr></thead><tbody>' + data.payments.map(function (pay) {
       return '<tr><td>' + esc(fmtDate(pay.createdAt)) + '</td><td>' + esc(pay.providerTransactionIdMasked) + '</td><td>' + statusBadge(pay.status) + '</td><td>' + (pay.seatNumber || '—') + '</td><td>' + (pay.accessExpiresAt ? esc(fmtDate(pay.accessExpiresAt)) : '—') + '</td></tr>';
-    }).join('') + '</tbody></table></div>' : '<p class="muted">No payment claims yet.</p>';
+    }).join('') + '</tbody></table></div>' : '<p class="muted">No payments yet.</p>';
     var invoiceRows = (data.invoices || []).length ? '<div class="table-wrap"><table><thead><tr><th>Invoice</th><th>Issued</th><th>Description</th><th>Amount</th><th>Status</th></tr></thead><tbody>' + data.invoices.map(function (inv) {
       return '<tr><td>' + esc(inv.number) + '</td><td>' + esc(fmtDate(inv.issuedAt)) + '</td><td>' + esc(inv.description) + '</td><td>$' + (inv.amountMinor / 100).toFixed(2) + ' ' + esc(inv.currency) + '</td><td>' + statusBadge(inv.status) + '</td></tr>';
     }).join('') + '</tbody></table></div>' : '<p class="muted">No invoices yet. An invoice is issued after a payment is verified.</p>';
     var claimForm = data.canClaim
       ? '<form id="payment-claim-form"><div class="field"><label for="claim-tx">PayPal transaction ID</label><input id="claim-tx" maxlength="128" required placeholder="From your PayPal receipt"><span class="hint">Copy the transaction ID from the PayPal payment details. Only the last 6 characters are shown after submission.</span></div><div class="field"><label for="claim-paid">Payment date (optional)</label><input id="claim-paid" type="datetime-local"></div><button class="btn" type="submit">Submit payment claim</button></form>'
       : '<p class="muted">Only the workspace owner can submit a payment claim.</p>';
+    var buyNowBlock = automatic
+      ? (data.canClaim
+        ? '<div class="actions"><button class="btn" id="paypal-buy-btn" type="button">Buy Now — $' + offer.priceUsd + ' with PayPal</button></div><p class="muted small">You will approve a one-time USD ' + offer.priceUsd + '.00 payment at PayPal Checkout. Access activates automatically after PayPal confirms the capture.</p>'
+        : '<p class="muted">Only the workspace owner can start the PayPal checkout.</p>')
+      : '<p class="muted">Automatic PayPal Checkout is not enabled on this deployment. Use the payment claim below.</p>';
+    var stepsBlock = automatic
+      ? '<ol class="plan-list" style="margin-top:12px"><li>Click Buy Now. The server creates a PayPal order for USD ' + offer.priceUsd + '.00.</li><li>Approve the payment at PayPal Checkout.</li><li>PayPal returns you here and the server captures the order.</li><li>After PayPal confirms the completed capture, your seat and 365-day access activate automatically.</li></ol>'
+      : '<ol class="plan-list" style="margin-top:12px"><li>Submit your PayPal transaction ID for review.</li><li>Access and your seat are activated only after PayPal confirms the payment for your workspace.</li></ol>';
     view.innerHTML = '<div class="page-head"><div><h1>Usage &amp; billing</h1><p>Founding 100 annual access, plan limits, server-side metering, and invoices.</p></div></div>' +
       '<div id="billing-msg"></div>' +
       '<div class="alert alert-info">' + esc(data.billing.message) + '</div>' +
       '<section class="panel" style="margin-bottom:16px;border-color:#3f7bff"><div class="row-between"><h3>' + esc(offer.name) + '</h3><span class="badge">' + availability.confirmedPaid + ' / ' + offer.capacity + ' seats verified &middot; ' + availability.remaining + ' remaining</span></div>' +
       '<p class="price">$' + offer.priceUsd + '<small> one-time / ' + offer.accessDays + ' days &middot; no auto-renew</small></p>' +
       '<p>' + esc(offer.name) + ' grants Agency-level limits until ' + offer.accessDays + ' days after the verified payment time. Limited to the first ' + offer.capacity + ' verified companies.</p>' +
-      '<div class="actions"><a class="btn" href="' + esc(offer.paymentUrl) + '" target="_blank" rel="noopener noreferrer">Pay $' + offer.priceUsd + ' with PayPal.Me</a></div>' +
-      '<ol class="plan-list" style="margin-top:12px"><li>Pay USD ' + offer.priceUsd + ' through PayPal.Me (one-time, no auto-renew).</li><li>Copy the PayPal transaction ID from your receipt.</li><li>Submit it here. This creates a claim with status review; it does not activate access.</li><li>The merchant checks the transaction in the PayPal account. Access and your seat are activated only after verification.</li></ol>' +
+      buyNowBlock +
+      stepsBlock +
       (availability.soldOut ? '<div class="alert alert-warn">All 100 Founding seats are taken.</div>' : '') +
-      '<div style="margin-top:12px">' + claimForm + '</div></section>' +
+      (automatic ? '' : '<div style="margin-top:12px">' + claimForm + '</div>') + '</section>' +
       '<div class="grid grid-2" style="margin-bottom:16px">' +
       '<section class="panel"><h3>Current plan: ' + planLabel + '</h3><p class="price">$' + p.priceMonthlyUsd + '<small>/month reference</small></p>' + entitlementLine + '<p class="muted small">Billing period ' + esc(usageData.period.month) + ' &middot; resets ' + esc(fmtDate(usageData.period.resetAt)) + ' &middot; AI runs this month: ' + data.aiUsage.runsThisMonth + ' (estimated tokens ' + data.aiUsage.estimatedTokensThisMonth + ')</p></section>' +
       '<section class="panel"><h3>This month\u2019s usage</h3><div class="table-wrap"><table><thead><tr><th>Metric</th><th>Used</th><th>Limit</th><th>Remaining</th></tr></thead><tbody>' +
       metrics.map(function (m) { var item = usageData.usage[m]; return "<tr><td>" + esc(m) + "</td><td>" + item.used + "</td><td>" + item.limit + "</td><td>" + item.remaining + (item.exceeded ? ' <span class="badge badge-danger">exceeded</span>' : "") + "</td></tr>"; }).join("") + "</tbody></table></div></section></div>" +
-      '<div class="grid grid-2" style="margin-bottom:16px"><section class="panel"><h3>Payment claims</h3>' + paymentRows + '</section><section class="panel"><h3>Invoices</h3>' + invoiceRows + '</section></div>' +
+      '<div class="grid grid-2" style="margin-bottom:16px"><section class="panel"><h3>Payments</h3>' + paymentRows + '</section><section class="panel"><h3>Invoices</h3>' + invoiceRows + '</section></div>' +
       "<h3>Monthly plan limits (reference)</h3>" +
       '<div class="grid grid-3">' + usageData.catalog.map(function (pc) {
         return '<article class="card price-card"><h3>' + esc(pc.name) + '</h3><div class="price">$' + pc.priceMonthlyUsd + '<small>/month reference</small></div><ul class="plan-list"><li>' + pc.quotas.prospects.toLocaleString("en-US") + " prospects / month</li><li>" + pc.quotas.campaignDrafts.toLocaleString("en-US") + " drafts / month</li><li>" + pc.quotas.reports + " reports / month</li><li>" + pc.quotas.aiRuns.toLocaleString("en-US") + ' AI runs / month</li></ul><span class="badge">Monthly self-serve billing not enabled</span></article>';
@@ -984,6 +1016,15 @@ export const APP_JS = String.raw`
         var res = await api("/api/billing/payments/claim", { method: "POST", body: body });
         state.billingMessage = { text: res.message, kind: "ok" };
         await views.billing(view);
+      } catch (err) { showMessage("billing-msg", err.message, "error"); button.disabled = false; }
+    });
+    bindOptional("paypal-buy-btn", "click", async function (ev) {
+      var button = ev.currentTarget;
+      button.disabled = true;
+      try {
+        var order = await api("/api/billing/paypal/orders", { method: "POST", body: {} });
+        if (!order.approvalUrl) throw new Error("PayPal did not return a checkout link.");
+        window.location.href = order.approvalUrl;
       } catch (err) { showMessage("billing-msg", err.message, "error"); button.disabled = false; }
     });
     if (state.billingMessage) { showMessage("billing-msg", state.billingMessage.text, state.billingMessage.kind); state.billingMessage = null; }

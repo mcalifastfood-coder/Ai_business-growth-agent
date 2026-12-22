@@ -32,7 +32,7 @@ function publicFooter() {
     <a href="/contact">Contact &amp; support</a>
     <a href="/login">Sign in</a>
   </div>
-  <p>AI Business Growth Agent helps teams find better leads, understand their needs, and turn qualified conversations into growth. It does not promise or guarantee leads, sales, or revenue. AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Email delivery for account emails depends on operator configuration. The Founding 100 annual offer is USD 149 one-time for 365 days, limited to the first 100 verified companies, with manual merchant verification of PayPal.Me payments. Outreach sending is disabled.</p>
+  <p>AI Business Growth Agent helps teams find better leads, understand their needs, and turn qualified conversations into growth. It does not promise or guarantee leads, sales, or revenue. AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Email delivery for account emails depends on operator configuration. The Founding 100 annual offer is USD 149 one-time for 365 days, limited to the first 100 verified companies, with automatic PayPal Checkout and activation only after PayPal confirms the capture. Outreach sending is disabled.</p>
   <p>&copy; 2026 AI Business Growth Agent. All rights reserved.</p>
 </div></footer>`;
 }
@@ -73,26 +73,33 @@ function planCards() {
   </article>`).join("");
 }
 
-function foundingOfferCard() {
+function foundingOfferCard(env, request) {
+  const cookie = request && typeof request.headers.get("cookie") === "string" ? request.headers.get("cookie") : "";
+  const hasSession = cookie.includes("__Host-sid=");
+  const buyHref = hasSession ? "/app#/billing" : "/login?next=%2Fapp%23%2Fbilling";
+  const billing = billingStatus(env);
+  const checkoutLine = billing.liveChargesEnabled
+    ? "PayPal Live automatic checkout is active. Buy Now opens PayPal Checkout, and your seat activates automatically after PayPal confirms the USD 149.00 capture."
+    : "Buy Now opens PayPal Checkout when automatic payments are enabled. The Billing page always shows the current payment status.";
   return `<article class="card" id="founding" style="margin-top:24px;border-color:#3f7bff">
     <div class="row-between"><h3>${FOUNDING_OFFER.name}</h3><span class="badge">First 100 verified companies</span></div>
     <div class="price">$${FOUNDING_OFFER.priceUsd}<small> one-time / 365 days</small></div>
     <ul class="plan-list">
-      <li>USD ${FOUNDING_OFFER.priceUsd} paid once through PayPal.Me; no auto-renew.</li>
+      <li>USD ${FOUNDING_OFFER.priceUsd} paid once with PayPal Checkout; no auto-renew.</li>
       <li>365 days of access from the verified payment time.</li>
       <li>Grants Agency-level limits (${PLAN_CATALOG.agency.quotas.prospects.toLocaleString("en-US")} prospects, ${PLAN_CATALOG.agency.quotas.campaignDrafts.toLocaleString("en-US")} drafts, ${PLAN_CATALOG.agency.quotas.reports} reports, ${PLAN_CATALOG.agency.quotas.aiRuns.toLocaleString("en-US")} AI runs per month).</li>
-      <li>Limited to the first 100 companies with merchant-verified payments.</li>
-      <li>Manual verification: pay, then submit your PayPal transaction ID in Billing after signup. Access is activated only after the merchant confirms the payment in the PayPal account.</li>
+      <li>Limited to the first 100 companies with PayPal-confirmed payments.</li>
+      <li>Automatic activation: after PayPal confirms the USD 149.00 capture, your seat and access appear in Billing.</li>
     </ul>
     <div class="actions">
-      <a class="btn" href="${FOUNDING_OFFER.paymentUrl}" rel="noopener noreferrer" target="_blank">Pay USD ${FOUNDING_OFFER.priceUsd} with PayPal.Me</a>
-      <a class="btn btn-secondary" href="/signup">Create an account, then submit your transaction ID</a>
+      <a class="btn" href="${buyHref}">Buy Now — USD ${FOUNDING_OFFER.priceUsd} with PayPal</a>
+      <a class="btn btn-secondary" href="/signup">Create a free account</a>
     </div>
-    <p class="muted small" style="margin-top:12px">PayPal.Me does not provide payment webhooks for this app. A browser redirect or a submitted claim never grants access. Prices are in USD and exclude any taxes your jurisdiction may require.</p>
+    <p class="muted small" style="margin-top:12px">${checkoutLine} A browser redirect never grants access. Prices are in USD and exclude any taxes your jurisdiction may require.</p>
   </article>`;
 }
 
-function landingBody() {
+function landingBody(env, request) {
   return `
 <section class="hero"><div class="container">
   <p class="eyebrow">AI Business Growth Agent</p>
@@ -132,8 +139,8 @@ function landingBody() {
 </div></section>
 
 <section class="section" id="pricing"><div class="container">
-  <div class="section-head"><h2>Simple plans</h2><p class="muted">${billingStatus().message}</p></div>
-  ${foundingOfferCard()}
+  <div class="section-head"><h2>Simple plans</h2><p class="muted">${billingStatus(env).message}</p></div>
+  ${foundingOfferCard(env, request)}
   <div class="grid grid-3" style="margin-top:16px">${planCards()}</div>
   <p class="muted small" style="margin-top:16px">Monthly plan prices are reference limits, not an active monthly billing offer. New workspaces start on Starter limits. See <a href="/pricing">pricing details</a>.</p>
 </div></section>
@@ -146,21 +153,21 @@ function landingBody() {
     <details><summary>Does AI invent facts about prospects?</summary><p>AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Each request uses only your workspace facts and the text you supply, and every AI output is validated by the server before it is saved. Agents are instructed not to invent contact details or results. Lead scoring, template drafts, reply classification, and recommendations use transparent deterministic rules. You can also run the product without AI.</p></details>
     <details><summary>Can I stop all outreach or background work?</summary><p>Yes. Workspace owners and admins can pause workspace automation and campaign actions. The platform operator can pause outreach and background jobs for the whole service.</p></details>
     <details><summary>Can I export or delete my data?</summary><p>Yes. Workspace owners and admins can export workspace data as JSON, prospects as CSV, and delete their account from Workspace settings. Account deletion requires your password and a typed confirmation.</p></details>
-    <details><summary>How do I buy the Founding 100 annual offer?</summary><p>The Founding 100 offer is USD 149 paid once through PayPal.Me for 365 days of access, limited to the first 100 verified companies, with no auto-renew. After signup, open Billing and submit your PayPal transaction ID. Access is activated only after the merchant verifies the payment against the PayPal account. Monthly Starter, Pro, and Agency prices are reference limits, and self-serve monthly billing is not enabled.</p></details>
+    <details><summary>How do I buy the Founding 100 annual offer?</summary><p>The Founding 100 offer is USD 149 paid once with PayPal Checkout for 365 days of access, limited to the first 100 verified companies, with no auto-renew. Sign in as a workspace owner, open Billing, and click Buy Now. After PayPal confirms the USD 149.00 capture, your seat and access activate automatically. Monthly Starter, Pro, and Agency prices are reference limits, and self-serve monthly billing is not enabled.</p></details>
     <details><summary>Do you guarantee leads, sales, or revenue?</summary><p>No. The product helps you organize and review prospecting work. It does not promise or guarantee any business result.</p></details>
   </div>
 </div></section>`;
 }
 
-function pricingBody() {
+function pricingBody(env, request) {
   return `<section class="hero"><div class="container">
     <p class="eyebrow">Pricing</p>
     <h1>Plans that scale with your workspace</h1>
     <p class="lead">Start with a free account, or buy Founding 100 annual access for USD 149 one-time.</p>
   </div></section>
   <section class="section"><div class="container">
-    <p class="muted">${billingStatus().message}</p>
-    ${foundingOfferCard()}
+    <p class="muted">${billingStatus(env).message}</p>
+    ${foundingOfferCard(env, request)}
     <h2 style="margin-top:32px">Monthly plan limits (reference)</h2>
     <div class="grid grid-3">${planCards()}</div>
     <div class="card" style="margin-top:24px">
@@ -175,7 +182,7 @@ function pricingBody() {
     </div>
     <h2 style="margin-top:32px">Billing questions</h2>
     <div class="prose">
-      <details open><summary>How is a payment verified?</summary><p>PayPal.Me does not provide payment webhooks for this application. After you pay and submit the PayPal transaction ID in Billing, the merchant checks that transaction in the PayPal account. Only then is a seat assigned and 365-day access activated. A browser redirect or a submitted claim never grants access on its own.</p></details>
+      <details open><summary>How is a payment verified?</summary><p>Founding 100 uses automatic PayPal Checkout. The server creates a USD 149.00 PayPal order for your workspace, captures it after you approve it at PayPal, and activates the seat and 365-day access only after PayPal confirms the completed capture through the signature-verified webhook or the verified capture response. A browser redirect or a submitted claim never grants access on its own.</p></details>
       <details><summary>Does Founding 100 renew automatically?</summary><p>No. It is a one-time payment for 365 days with no auto-renew. When it expires, the workspace returns to its stored plan (Starter by default).</p></details>
       <details><summary>What happens when I reach a plan limit?</summary><p>New prospect imports, outreach drafts, reports, and AI agent runs are blocked with a clear message when the monthly limit is reached. Existing data stays readable and exportable. A Founding 100 purchase grants Agency-level limits for 365 days.</p></details>
       <details><summary>What if a payment is refunded or reversed?</summary><p>If a verified payment is refunded, reversed, or disputed, the seat is released for another buyer, the paid invoice is marked void, and the Founding access ends. Contact support for refund requests before filing a dispute.</p></details>
@@ -520,7 +527,7 @@ export function handlePage(request, env, url) {
 
   if (Object.hasOwn(PUBLIC_ROUTES, path)) {
     const route = PUBLIC_ROUTES[path];
-    const html = publicPage({ title: route.title, description: route.description, body: route.body() });
+    const html = publicPage({ title: route.title, description: route.description, body: route.body(env, request) });
     return htmlResponse(request, html, 200, { "cache-control": path === "/" ? "public, max-age=300" : "no-store" });
   }
   if (Object.hasOwn(AUTH_ROUTES, path)) {

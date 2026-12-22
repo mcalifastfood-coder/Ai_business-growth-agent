@@ -1,9 +1,12 @@
+import { paypalPaymentStatus } from "./paypal-config.js";
+
 /**
  * Product plan configuration. Monthly plan prices are reference prices:
  * self-serve monthly billing is not enabled, so no monthly charge is collected.
  * The live purchase path is the Founding 100 annual offer (one-time $149,
- * 365 days, first 100 verified companies, no auto-renew) with manual merchant
- * verification of PayPal.Me payments. Server-side checks read this module only.
+ * 365 days, first 100 verified companies, no auto-renew) with automatic
+ * PayPal Checkout: the server creates and captures the order, and a seat is
+ * granted only after PayPal confirms a verified USD 149.00 capture.
  */
 export const PLAN_CATALOG = Object.freeze({
   starter: Object.freeze({
@@ -39,7 +42,7 @@ export const FOUNDING_OFFER = Object.freeze({
   autoRenew: false,
   monthlySelfServe: false,
   paymentUrl: "https://www.paypal.com/paypalme/Sellbird/149USD",
-  verification: "manual_merchant_verification",
+  verification: "paypal_api_capture_webhook",
   grantsPlan: "agency"
 });
 
@@ -67,13 +70,22 @@ export function publicFoundingOffer() {
   };
 }
 
-export function billingStatus() {
+/** Payment state for the Founding 100 offer, derived from the environment only. */
+export function billingStatus(env = {}) {
+  const payment = paypalPaymentStatus(env);
   return {
     configured: true,
-    status: "founding_offer_manual_verification",
-    liveChargesEnabled: true,
+    status: payment.status,
+    automaticPayments: payment.automaticCheckout,
+    liveChargesEnabled: payment.liveChargesEnabled,
     monthlySelfServe: false,
     verification: FOUNDING_OFFER.verification,
-    message: "Founding 100 annual access: $149 one-time for 365 days, limited to the first 100 verified companies, with no auto-renew. Pay through PayPal.Me, then submit your PayPal transaction ID in Billing. Access is activated only after the merchant verifies the payment against the PayPal account. Monthly Starter, Pro, and Agency prices are reference limits; monthly self-serve billing is not enabled."
+    paypal: {
+      mode: payment.mode,
+      apiBase: payment.apiBase,
+      credentialsConfigured: payment.configured,
+      webhookConfigured: payment.webhookConfigured
+    },
+    message: "Founding 100 annual access: $149 one-time for 365 days, limited to the first 100 verified companies, with no auto-renew. " + payment.message + " Monthly Starter, Pro, and Agency prices are reference limits; monthly self-serve billing is not enabled."
   };
 }

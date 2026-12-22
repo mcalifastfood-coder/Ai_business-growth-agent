@@ -6,23 +6,16 @@ import {
   releaseFoundingPayment,
   verifyClaimedPayment
 } from "../founding-payment-store.js";
+import { PAYPAL_WEBHOOK_EVENTS, PAYPAL_WEBHOOK_PATH, paypalConfig } from "../paypal-config.js";
 import { requireAdmin } from "./admin.js";
 
-const SUPPORTED_EVENTS = Object.freeze([
-  "PAYMENT.CAPTURE.COMPLETED",
-  "PAYMENT.CAPTURE.DENIED",
-  "PAYMENT.CAPTURE.REFUNDED",
-  "PAYMENT.CAPTURE.REVERSED"
-]);
+const SUPPORTED_EVENTS = PAYPAL_WEBHOOK_EVENTS;
 
 const OFFER_AMOUNT = 149;
 const OFFER_CURRENCY = "USD";
 
 export function paypalBase(env) {
-  const base = typeof env?.PAYPAL_API_BASE === "string" && env.PAYPAL_API_BASE.trim()
-    ? env.PAYPAL_API_BASE.trim()
-    : "https://api.paypal.com";
-  return base.replace(/\/+$/, "");
+  return paypalConfig(env).base;
 }
 
 export async function paypalAccessToken(env) {
@@ -172,9 +165,47 @@ async function findOrgOwner(db, id) {
   return null;
 }
 
+/**
+ * Reads the order from PayPal to recover the workspace reference when a
+ * capture event does not carry custom_id/invoice_id directly. The order was
+ * created by this app with custom_id and invoice_id set to the organization ID.
+ */
+async function findOrgOwnerForOrder(env, db, orderId) {
+  if (typeof orderId !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(orderId)) return null;
+  try {
+    const token = await paypalAccessToken(env);
+    const response = await fetch(`${paypalBase(env)}/v2/checkout/orders/${encodeURIComponent(orderId)}`, {
+      method: "GET",
+      headers: { "Authorization": `Bearer ${token}` }
+    });
+    if (!response.ok) return null;
+    const order = await response.json().catch(() => null);
+    const unit = order && Array.isArray(order.purchase_units) ? order.purchase_units[0] : null;
+    if (!unit) return null;
+    return (await findOrgOwner(db, unit.custom_id)) || (await findOrgOwner(db, unit.invoice_id));
+  } catch {
+    return null;
+  }
+}
+
 function isOfferAmount(amount, currency) {
   const numeric = Number(amount);
   return Number.isFinite(numeric) && numeric === OFFER_AMOUNT && currency === OFFER_CURRENCY;
+}
+
+async function paymentSeatFields(db, payment) {
+  if (!payment || !payment.id) return { seatNumber: null, accessExpiresAt: null };
+  try {
+    const row = await db.prepare(
+      "SELECT seat_number, access_expires_at FROM founding_offer_payments WHERE id = ? LIMIT 1"
+    ).bind(payment.id).first();
+    return {
+      seatNumber: row && row.seat_number != null ? Number(row.seat_number) : null,
+      accessExpiresAt: row ? row.access_expires_at ?? null : null
+    };
+  } catch {
+    return { seatNumber: null, accessExpiresAt: null };
+  }
 }
 
 async function handleCompleted(env, db, event, capture, now) {
@@ -187,6 +218,13 @@ async function handleCompleted(env, db, event, capture, now) {
 
   if (!organizationId || !userId) {
     const mapped = capture.customId ? await findOrgOwner(db, capture.customId) : null;
+    if (mapped) {
+      organizationId = mapped.organizationId;
+      userId = mapped.userId;
+    }
+  }
+  if ((!organizationId || !userId) && capture.orderId) {
+    const mapped = await findOrgOwnerForOrder(env, db, capture.orderId);
     if (mapped) {
       organizationId = mapped.organizationId;
       userId = mapped.userId;
@@ -274,7 +312,8 @@ async function handleCompleted(env, db, event, capture, now) {
     // Audit failures must not block webhook acknowledgement.
   }
 
-  return { activated: true, reason: "completed", paymentId: resultPayment?.id ?? null, userId, organizationId };
+  const seat = await paymentSeatFields(db, resultPayment);
+  return { activated: true, reason: "completed", paymentId: resultPayment?.id ?? null, ...seat, userId, organizationId };
 }
 
 async function handleRefunded(env, db, event, capture, now) {
@@ -441,6 +480,27 @@ export async function handlePayPalWebhook(request, env) {
   });
 }
 
+async function listPayPalWebhooks(env, token) {
+  const response = await fetch(`${paypalBase(env)}/v1/notifications/webhooks`, {
+    method: "GET",
+    headers: { "Authorization": `Bearer ${token}` }
+  });
+  if (!response.ok) {
+    throw new ApiError(502, "paypal_webhook_list_failed", "PayPal webhook list request failed.");
+  }
+  const data = await response.json().catch(() => null);
+  return Array.isArray(data?.webhooks) ? data.webhooks : [];
+}
+
+function webhookEventNames(webhook) {
+  return Array.isArray(webhook?.event_types) ? webhook.event_types.map((entry) => entry && entry.name).filter(Boolean) : [];
+}
+
+/**
+ * Idempotent live/sandbox webhook registration. If PayPal already has a
+ * webhook for this URL, it is reused (and its event types are corrected when
+ * needed) instead of creating a duplicate.
+ */
 export async function handlePayPalWebhookRegister(request, env) {
   await requireAdmin(request, env);
   let body = {};
@@ -451,45 +511,131 @@ export async function handlePayPalWebhookRegister(request, env) {
   }
   const url = typeof body.url === "string" && body.url.trim()
     ? body.url.trim()
-    : `${new URL(request.url).origin}/api/webhooks/paypal`;
+    : `${new URL(request.url).origin}${PAYPAL_WEBHOOK_PATH}`;
 
-  const eventTypes = Array.isArray(body.eventTypes) && body.eventTypes.length
-    ? body.eventTypes.map((name) => ({ name: String(name) }))
-    : SUPPORTED_EVENTS.map((name) => ({ name }));
+  const requestedEvents = Array.isArray(body.eventTypes) && body.eventTypes.length
+    ? body.eventTypes.map((name) => String(name))
+    : [...SUPPORTED_EVENTS];
+  const eventTypes = requestedEvents.map((name) => ({ name }));
+  const cfg = paypalConfig(env);
 
   const token = await paypalAccessToken(env);
-  let response;
-  try {
-    response = await fetch(`${paypalBase(env)}/v1/notifications/webhooks`, {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${token}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({ url, event_types: eventTypes })
-    });
-  } catch {
-    throw new ApiError(502, "paypal_unreachable", "PayPal could not be reached.");
-  }
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    throw new ApiError(502, "paypal_webhook_create_failed", `PayPal webhook creation failed: ${detail.slice(0, 200)}`);
-  }
-  const data = await response.json().catch(() => null);
-  if (!data || typeof data.id !== "string") {
-    throw new ApiError(502, "paypal_webhook_create_failed", "PayPal webhook creation failed.");
-  }
+  const existingList = await listPayPalWebhooks(env, token);
+  const existing = existingList.find((entry) => entry && entry.url === url) || null;
   const kv = env?.KV;
+
+  let webhookId;
+  let created = false;
+  let updated = false;
+
+  if (existing && typeof existing.id === "string") {
+    webhookId = existing.id;
+    const currentNames = webhookEventNames(existing);
+    const missing = requestedEvents.filter((name) => !currentNames.includes(name));
+    if (missing.length) {
+      const patchResponse = await fetch(`${paypalBase(env)}/v1/notifications/webhooks/${encodeURIComponent(webhookId)}`, {
+        method: "PATCH",
+        headers: {
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify([{ op: "replace", path: "/event_types", value: eventTypes }])
+      });
+      if (!patchResponse.ok) {
+        const detail = await patchResponse.text().catch(() => "");
+        throw new ApiError(502, "paypal_webhook_update_failed", `PayPal webhook update failed: ${detail.slice(0, 200)}`);
+      }
+      updated = true;
+    }
+  } else {
+    let response;
+    try {
+      response = await fetch(`${paypalBase(env)}/v1/notifications/webhooks`, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ url, event_types: eventTypes })
+      });
+    } catch {
+      throw new ApiError(502, "paypal_unreachable", "PayPal could not be reached.");
+    }
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw new ApiError(502, "paypal_webhook_create_failed", `PayPal webhook creation failed: ${detail.slice(0, 200)}`);
+    }
+    const data = await response.json().catch(() => null);
+    if (!data || typeof data.id !== "string") {
+      throw new ApiError(502, "paypal_webhook_create_failed", "PayPal webhook creation failed.");
+    }
+    webhookId = data.id;
+    created = true;
+  }
+
   if (kv && typeof kv.put === "function") {
     try {
-      await kv.put("paypal:webhook:id", data.id);
+      await kv.put("paypal:webhook:id", webhookId);
     } catch {
       // Storing the ID is best-effort; the caller should also save it as a secret.
     }
   }
-  return json({ ok: true, webhookId: data.id, url, eventTypes: eventTypes.map((entry) => entry.name), note: "Save this webhookId as the PAYPAL_WEBHOOK_ID Cloudflare Secret (not only KV) for signature verification." });
+  return json({
+    ok: true,
+    created,
+    updated,
+    mode: cfg.mode,
+    apiBase: cfg.base,
+    webhookId,
+    webhookIdMatchesSecret: typeof env?.PAYPAL_WEBHOOK_ID === "string" && env.PAYPAL_WEBHOOK_ID.trim() === webhookId,
+    url,
+    eventTypes: requestedEvents,
+    note: "Save this webhookId as the PAYPAL_WEBHOOK_ID Cloudflare Secret (wrangler secret put PAYPAL_WEBHOOK_ID), not only KV, for signature verification."
+  });
 }
 
+/**
+ * Admin diagnostics for PayPal readiness. Returns only booleans, the API base,
+ * and webhook identifiers/URLs; never credential values.
+ */
+export async function handlePayPalStatus(request, env) {
+  await requireAdmin(request, env);
+  const cfg = paypalConfig(env);
+  const origin = new URL(request.url).origin;
+  const configuredWebhookUrl = `${origin}${PAYPAL_WEBHOOK_PATH}`;
+  const result = {
+    ok: true,
+    mode: cfg.mode,
+    apiBase: cfg.base,
+    liveReady: cfg.liveReady,
+    credentialsConfigured: cfg.credentialsPresent,
+    webhookIdConfigured: cfg.webhookIdPresent,
+    tokenOk: false,
+    error: null,
+    webhooks: [],
+    configuredWebhookUrl,
+    webhookRegisteredForUrl: false,
+    webhookIdInRegistry: false
+  };
+  if (!cfg.credentialsPresent) return json(result);
+  try {
+    const token = await paypalAccessToken(env);
+    result.tokenOk = true;
+    const webhooks = await listPayPalWebhooks(env, token);
+    result.webhooks = webhooks.map((entry) => ({
+      id: entry.id,
+      url: entry.url,
+      eventTypes: webhookEventNames(entry)
+    }));
+    const matching = result.webhooks.find((entry) => entry.url === configuredWebhookUrl) || null;
+    result.webhookRegisteredForUrl = Boolean(matching);
+    result.webhookIdInRegistry = Boolean(cfg.webhookIdPresent && result.webhooks.some((entry) => entry.id === env.PAYPAL_WEBHOOK_ID.trim()));
+    if (matching) result.registeredEvents = matching.eventTypes;
+  } catch (error) {
+    result.error = error instanceof ApiError ? error.code : "paypal_status_failed";
+  }
+  return json(result);
+}
 
 export async function activateFoundingSeatFromPayPalCapture(env, capture) {
   const db = env?.DB;

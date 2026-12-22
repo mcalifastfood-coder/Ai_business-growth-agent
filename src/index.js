@@ -64,6 +64,7 @@ async function routeRequest(request, env, url, method) {
       return errorJson(405, "method_not_allowed", "Method not allowed", { allow: "GET, HEAD" });
     }
     const ai = aiStatus(env);
+    const billing = billingStatus(env);
     const response = Response.json({
       ok: true,
       service: "AI Business Growth Agent",
@@ -77,13 +78,15 @@ async function routeRequest(request, env, url, method) {
         aiProvider: ai.provider,
         aiModel: ai.model,
         email: emailDeliveryStatus(env).configured ? "configured" : "not_configured",
-        payments: "manual_paypal_verification"
+        payments: billing.status,
+        paypalMode: billing.paypal.mode,
+        liveChargesEnabled: billing.liveChargesEnabled
       },
       features: {
         accounts: "available",
         workspaces: "available",
         outreachSending: "disabled",
-        billing: billingStatus().status,
+        billing: billing.status,
         aiMode: ai.configured ? "cloudflare_workers_ai" : "rules_only_until_ai_binding_deployed",
         aiWorkflows: env.GROWTH_AGENT ? "durable_agent_queue" : "inline_without_durable_binding",
         observability: "structured_logs"

@@ -33,7 +33,9 @@ test("public Founding 100 offer reports fixed price, term, cap, and PayPal.Me li
   assert.equal(offer.data.offer.autoRenew, false);
   assert.equal(offer.data.offer.paymentUrl, "https://www.paypal.com/paypalme/Sellbird/149USD");
   assert.deepEqual(offer.data.availability, { capacity: 100, confirmedPaid: 0, remaining: 100, soldOut: false });
-  assert.equal(offer.data.billing.verification, "manual_merchant_verification");
+  assert.equal(offer.data.billing.verification, "paypal_api_capture_webhook");
+  assert.equal(offer.data.billing.status, "paypal_not_configured");
+  assert.equal(offer.data.billing.automaticPayments, false);
   assert.equal(offer.data.verificationNote.includes("never granted from a browser redirect"), true);
 });
 

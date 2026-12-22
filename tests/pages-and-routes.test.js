@@ -30,10 +30,11 @@ test("public marketing pages include features, workflow, pricing, FAQ, legal, co
   assert.match(html, /does not promise or guarantee leads, sales, or revenue/i);
   assert.match(html, /Founding 100 annual access/);
   assert.match(html, /\$149/);
-  assert.match(html, /PayPal\.Me/);
+  assert.match(html, /PayPal Checkout/);
   assert.match(html, /no auto-renew/i);
   assert.match(html, /first 100/i);
-  assert.match(html, /manual/i);
+  assert.match(html, /automatic/i);
+  assert.match(html, /Buy Now/);
   assert.match(html, /Sending is disabled|no outreach is sent/i);
   assert.match(landing.headers.get("content-security-policy"), /default-src 'none'/);
   assert.match(landing.headers.get("content-security-policy"), /frame-ancestors 'none'/);
@@ -59,8 +60,9 @@ test("public marketing pages include features, workflow, pricing, FAQ, legal, co
   assert.match(terms, /Acceptable use/i);
   const pricing = await (await handlePage(pageRequest("/pricing"), env, new URL("https://app.test/pricing"))).text();
   assert.match(pricing, /Founding 100/);
-  assert.match(pricing, /https:\/\/www\.paypal\.com\/paypalme\/Sellbird\/149USD/);
-  assert.match(pricing, /Manual verification|manually/i);
+  assert.match(pricing, /Buy Now/);
+  assert.match(pricing, /automatic/i);
+  assert.doesNotMatch(pricing, /manual/i);
 });
 
 test("authentication pages render with CSRF cookie and app shell requires a session cookie", async () => {
@@ -91,7 +93,7 @@ test("worker entry wires health, assets, pages, API, durable agent pause control
   assert.match(indexSource, /url\.pathname === "\/api\/health"/);
   assert.match(indexSource, /ai: ai\.configured \? "configured" : "not_configured"/);
   assert.match(indexSource, /outreachSending: "disabled"/);
-  assert.match(indexSource, /billing: billingStatus\(\)\.status/);
+  assert.match(indexSource, /billing: billing\.status/);
   assert.match(indexSource, /handleApi\(request, env, url\)/);
   assert.match(indexSource, /handlePage\(request, env, url\)/);
   assert.match(indexSource, /onBeforeConnect/);

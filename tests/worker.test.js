@@ -14,8 +14,9 @@ test("health route is implemented with no-store and honest integration status", 
   assert.match(source, /"cache-control": "no-store"/);
   assert.match(source, /integrations: \{[\s\S]*ai: ai\.configured \? "configured" : "not_configured"/);
   assert.match(source, /outreachSending: "disabled"/);
-  assert.match(source, /billing: billingStatus\(\)\.status/);
-  assert.match(source, /payments: "manual_paypal_verification"/);
+  assert.match(source, /billing: billing\.status/);
+  assert.match(source, /payments: billing\.status/);
+  assert.doesNotMatch(source, /manual_paypal_verification/);
   assert.match(source, /ok: true/);
   assert.match(source, /version: "0\.4\.0"/);
   // Health check must not touch customer storage or leak configuration.

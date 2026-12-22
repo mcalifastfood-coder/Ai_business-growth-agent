@@ -88,7 +88,7 @@ If the D1 migrations table on the live database records `0004_founding_offer_pay
 
 ## Post-deploy live verification checklist
 
-1. `GET /api/health` → `ok: true`, `integrations.ai: "configured"`, `integrations.aiModel` set, `payments: "manual_paypal_verification"`, `durableAgent: "configured"`, `version: "0.4.0"`.
+1. `GET /api/health` → `ok: true`, `integrations.ai: "configured"`, `integrations.aiModel` set, `payments: "paypal_live_automatic"` (with `paypalMode: "live"` and `liveChargesEnabled: true` when PayPal Live secrets and the webhook ID are configured), `durableAgent: "configured"`, `version: "0.4.0"`.
 2. Anonymous `GET /app` → 303 to `/login`; `/admin` loads; `/pricing` shows USD 149, 365 days, first 100, no auto-renew, and the PayPal.Me link.
 3. Sign up a temporary account (email capture is not active in production, so verification email reports `not_configured` unless an email provider is set; an admin can mark the test email verified).
 4. Open **AI Agents**, run a small workflow → six steps complete using Workers AI; open the results; check `/admin` → AI usage for runs, latency, estimated tokens, and model.

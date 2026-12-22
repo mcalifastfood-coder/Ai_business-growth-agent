@@ -55,17 +55,33 @@ function publicInvoice(row) {
 /** Public offer availability derived from persisted verified payments only. */
 export async function handleFoundingOffer(request, env) {
   const availability = await getFoundingOfferAvailability(env.DB);
+  const billing = billingStatus(env);
+  const automatic = billing.automaticPayments;
   return json({
     offer: publicFoundingOffer(),
     availability,
-    billing: billingStatus(),
-    steps: [
-      "Send USD 149 through the PayPal.Me link. This is a one-time payment for 365 days of access; there is no auto-renew.",
-      "Keep the PayPal receipt and copy the PayPal transaction ID.",
-      "Sign in, open Billing, and submit the transaction ID as a payment claim for your workspace.",
-      "The merchant checks the transaction in the PayPal account. Only then is your Founding 100 seat assigned and access activated."
-    ],
-    verificationNote: "PayPal.Me does not provide payment webhooks for this application. Access is never granted from a browser redirect or a submitted claim. An authorized operator verifies each payment against the merchant PayPal account before activation."
+    billing,
+    checkout: {
+      automatic,
+      mode: billing.paypal.mode,
+      liveChargesEnabled: billing.liveChargesEnabled,
+      createOrderEndpoint: "POST /api/billing/paypal/orders",
+      captureEndpoint: "POST /api/billing/paypal/orders/{orderId}/capture",
+      requiresRole: "owner"
+    },
+    steps: automatic
+      ? [
+          "Sign in as a workspace owner and open Billing.",
+          "Click Buy Now. The server creates a PayPal order for USD 149.00 and redirects you to PayPal Checkout.",
+          "Approve the payment at PayPal. PayPal returns you to the app, and the server captures the order.",
+          "Access and your seat activate automatically only after PayPal confirms a completed USD 149.00 capture, through the verified webhook or the verified capture response."
+        ]
+      : [
+          "Automatic PayPal checkout is not enabled on this deployment right now.",
+          "Sign in, open Billing, and follow the payment steps shown there for your workspace.",
+          "Access is activated only after PayPal confirms a completed USD 149.00 capture for your workspace."
+        ],
+    verificationNote: "Access is never granted from a browser redirect or a submitted claim. A Founding 100 seat and 365 days of access are granted only after PayPal confirms a completed capture of USD 149.00 for this workspace, either through the signature-verified PayPal webhook or the server-verified capture response. A refund, reversal, or dispute releases the seat."
   });
 }
 
@@ -98,11 +114,11 @@ export async function handleBillingSummary(request, env) {
     aiUsage: { runsThisMonth: Number(aiAgg?.runs ?? 0), estimatedTokensThisMonth: Number(aiAgg?.tokens ?? 0) },
     foundingOffer: publicFoundingOffer(),
     availability,
-    billing: billingStatus(),
+    billing: billingStatus(env),
     payments: (paymentsResult?.results ?? []).map(publicPayment),
     invoices: (invoicesResult?.results ?? []).map(publicInvoice),
     canClaim: auth.principal.role === "owner",
-    note: "Payments are verified manually against the merchant PayPal account. A submitted claim does not activate access. The Founding 100 offer is a one-time $149 payment for 365 days with no auto-renew."
+    note: "A Founding 100 seat and 365 days of access are granted only after PayPal confirms a completed USD 149.00 capture for this workspace. A browser redirect or a submitted claim does not activate access. The offer is a one-time $149 payment for 365 days with no auto-renew."
   });
 }
 

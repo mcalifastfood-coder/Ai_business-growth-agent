@@ -136,6 +136,7 @@ async function route(request, env, url, method, path) {
   // ---- PayPal webhooks (signature verified against PayPal API; no session/CSRF) ----
   if (method === "POST" && path === "/api/webhooks/paypal") return paypalWebhookHandlers.handlePayPalWebhook(request, env);
   if (method === "POST" && path === "/api/admin/paypal/webhook") return paypalWebhookHandlers.handlePayPalWebhookRegister(request, env);
+  if (method === "GET" && path === "/api/admin/paypal/status") return paypalWebhookHandlers.handlePayPalStatus(request, env);
 
   // ---- Inbound email webhooks (replies, bounces, complaints) ----
   if (method === "POST" && path === "/api/webhooks/inbound") return inboundHandlers.handleInboundEmailWebhook(request, env);

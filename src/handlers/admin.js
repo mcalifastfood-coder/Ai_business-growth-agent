@@ -6,6 +6,7 @@ import { deliverAccountEmail, emailDeliveryStatus } from "../email-provider.js";
 import { isValidId, readPlatformFlags } from "../store.js";
 import { requireSession } from "../session-guard.js";
 import { aiStatus } from "../ai-client.js";
+import { billingStatus } from "../plan-catalog.js";
 
 const REQUIRED_TABLES = [
   "users", "organizations", "organization_memberships", "organization_invitations", "auth_sessions",
@@ -108,7 +109,9 @@ export async function handleAdminOverview(request, env) {
       ai: aiStatus(env).configured ? "configured" : "not_configured",
       aiModel: aiStatus(env).model,
       email: email.configured ? "configured" : "not_configured",
-      payments: "manual_paypal_verification",
+      payments: billingStatus(env).status,
+      liveChargesEnabled: billingStatus(env).liveChargesEnabled,
+      paypalMode: billingStatus(env).paypal.mode,
       durableAgent: env.GROWTH_AGENT ? "configured" : "not_configured"
     }
   });
