@@ -5,8 +5,8 @@ import { polarPaymentStatus } from "./polar-config.js";
  * self-serve monthly billing is not enabled, so no monthly charge is collected.
  * The live purchase path is the Founding 100 annual offer (one-time $149,
  * 365 days, first 100 verified companies, no auto-renew) with automatic
- * PayPal Checkout: the server creates and captures the order, and a seat is
- * granted only after PayPal confirms a verified USD 149.00 capture.
+ * Polar Checkout: the server creates a checkout session, and a seat is
+ * granted only after Polar confirms a verified USD 149.00 payment.
  */
 export const PLAN_CATALOG = Object.freeze({
   starter: Object.freeze({
@@ -81,12 +81,6 @@ export function billingStatus(env = {}) {
     monthlySelfServe: false,
     verification: FOUNDING_OFFER.verification,
     polar: {
-      mode: payment.mode,
-      apiBase: payment.apiBase,
-      credentialsConfigured: payment.configured,
-      webhookConfigured: payment.webhookConfigured
-    },
-    paypal: {
       mode: payment.mode,
       apiBase: payment.apiBase,
       credentialsConfigured: payment.configured,

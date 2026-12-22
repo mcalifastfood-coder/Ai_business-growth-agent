@@ -81,7 +81,7 @@ async function routeRequest(request, env, url, method) {
         aiModel: ai.model,
         email: emailDeliveryStatus(env).configured ? "configured" : "not_configured",
         payments: billing.status,
-        paypalMode: billing.paypal.mode,
+        polarMode: billing.polar.mode,
         liveChargesEnabled: billing.liveChargesEnabled
       },
       features: {

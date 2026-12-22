@@ -7,8 +7,6 @@ import * as campaignHandlers from "./handlers/campaigns.js";
 import * as adminHandlers from "./handlers/admin.js";
 import * as aiHandlers from "./handlers/ai.js";
 import * as paymentHandlers from "./handlers/payments.js";
-import * as paypalWebhookHandlers from "./handlers/paypal-webhook.js";
-import * as paypalOrderHandlers from "./handlers/paypal-orders.js";
 import * as polarCheckoutHandlers from "./handlers/polar-checkout.js";
 import * as polarWebhookHandlers from "./handlers/polar-webhook.js";
 import * as inboundHandlers from "./handlers/inbound.js";
@@ -49,7 +47,7 @@ export async function handleApi(request, env, url) {
       return new Response(null, { status: 204, headers: { allow: "GET, HEAD, POST, PATCH, DELETE, OPTIONS", "cache-control": "no-store" } });
     }
     const isAdminPath = path === "/api/admin" || path.startsWith("/api/admin/");
-    const isWebhookPath = path === "/api/webhooks/paypal" || path === "/api/webhooks/polar" || path.startsWith("/api/webhooks/");
+    const isWebhookPath = path === "/api/webhooks/polar" || path.startsWith("/api/webhooks/");
     const isUnsubscribePath = path === "/unsubscribe" || path === "/api/unsubscribe";
     const isAdminActionPath = path === "/api/sending/process";
     if (!isAdminPath && !isWebhookPath && !isUnsubscribePath && !isAdminActionPath && !["GET", "HEAD"].includes(method)) {
@@ -130,16 +128,6 @@ async function route(request, env, url, method, path) {
   if (method === "GET" && path === "/api/billing/offer") return paymentHandlers.handleFoundingOffer(request, env);
   if (method === "GET" && path === "/api/billing") return paymentHandlers.handleBillingSummary(request, env);
   if (method === "POST" && path === "/api/billing/payments/claim") return paymentHandlers.handlePaymentClaim(request, env);
-
-  // ---- PayPal Orders API (server-side create + capture for Founding 100) ----
-  if (method === "POST" && path === "/api/billing/paypal/orders") return paypalOrderHandlers.handlePayPalOrderCreate(request, env);
-  const paypalCaptureId = matchId(path, /^\/api\/billing\/paypal\/orders\/([^/]+)\/capture$/);
-  if (method === "POST" && paypalCaptureId !== null) return paypalOrderHandlers.handlePayPalOrderCapture(request, env, paypalCaptureId);
-
-  // ---- PayPal webhooks (signature verified against PayPal API; no session/CSRF) ----
-  if (method === "POST" && path === "/api/webhooks/paypal") return paypalWebhookHandlers.handlePayPalWebhook(request, env);
-  if (method === "POST" && path === "/api/admin/paypal/webhook") return paypalWebhookHandlers.handlePayPalWebhookRegister(request, env);
-  if (method === "GET" && path === "/api/admin/paypal/status") return paypalWebhookHandlers.handlePayPalStatus(request, env);
 
   // ---- Polar Checkout (server-side create + webhook activation) ----
   if (method === "POST" && (path === "/api/billing/polar/checkout" || path === "/api/billing/polar/orders" || path === "/api/billing/checkout")) return polarCheckoutHandlers.handlePolarCheckoutCreate(request, env);

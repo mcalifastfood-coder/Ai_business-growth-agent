@@ -119,7 +119,7 @@ export async function handlePolarCheckoutCreate(request, env) {
     amount: "149.00",
     amountMinor: OFFER_AMOUNT_MINOR,
     currency: "USD",
-    mode: billing.polar?.mode ?? billing.paypal?.mode
+    mode: billing.polar?.mode
   }, 201);
 }
 

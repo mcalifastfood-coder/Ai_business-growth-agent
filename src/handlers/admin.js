@@ -111,7 +111,7 @@ export async function handleAdminOverview(request, env) {
       email: email.configured ? "configured" : "not_configured",
       payments: billingStatus(env).status,
       liveChargesEnabled: billingStatus(env).liveChargesEnabled,
-      paypalMode: billingStatus(env).paypal.mode,
+      polarMode: billingStatus(env).polar.mode,
       durableAgent: env.GROWTH_AGENT ? "configured" : "not_configured"
     }
   });

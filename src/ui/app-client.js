@@ -989,7 +989,7 @@ export const APP_JS = String.raw`
     var data = await api("/api/integrations");
     view.innerHTML = '<div class="page-head"><div><h1>Integrations</h1><p>Honest connection status. No provider is enabled unless the operator configures and approves it.</p></div></div>' +
       '<div class="grid grid-2">' + data.integrations.map(function (i) {
-        return '<section class="panel"><div class="row-between"><h3>' + esc(i.name) + "</h3>" + statusBadge(i.status === "configured" || i.status === "paypal_live_automatic" || i.status === "paypal_sandbox_automatic" || i.status === "polar_live_automatic" || i.status === "polar_sandbox_automatic" ? "active" : "not_configured") + "</div><p>" + esc(i.detail) + '</p><p class="muted small">Status: ' + esc(i.status) + (i.model ? " &middot; model: " + esc(i.model) : "") + (i.outboundSending ? " &middot; outbound sending: " + esc(i.outboundSending) : "") + "</p></section>";
+        return '<section class="panel"><div class="row-between"><h3>' + esc(i.name) + "</h3>" + statusBadge(i.status === "configured" || i.status === "polar_live_automatic" || i.status === "polar_sandbox_automatic" ? "active" : "not_configured") + "</div><p>" + esc(i.detail) + '</p><p class="muted small">Status: ' + esc(i.status) + (i.model ? " &middot; model: " + esc(i.model) : "") + (i.outboundSending ? " &middot; outbound sending: " + esc(i.outboundSending) : "") + "</p></section>";
       }).join("") + "</div>";
   };
 
@@ -1011,7 +1011,7 @@ export const APP_JS = String.raw`
       return '<tr><td>' + esc(inv.number) + '</td><td>' + esc(fmtDate(inv.issuedAt)) + '</td><td>' + esc(inv.description) + '</td><td>$' + (inv.amountMinor / 100).toFixed(2) + ' ' + esc(inv.currency) + '</td><td>' + statusBadge(inv.status) + '</td></tr>';
     }).join('') + '</tbody></table></div>' : '<p class="muted">No invoices yet. An invoice is issued after a payment is verified.</p>';
     var claimForm = data.canClaim
-      ? '<form id="payment-claim-form"><div class="field"><label for="claim-tx">PayPal transaction ID</label><input id="claim-tx" maxlength="128" required placeholder="From your PayPal receipt"><span class="hint">Copy the transaction ID from the PayPal payment details. Only the last 6 characters are shown after submission.</span></div><div class="field"><label for="claim-paid">Payment date (optional)</label><input id="claim-paid" type="datetime-local"></div><button class="btn" type="submit">Submit payment claim</button></form>'
+      ? '<form id="payment-claim-form"><div class="field"><label for="claim-tx">Payment transaction ID</label><input id="claim-tx" maxlength="128" required placeholder="From your payment receipt"><span class="hint">Copy the transaction ID from the payment details. Only the last 6 characters are shown after submission.</span></div><div class="field"><label for="claim-paid">Payment date (optional)</label><input id="claim-paid" type="datetime-local"></div><button class="btn" type="submit">Submit payment claim</button></form>'
       : '<p class="muted">Only the workspace owner can submit a payment claim.</p>';
     var buyNowBlock = automatic
       ? (data.canClaim
@@ -1020,7 +1020,7 @@ export const APP_JS = String.raw`
       : '<p class="muted">Automatic Polar Checkout is not enabled on this deployment. Use the payment claim below.</p>';
     var stepsBlock = automatic
       ? '<ol class="plan-list" style="margin-top:12px"><li>Click Buy Now. The server creates a Polar checkout for USD ' + offer.priceUsd + '.00.</li><li>Approve the payment at Polar Checkout.</li><li>Polar returns you here after payment.</li><li>After Polar confirms the completed payment, your seat and 365-day access activate automatically.</li></ol>'
-      : '<ol class="plan-list" style="margin-top:12px"><li>Submit your PayPal transaction ID for review.</li><li>Access and your seat are activated only after PayPal confirms the payment for your workspace.</li></ol>';
+      : '<ol class="plan-list" style="margin-top:12px"><li>Automatic Polar Checkout is not enabled on this deployment.</li><li>Contact the platform operator to enable Polar payments for your workspace.</li></ol>';
     view.innerHTML = '<div class="page-head"><div><h1>Usage &amp; billing</h1><p>Founding 100 annual access, plan limits, server-side metering, and invoices.</p></div></div>' +
       '<div id="billing-msg"></div>' +
       '<div class="alert alert-info">' + esc(data.billing.message) + '</div>' +
@@ -1045,7 +1045,7 @@ export const APP_JS = String.raw`
       ev.preventDefault();
       var button = ev.currentTarget.querySelector("button[type=submit]");
       button.disabled = true;
-      var body = { paypalTransactionId: byId("claim-tx").value.trim() };
+      var body = { transactionId: byId("claim-tx").value.trim() };
       var paidLocal = byId("claim-paid").value;
       if (paidLocal) body.paidAt = new Date(paidLocal).toISOString();
       try {
