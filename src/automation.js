@@ -29,7 +29,7 @@ export async function runAutonomousDiscovery(env, { now = new Date(), maxWorkspa
     WHERE COALESCE(s.discovery_enabled, 1) = 1 AND COALESCE(s.automation_paused, 0) = 0
       AND NOT EXISTS (
         SELECT 1 FROM discovery_runs r
-        WHERE r.organization_id = o.id AND r.started_at >= ?
+        WHERE r.organization_id = o.id AND r.started_at >= ? AND r.status <> 'failed'
       )
     ORDER BY o.created_at ASC LIMIT ?
   `).bind(since, Math.max(1, Math.min(10, Number(maxWorkspaces) || 2))).all();
