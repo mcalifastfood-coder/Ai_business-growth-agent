@@ -1,9 +1,11 @@
+import { isConsumedServerApproval } from "./provider-approval-ledger.js";
+
 /**
  * Approval-gated, bounded research adapters.
  *
  * These functions are intentionally not wired into prospect discovery or
- * tenant-facing routes. A caller must supply a short-lived owner approval
- * record for the exact provider and scope. Tests use injected fetch functions;
+ * tenant-facing routes. A caller must load and atomically consume a short-lived owner approval
+ * from the server-owned D1 ledger for the exact provider and scope. Tests use injected fetch functions;
  * no live provider calls are made by the test suite.
  */
 
@@ -31,7 +33,7 @@ export class ProviderResearchError extends Error {
 }
 
 function requireApproval(approval, provider, scope) {
-  if (!approval || approval.ownerApproved !== true ||
+  if (!isConsumedServerApproval(approval) || approval.ownerApproved !== true ||
       approval.verifiedByServer !== true ||
       approval.source !== "d1_owner_approval_ledger" ||
       approval.provider !== provider ||
