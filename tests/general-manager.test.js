@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { extractBearerToken, handleGithubCommand, liveProviderReadiness, readCommandCheckpoint, sanitizeEnrichmentEvidence } from "../src/general-manager.js";
+import { buildAgentSectorEvidence, extractBearerToken, handleGithubCommand, liveProviderReadiness, readCommandCheckpoint, sanitizeEnrichmentEvidence } from "../src/general-manager.js";
 
 const source = await readFile(new URL("../src/general-manager.js", import.meta.url), "utf8");
 const workflow = await readFile(new URL("../.github/workflows/scaleflow-general-manager.yml", import.meta.url), "utf8");
@@ -53,6 +53,33 @@ test("first command passes only verified company evidence to the six agents", ()
   assert.doesNotMatch(source.slice(source.indexOf("const sectorEvidence"), source.indexOf("const snapshot")), /publishedEmail|businessEmail/);
 });
 
+
+test("complete six-agent evidence payload uses an allowlist and excludes all email fields", () => {
+  const evidence = buildAgentSectorEvidence([{
+    sector: "staffing_recruitment",
+    records: [{
+      companyName: "Example Staffing",
+      contactName: "Jane Doe",
+      jobTitle: "CEO",
+      website: "https://example.com",
+      sourceUrl: "https://www.wikidata.org/wiki/Q123",
+      publishedEmail: "top@example.com",
+      businessEmail: "sales@example.com",
+      enrichment: {
+        businessEmail: { email: "nested@example.com" },
+        publishedEmails: [{ email: "deep@example.com" }],
+        decisionMaker: { name: "Jane Doe", title: "CEO", sourceUrl: "https://example.com/team" },
+        pagesFetched: ["https://example.com/team"],
+        enriched: true
+      },
+      unreviewedFutureField: { email: "future@example.com" }
+    }]
+  }]);
+  const serialized = JSON.stringify(evidence);
+  assert.equal(evidence[0].records[0].companyName, "Example Staffing");
+  assert.equal(evidence[0].records[0].enrichment.decisionMaker.name, "Jane Doe");
+  assert.doesNotMatch(serialized, /top@example\.com|sales@example\.com|nested@example\.com|deep@example\.com|future@example\.com|publishedEmail|businessEmail|publishedEmails|unreviewedFutureField/);
+});
 
 test("AI evidence sanitizer strips published email addresses from nested enrichment", () => {
   const sanitized = sanitizeEnrichmentEvidence({
