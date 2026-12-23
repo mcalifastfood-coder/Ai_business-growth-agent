@@ -51,13 +51,14 @@ export async function runAutoPromote(env, { now = new Date(), fetchImpl = fetch 
       continue;
     }
 
-    // Auto-qualify discovered prospects with verified email + observed need.
+    // Auto-qualify discovered prospects with a verified (valid) email + observed need.
     await db.prepare(`
       UPDATE prospects SET contact_permitted = 1, updated_at = ?
       WHERE organization_id = ? AND contact_permitted = 0
         AND email IS NOT NULL AND trim(email) <> ''
         AND need_summary IS NOT NULL AND trim(need_summary) <> ''
         AND status <> 'suppressed'
+        AND (email_verification_status IS NULL OR email_verification_status = 'valid')
     `).bind(now.toISOString(), orgId).run();
 
     // Find eligible prospects.
@@ -69,6 +70,7 @@ export async function runAutoPromote(env, { now = new Date(), fetchImpl = fetch 
         AND p.email IS NOT NULL AND trim(p.email) <> ''
         AND p.need_summary IS NOT NULL AND trim(p.need_summary) <> ''
         AND p.status <> 'suppressed' AND s.id IS NULL
+        AND (p.email_verification_status IS NULL OR p.email_verification_status = 'valid')
       ORDER BY p.created_at ASC LIMIT ?
     `).bind(orgId, MAX_PROSPECTS_PER_CAMPAIGN).all();
     const leads = eligible?.results ?? [];

@@ -34,7 +34,8 @@ function parseFilters(url) {
   return { fromIso, toIso, source, campaignId };
 }
 
-function whereFrom(filters, { dateColumn = null, sourceColumn = null, campaignColumn = null } = {}) {
+const TEST_ORG_ID_SUBQUERY = "SELECT id FROM organizations WHERE lower(name) LIKE '%gm live e2e%'";
+function whereFrom(filters, { dateColumn = null, sourceColumn = null, campaignColumn = null, excludeTestOrgs = true } = {}) {
   const parts = [];
   const params = [];
   if (filters.fromIso && dateColumn) { parts.push(`${dateColumn} >= ?`); params.push(filters.fromIso); }
@@ -44,6 +45,7 @@ function whereFrom(filters, { dateColumn = null, sourceColumn = null, campaignCo
     params.push(filters.source, filters.source);
   }
   if (filters.campaignId && campaignColumn) { parts.push(`${campaignColumn} = ?`); params.push(filters.campaignId); }
+  if (excludeTestOrgs) parts.push(`organization_id NOT IN (${TEST_ORG_ID_SUBQUERY})`);
   return { clause: parts.length ? ` AND ${parts.join(" AND ")}` : "", where: parts.length ? ` WHERE ${parts.join(" AND ")}` : "", params };
 }
 
@@ -392,8 +394,8 @@ export async function handleAdminDashboard(request, env) {
       FROM send_queue WHERE 1=1${s.clause} GROUP BY COALESCE(provider, 'resend') ORDER BY total DESC`, s.params),
     all(db, "SELECT day, count FROM daily_send_totals ORDER BY day DESC LIMIT 14"),
     all(db, `SELECT event_type, COALESCE(classification, 'unknown') AS classification, COUNT(*) AS total FROM inbound_emails WHERE 1=1${i.clause} GROUP BY event_type, classification`, i.params),
-    all(db, "SELECT status, COUNT(*) AS total FROM growth_campaigns GROUP BY status ORDER BY total DESC"),
-    all(db, "SELECT status, COUNT(*) AS total FROM campaign_messages GROUP BY status ORDER BY total DESC"),
+    all(db, "SELECT status, COUNT(*) AS total FROM growth_campaigns WHERE organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ") GROUP BY status ORDER BY total DESC"),
+    all(db, "SELECT status, COUNT(*) AS total FROM campaign_messages WHERE organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ") GROUP BY status ORDER BY total DESC"),
     first(db, `SELECT COUNT(*) AS total,
       SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
       SUM(CASE WHEN status = 'completed' THEN amount_minor ELSE 0 END) AS revenueMinor,

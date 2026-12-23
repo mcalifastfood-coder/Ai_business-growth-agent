@@ -32,7 +32,7 @@ function publicFooter() {
     <a href="/contact">Contact &amp; support</a>
     <a href="/login">Sign in</a>
   </div>
-  <p>AI Business Growth Agent helps teams find better leads, understand their needs, and turn qualified conversations into growth. It does not promise or guarantee leads, sales, or revenue. AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Email delivery for account emails depends on operator configuration. The Founding 100 annual offer is USD 149 one-time for 365 days, limited to the first 100 verified companies, with checkout through Polar and automatic activation after payment confirmation. Outreach sending is disabled.</p>
+  <p>AI Business Growth Agent helps teams find better leads, understand their needs, and turn qualified conversations into growth. It does not promise or guarantee leads, sales, or revenue. AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Email delivery for account emails depends on operator configuration. The Founding 100 annual offer is USD 149 one-time for 365 days, limited to the first 100 verified companies, with checkout through Polar and automatic activation after payment confirmation. Outreach sending runs only for verified, permitted addresses within the global 100 emails/day ceiling.</p>
   <p>&copy; 2026 AI Business Growth Agent. All rights reserved.</p>
 </div></footer>`;
 }
@@ -107,15 +107,11 @@ function landingBody(env, request) {
   <p class="eyebrow">AI Business Growth Agent</p>
   <h1>Get 6 AI Agents That Find, Verify, and Pitch Your B2B Prospects — Automatically.</h1>
   <p class="lead">ScaleFlow discovers real B2B companies, verifies decision-maker emails, qualifies leads, drafts personalized outreach, and manages follow-ups from one autonomous workspace.</p>
-  <div class="meta-proof-box" id="meta-proof" style="margin:16px 0;padding:16px;border:1px solid #3f7bff;border-radius:8px;background:#f5f8ff">
-    <strong>You are experiencing ScaleFlow right now.</strong>
-    <p>This exact website reached you because ScaleFlow's 6 AI agents discovered your company from public data, verified your contact details, qualified your business fit, and generated this outreach automatically. Now you can use the same engine for your own growth.</p>
-  </div>
   <div class="actions">
-    <a class="btn" href="${buyHref}">Claim Founding 100 Access — $149 One-Time</a>
-    <a class="btn btn-secondary" href="#meta-proof">See How This Engine Works ↓</a>
+    <a class="btn" href="${buyHref}">Claim Founding 100 ($149 for 365 days)</a>
+    <a class="btn btn-secondary" href="#meta-proof-detail">See How This Engine Works ↓</a>
   </div>
-  <p class="muted small" style="margin-top:18px">B2B market research and prospect organization. AI-assisted drafting with mandatory human approval. Manual review required before any message is sent. No guaranteed leads, sales, or revenue. Outreach sending is disabled. AI agents run on Cloudflare Workers AI when the deployment binding is enabled, and every draft needs your review. Founding 100 annual access is USD 149 one-time for 365 days with Polar checkout.</p>
+  <p class="muted small" style="margin-top:18px">B2B market research and prospect organization. AI-assisted drafting with mandatory human approval until you enable auto-send. No guaranteed leads, sales, or revenue. Outreach sending is enabled only for verified, permitted addresses within the global 100 emails/day ceiling. AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Founding 100 annual access is USD 149 one-time for 365 days with Polar checkout.</p>
 </div></section>
 
 <section class="section" id="meta-proof-detail"><div class="container">
@@ -142,7 +138,6 @@ function landingBody(env, request) {
 <section class="section" id="pricing"><div class="container">
   <div class="section-head"><h2>Founding 100 Offer — Lock 365 Days Before Price Changes</h2><p class="muted">${billingStatus(env).message}</p></div>
   ${foundingOfferCard(env, request)}
-  <div class="grid grid-3" style="margin-top:16px">${planCards()}</div>
   <p class="muted small" style="margin-top:16px">Monthly plan prices are reference limits, not an active monthly billing offer. New workspaces start on Starter limits. See <a href="/pricing">pricing details</a>.</p>
 </div></section>
 
@@ -178,21 +173,10 @@ function landingBody(env, request) {
   </div>
 </div></section>
 
-<section class="section" id="faq"><div class="container">
-  <div class="section-head"><h2>Frequently Asked Questions</h2></div>
-  <div class="prose">
-    <details open><summary>Why is Founding 100 priced at $149?</summary><p>The first 100 verified companies lock 365 days of full access for a one-time $149 payment. After the first 100 seats are claimed, standard pricing is $999/month.</p></details>
-    <details><summary>Is there an automatic renewal?</summary><p>No. Founding 100 is a one-time payment for 365 days. There is no automatic recurring charge on this offer.</p></details>
-    <details><summary>What happens right after I pay?</summary><p>Polar verifies your payment securely and activates your ScaleFlow workspace automatically for 365 days.</p></details>
-    <details><summary>How does ScaleFlow avoid spam and compliance issues?</summary><p>Every campaign enforces a global 100 emails/day ceiling, verifies email validity, includes a lawful-basis notice, provides one-click unsubscribe links, and stops follow-ups immediately on reply or opt-out.</p></details>
-    <details><summary>Can I control or pause outreach?</summary><p>Yes. You have access to Training Mode, Auto-Send controls, daily limits, and a one-click Panic Button to stop all sending immediately.</p></details>
-  </div>
-</div></section>
-
 <section class="section" id="final-cta"><div class="container" style="text-align:center">
   <h2>Claim One of the Last Founding 100 Seats at $149</h2>
   <p class="lead">Lock 365 days of autonomous B2B prospect discovery, verification, personalization, and compliant follow-up before regular $999/month pricing begins.</p>
-  <div class="actions" style="justify-content:center"><a class="btn" href="${buyHref}">Get Founding 100 Access — $149 One-Time</a></div>
+  <div class="actions" style="justify-content:center"><a class="btn" href="${buyHref}">Claim Your Founding 100 Seat — $149 One-Time</a></div>
 </div></section>`;
 }
 

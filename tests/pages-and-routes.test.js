@@ -24,9 +24,6 @@ test("public marketing pages include features, workflow, pricing, FAQ, legal, co
   assert.match(html, /href="\/privacy"/);
   assert.match(html, /href="\/terms"/);
   assert.match(html, /href="\/contact"/);
-  assert.match(html, /\$49/);
-  assert.match(html, /\$99/);
-  assert.match(html, /\$499/);
   assert.match(html, /does not promise or guarantee leads, sales, or revenue/i);
   assert.match(html, /Founding 100 annual access/);
   assert.match(html, /\$149/);
@@ -35,7 +32,7 @@ test("public marketing pages include features, workflow, pricing, FAQ, legal, co
   assert.match(html, /first 100/i);
   assert.match(html, /automatic activation/i);
   assert.match(html, /Buy Now/);
-  assert.match(html, /Sending is disabled|no outreach is sent/i);
+  assert.match(html, /verified, permitted addresses/i);
   assert.match(landing.headers.get("content-security-policy"), /default-src 'none'/);
   assert.match(landing.headers.get("content-security-policy"), /frame-ancestors 'none'/);
   assert.match(landing.headers.get("content-security-policy"), /script-src 'self'/);

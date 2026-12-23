@@ -8,6 +8,9 @@ import { requireSession } from "../session-guard.js";
 import { aiStatus } from "../ai-client.js";
 import { billingStatus } from "../plan-catalog.js";
 
+const TEST_ORG_NAME_FILTER = "lower(name) LIKE '%gm live e2e%'";
+const TEST_ORG_ID_SUBQUERY = "SELECT id FROM organizations WHERE lower(name) LIKE '%gm live e2e%'";
+
 const REQUIRED_TABLES = [
   "users", "organizations", "organization_memberships", "organization_invitations", "auth_sessions",
   "prospects", "growth_campaigns", "campaign_messages", "follow_up_tasks", "suppressions", "audit_logs",
@@ -48,18 +51,18 @@ export async function handleAdminOverview(request, env) {
   const [counts, activeSessions, auditCount, tables, usageRows, flags, email] = await Promise.all([
     env.DB.prepare(`
       SELECT
-        (SELECT COUNT(*) FROM users) AS users,
-        (SELECT COUNT(*) FROM organizations) AS organizations,
-        (SELECT COUNT(*) FROM organization_memberships) AS memberships,
-        (SELECT COUNT(*) FROM prospects) AS prospects,
-        (SELECT COUNT(*) FROM growth_campaigns) AS campaigns,
-        (SELECT COUNT(*) FROM campaign_messages) AS campaignMessages,
-        (SELECT COUNT(*) FROM follow_up_tasks) AS tasks,
-        (SELECT COUNT(*) FROM suppressions) AS suppressions,
-        (SELECT COUNT(*) FROM prospect_activities WHERE type = 'incoming_reply') AS replies,
-        (SELECT COUNT(*) FROM founding_offer_payments WHERE status = 'completed') AS foundingPaid,
-        (SELECT COUNT(*) FROM founding_offer_payments WHERE status = 'review') AS foundingClaims,
-        (SELECT COUNT(*) FROM ai_workflows) AS aiWorkflows,
+        (SELECT COUNT(*) FROM users WHERE lower(email) NOT LIKE '%gm-live%' AND lower(email) NOT LIKE '%gm live%') AS users,
+        (SELECT COUNT(*) FROM organizations WHERE NOT (${TEST_ORG_NAME_FILTER})) AS organizations,
+        (SELECT COUNT(*) FROM organization_memberships WHERE organization_id NOT IN (${TEST_ORG_ID_SUBQUERY})) AS memberships,
+        (SELECT COUNT(*) FROM prospects WHERE organization_id NOT IN (${TEST_ORG_ID_SUBQUERY})) AS prospects,
+        (SELECT COUNT(*) FROM growth_campaigns WHERE organization_id NOT IN (${TEST_ORG_ID_SUBQUERY})) AS campaigns,
+        (SELECT COUNT(*) FROM campaign_messages WHERE organization_id NOT IN (${TEST_ORG_ID_SUBQUERY})) AS campaignMessages,
+        (SELECT COUNT(*) FROM follow_up_tasks WHERE organization_id NOT IN (${TEST_ORG_ID_SUBQUERY})) AS tasks,
+        (SELECT COUNT(*) FROM suppressions WHERE organization_id NOT IN (${TEST_ORG_ID_SUBQUERY})) AS suppressions,
+        (SELECT COUNT(*) FROM prospect_activities WHERE type = 'incoming_reply' AND organization_id NOT IN (${TEST_ORG_ID_SUBQUERY})) AS replies,
+        (SELECT COUNT(*) FROM founding_offer_payments WHERE status = 'completed' AND organization_id NOT IN (${TEST_ORG_ID_SUBQUERY})) AS foundingPaid,
+        (SELECT COUNT(*) FROM founding_offer_payments WHERE status = 'review' AND organization_id NOT IN (${TEST_ORG_ID_SUBQUERY})) AS foundingClaims,
+        (SELECT COUNT(*) FROM ai_workflows WHERE organization_id NOT IN (${TEST_ORG_ID_SUBQUERY})) AS aiWorkflows,
         (SELECT COUNT(*) FROM ai_agent_runs) AS aiRuns
     `).first(),
     env.DB.prepare("SELECT COUNT(*) AS total FROM auth_sessions WHERE revoked_at IS NULL AND expires_at > ?").bind(nowIso).first(),
@@ -405,7 +408,7 @@ export async function handleAdminAnalytics(request, env) {
   const nowIso = new Date().toISOString();
   const month = utcMonth();
   const [counts, byOrg, sendByStatus, replies] = await Promise.all([
-    env.DB.prepare("SELECT (SELECT COUNT(*) FROM prospects) AS prospects, (SELECT COUNT(*) FROM prospects WHERE contact_permitted = 1) AS permittedProspects, (SELECT COUNT(*) FROM discovered_prospects) AS discovered, (SELECT COUNT(*) FROM discovered_prospects WHERE verification_status = 'imported') AS imported, (SELECT COUNT(*) FROM growth_campaigns) AS campaigns, (SELECT COUNT(*) FROM campaign_messages) AS messages, (SELECT COUNT(*) FROM send_queue) AS queuedTotal, (SELECT COUNT(*) FROM send_queue WHERE status = 'sent') AS sent, (SELECT COUNT(*) FROM send_queue WHERE status = 'failed') AS failed, (SELECT COUNT(*) FROM follow_up_tasks) AS followUps, (SELECT COUNT(*) FROM prospect_activities WHERE type IN ('incoming_reply','reply')) AS replies, (SELECT COUNT(*) FROM suppressions) AS suppressions").first(),
+    env.DB.prepare("SELECT (SELECT COUNT(*) FROM prospects WHERE organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ")) AS prospects, (SELECT COUNT(*) FROM prospects WHERE contact_permitted = 1 AND organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ")) AS permittedProspects, (SELECT COUNT(*) FROM discovered_prospects WHERE organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ")) AS discovered, (SELECT COUNT(*) FROM discovered_prospects WHERE verification_status = 'imported' AND organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ")) AS imported, (SELECT COUNT(*) FROM growth_campaigns WHERE organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ")) AS campaigns, (SELECT COUNT(*) FROM campaign_messages WHERE organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ")) AS messages, (SELECT COUNT(*) FROM send_queue WHERE organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ")) AS queuedTotal, (SELECT COUNT(*) FROM send_queue WHERE status = 'sent' AND organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ")) AS sent, (SELECT COUNT(*) FROM send_queue WHERE status = 'failed' AND organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ")) AS failed, (SELECT COUNT(*) FROM follow_up_tasks WHERE organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ")) AS followUps, (SELECT COUNT(*) FROM prospect_activities WHERE type IN ('incoming_reply','reply') AND organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ")) AS replies, (SELECT COUNT(*) FROM suppressions WHERE organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ")) AS suppressions").first(),
     env.DB.prepare("SELECT organization_id, COUNT(*) AS n FROM prospects GROUP BY organization_id").all(),
     env.DB.prepare("SELECT status, COUNT(*) AS n FROM send_queue GROUP BY status").all(),
     env.DB.prepare("SELECT COUNT(*) AS n FROM prospect_activities WHERE type IN ('incoming_reply','reply')").first()
@@ -435,13 +438,13 @@ export async function handleAdminAnalytics(request, env) {
 export async function handleAdminAiAgents(request, env) {
   await requireAdmin(request, env);
   const result = await env.DB.prepare(
-    "SELECT agent_key AS agentKey, COUNT(*) AS runs, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed, SUM(estimated_tokens) AS estimatedTokens, AVG(latency_ms) AS avgLatencyMs, MAX(created_at) AS lastRun FROM ai_agent_runs GROUP BY agent_key ORDER BY agent_key"
+    "SELECT agent_key AS agentKey, COUNT(*) AS runs, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed, SUM(estimated_tokens) AS estimatedTokens, AVG(latency_ms) AS avgLatencyMs, MAX(created_at) AS lastRun FROM ai_agent_runs WHERE organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ") GROUP BY agent_key ORDER BY agent_key"
   ).all();
   const workflows = await env.DB.prepare(
     "SELECT status, COUNT(*) AS n FROM ai_workflows GROUP BY status"
   ).all();
   const discovery = await env.DB.prepare(
-    "SELECT status, COUNT(*) AS n FROM discovery_runs GROUP BY status"
+    "SELECT status, COUNT(*) AS n FROM discovery_runs WHERE organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ") GROUP BY status"
   ).all();
   let managerStatuses = { results: [] };
   let recentManager = { results: [] };
@@ -463,11 +466,11 @@ export async function handleAdminAiAgents(request, env) {
   // Operational counters for pipeline stages that do not have a dedicated
   // ai_agent_runs row but still run inside the discovery/outreach pipeline.
   let sendingRuns = 0, inboxRuns = 0, discoveryRunsCompleted = 0, reportRuns = 0, workflowRuns = 0;
-  try { sendingRuns = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM send_queue WHERE status = 'sent'").first())?.c ?? 0); } catch { /* ignore */ }
-  try { inboxRuns = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM inbound_emails").first())?.c ?? 0); } catch { /* ignore */ }
-  try { discoveryRunsCompleted = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM discovery_runs WHERE status = 'completed'").first())?.c ?? 0); } catch { /* ignore */ }
-  try { reportRuns = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM growth_reports").first())?.c ?? 0); } catch { /* ignore */ }
-  try { workflowRuns = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM ai_workflows").first())?.c ?? 0); } catch { /* ignore */ }
+  try { sendingRuns = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM send_queue WHERE status = 'sent' AND organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ")").first())?.c ?? 0); } catch { /* ignore */ }
+  try { inboxRuns = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM inbound_emails WHERE organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ")").first())?.c ?? 0); } catch { /* ignore */ }
+  try { discoveryRunsCompleted = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM discovery_runs WHERE status = 'completed' AND organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ")").first())?.c ?? 0); } catch { /* ignore */ }
+  try { reportRuns = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM growth_reports WHERE organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ")").first())?.c ?? 0); } catch { /* ignore */ }
+  try { workflowRuns = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM ai_workflows WHERE organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ")").first())?.c ?? 0); } catch { /* ignore */ }
   const extraRuns = {
     discovery_agent: discoveryRunsCompleted,
     verification_agent: rows.find((r) => r.agentKey === "data_extraction")?.runs ?? 0,
