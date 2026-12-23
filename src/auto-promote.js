@@ -63,7 +63,7 @@ export async function runAutoPromote(env, { now = new Date(), fetchImpl = fetch 
 
     // Find eligible prospects.
     const eligible = await db.prepare(`
-      SELECT p.id, p.company, p.contact_name, p.email, p.need_summary
+      SELECT p.id, p.company, p.contact_name, p.email, p.website, p.industry, p.country, p.need_summary
       FROM prospects p
       LEFT JOIN suppressions s ON s.organization_id = p.organization_id AND s.email = lower(p.email)
       WHERE p.organization_id = ? AND p.contact_permitted = 1
@@ -83,12 +83,26 @@ export async function runAutoPromote(env, { now = new Date(), fetchImpl = fetch 
     const drafts = [];
     const excluded = [];
     for (const lead of leads) {
+      let siteHighlights = null;
+      if (lead.website) {
+        try {
+          const res = await fetchImpl(lead.website, { signal: AbortSignal.timeout(5000) });
+          const html = await res.text();
+          const text = html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+          const m = text.match(/Content Creation[^.]{0,140}/i) || text.match(/(?:services?|solutions?|platform)[^.]{0,140}/i);
+          siteHighlights = m ? m[0].trim() : null;
+        } catch {
+          siteHighlights = null;
+        }
+      }
       try {
         const draft = createCampaignDraft({
-          prospect: { company: lead.company, contactName: lead.contact_name, contactEmail: lead.email },
+          prospect: { company: lead.company, contactName: lead.contact_name, contactEmail: lead.email, displayName: lead.company },
           observedNeed: lead.need_summary,
           valueProposition,
-          callToAction
+          callToAction,
+          siteHighlights,
+          baseUrl: "https://ai-business-growth-agent.mcali-fastfood1.workers.dev"
         });
         drafts.push({ lead, draft });
       } catch (e) {
