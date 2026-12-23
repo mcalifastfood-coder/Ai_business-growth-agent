@@ -28,7 +28,7 @@ export function quickenrichConfigured(env) {
 export function quickenrichBaseUrl(env = {}) {
   const raw = typeof env?.QUICKENRICH_API_BASE === "string" && env.QUICKENRICH_API_BASE.trim()
     ? env.QUICKENRICH_API_BASE.trim()
-    : "https://quickenrich.io";
+    : "https://app.quickenrich.io";
   return raw.replace(/\/+$/, "");
 }
 
@@ -104,7 +104,8 @@ export async function searchQuickEnrichContacts({
   const titleList = Array.isArray(titles) ? titles : String(titles || "").split(",");
   const titleText = titleList.map((t) => String(t).trim()).filter(Boolean).slice(0, 12).join(",");
   if (titleText) params.set("title", titleText);
-  params.set("has_email", "true");
+  // Laravel boolean query param: 1/0 is accepted by the QuickEnrich API.
+  params.set("has_email", "1");
   params.set("page", "1");
   const response = await fetchJson(
     fetchImpl,

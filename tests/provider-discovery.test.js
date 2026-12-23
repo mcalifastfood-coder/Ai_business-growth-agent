@@ -79,7 +79,7 @@ function providerFetch() {
         { title: "Dune Consulting", website: "https://dune-consulting.example", placeId: "ap_dune", emails: ["hello@dune-consulting.example"], totalScore: 4.2, reviewsCount: 20, categoryName: "Business consulting" }
       ]);
     }
-    if (url.startsWith("https://quickenrich.io/api/employees/dataset-search")) {
+    if (url.startsWith("https://app.quickenrich.io/api/employees/dataset-search")) {
       const company = new URL(url).searchParams.get("company_url") || "";
       if (company.includes("acme-robotics.example")) {
         return jsonResponse({ data: { results: [{ emp_id: "qe_jane", first_name: "Jane", last_name: "Doe", title: "Founder", email: "jane@acme-robotics.example", employee_count: "51-200", industry: "Robotics", company_url: "https://acme-robotics.example/" }] }, meta: { credits_used: 1 } });
@@ -89,7 +89,7 @@ function providerFetch() {
       }
       return jsonResponse({ data: { results: [] }, meta: { credits_used: 1 } });
     }
-    if (url.startsWith("https://quickenrich.io/api/employees/search")) {
+    if (url.startsWith("https://app.quickenrich.io/api/employees/search")) {
       return jsonResponse({
         data: { emp_id: "qe_sam", first_name: "Sam", last_name: "Lee", title: "Marketing Director", email: "sam@brightline-marketing.example", employee_count: "11-50", industry: "Marketing agency", company_url: "https://brightline-marketing.example/" },
         meta: { credits_used: 1 }

@@ -165,12 +165,12 @@ test("Apify, QuickEnrich and ZeroBounce map real responses without leaking keys"
   const qeKey = "quickenrich_secret_key_101";
   const qeFetch = mockFetch(({ url, method, headers }) => {
     assert.equal(method, "GET");
-    assert.ok(url.startsWith("https://quickenrich.io/api/employees/dataset-search?"));
+    assert.ok(url.startsWith("https://app.quickenrich.io/api/employees/dataset-search?"));
+    assert.equal(new URL(url).searchParams.get("has_email"), "1");
     assert.equal(url.includes(qeKey), false);
     assert.equal(headers.authorization, `Bearer ${qeKey}`);
     const params = new URL(url).searchParams;
     assert.equal(params.get("company_url"), "https://acme-robotics.example/");
-    assert.equal(params.get("has_email"), "true");
     return jsonResponse({
       data: { results: [{ emp_id: "emp_1", first_name: "Jane", last_name: "Doe", title: "Founder", email: "jane@acme-robotics.example", employee_count: "51-200", industry: "Robotics", company_url: "https://acme-robotics.example" }] },
       meta: { credits_used: 1 }
@@ -221,7 +221,7 @@ test("multi-source discovery isolates a failing provider, dedupes and meters usa
       return jsonResponse({ organic: [{ title: "Brightline Marketing | Official Website", link: "https://brightline-marketing.example/", snippet: "agency" }] });
     }
     if (url.startsWith("https://api.apify.com/")) throw new Error("apify_network_down");
-    if (url.startsWith("https://quickenrich.io/")) return jsonResponse({ data: { results: [] } });
+    if (url.startsWith("https://app.quickenrich.io/")) return jsonResponse({ data: { results: [] } });
     return jsonResponse({ error: "unexpected" }, 404);
   });
   const result = await searchCompaniesFromDataProviders({
@@ -294,7 +294,7 @@ test("runDataProviderDiagnostics probes each provider independently and reports 
     if (url.startsWith("https://places.googleapis.com/")) return jsonResponse({ places: [{ id: "p1", displayName: { text: "Diag Co" }, websiteUri: "https://diag.example", businessStatus: "OPERATIONAL" }] });
     if (url === "https://google.serper.dev/search") return jsonResponse({ organic: [{ title: "Diag Co", link: "https://diag.example/" }] });
     if (url.startsWith("https://api.apify.com/")) return jsonResponse([{ title: "Diag Cafe", website: "https://diag-cafe.example" }]);
-    if (url.startsWith("https://quickenrich.io/")) return jsonResponse({ data: { results: [{ first_name: "Diag", last_name: "Person", title: "CEO", email: "diag@stripe.com" }] } });
+    if (url.startsWith("https://app.quickenrich.io/")) return jsonResponse({ data: { results: [{ first_name: "Diag", last_name: "Person", title: "CEO", email: "diag@stripe.com" }] } });
     if (url === "https://api.zerobounce.net/v2/validate") return jsonResponse({ status: "valid", sub_status: "" });
     return jsonResponse({ error: "unexpected" }, 404);
   });
@@ -318,7 +318,7 @@ test("runDataProviderDiagnostics probes each provider independently and reports 
       if (url.startsWith("https://places.googleapis.com/")) return jsonResponse({ error: "denied" }, 403);
       if (url === "https://google.serper.dev/search") return jsonResponse({ organic: [] });
       if (url.startsWith("https://api.apify.com/")) return jsonResponse([]);
-      if (url.startsWith("https://quickenrich.io/")) return jsonResponse({ data: { results: [] } });
+      if (url.startsWith("https://app.quickenrich.io/")) return jsonResponse({ data: { results: [] } });
       if (url === "https://api.zerobounce.net/v2/validate") return jsonResponse({ status: "invalid", sub_status: "mailbox_not_found" });
       return jsonResponse({}, 404);
     })
