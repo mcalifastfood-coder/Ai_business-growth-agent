@@ -10,6 +10,10 @@ const WORKFLOW_REF = REPOSITORY + "/.github/workflows/scaleflow-general-manager.
 const COMMAND_NAME = "compare_us_staffing_msp";
 const MAX_AGE_MS = 15 * 60 * 1000;
 
+export function extractBearerToken(authorization) {
+  return typeof authorization === "string" ? authorization.replace(/^Bearer\\s+/i, "").trim() : "";
+}
+
 function decodeBase64Url(value) {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
   const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
