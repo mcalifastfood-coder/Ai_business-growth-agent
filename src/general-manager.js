@@ -164,11 +164,35 @@ export async function handleGithubCommandStatus(request, env, commandId) {
  * Discovery records are retained for analysis but are NOT imported into sales leads.
  * This function never sends email, starts campaigns, spends money, or deploys code.
  */
+function readCommandCheckpoint(value) {
+  if (typeof value !== "string" || !value) return { version: 1, discoveries: [], agentResults: [] };
+  try {
+    const parsed = JSON.parse(value);
+    if (parsed?.version !== 1 || !Array.isArray(parsed.discoveries) || !Array.isArray(parsed.agentResults)) {
+      return { version: 1, discoveries: [], agentResults: [] };
+    }
+    return parsed;
+  } catch {
+    return { version: 1, discoveries: [], agentResults: [] };
+  }
+}
+
+async function saveCommandCheckpoint(db, commandId, checkpoint) {
+  await db.prepare(
+    "UPDATE general_manager_commands SET status = 'running', result_json = ?, updated_at = ? WHERE id = ? AND status <> 'completed'"
+  ).bind(JSON.stringify(checkpoint), new Date().toISOString(), commandId).run();
+}
+
+/**
+ * Execute the allowlisted, no-send General Manager comparison command.
+ * Each sector and specialist result is checkpointed in D1 so queue retries
+ * resume from completed work rather than repeating discovery or model calls.
+ */
 export async function executeGeneralManagerCommand(env, commandId) {
   const db = env?.DB;
   if (!db) throw new Error("database_not_configured");
   const command = await db.prepare(
-    "SELECT id, command, status FROM general_manager_commands WHERE id = ? LIMIT 1"
+    "SELECT id, command, status, result_json FROM general_manager_commands WHERE id = ? LIMIT 1"
   ).bind(commandId).first();
   if (!command) throw new Error("command_not_found");
   if (command.status === "completed") return { ok: true, duplicate: true, status: "completed" };
@@ -182,16 +206,18 @@ export async function executeGeneralManagerCommand(env, commandId) {
   ).bind(env.SCALEFLOW_OWNER_ORGANIZATION_ID).first();
   if (!owner?.organization_id || !owner?.owner_user_id) throw new Error("owner_organization_not_found");
 
+  const startedAt = new Date().toISOString();
   await db.prepare(
-    "UPDATE general_manager_commands SET status = 'running', started_at = ?, updated_at = ? WHERE id = ? AND status IN ('queued','running')"
-  ).bind(new Date().toISOString(), new Date().toISOString(), commandId).run();
+    "UPDATE general_manager_commands SET status = 'running', started_at = COALESCE(started_at, ?), updated_at = ? WHERE id = ? AND status IN ('queued','running','failed')"
+  ).bind(startedAt, startedAt, commandId).run();
 
+  const checkpoint = readCommandCheckpoint(command.result_json);
   const sectors = [
     { key: "staffing_recruitment", industry: "staffing", limit: 10 },
     { key: "msp_it_services", industry: "information technology", limit: 10 }
   ];
-  const discoveries = [];
   for (const sector of sectors) {
+    if (checkpoint.discoveries.some((item) => item.sector === sector.key)) continue;
     const result = await runProspectDiscovery({
       env,
       organizationId: owner.organization_id,
@@ -203,12 +229,7 @@ export async function executeGeneralManagerCommand(env, commandId) {
       triggerSource: "github_general_manager",
       maxContactPages: 10
     });
-    discoveries.push({ sector: sector.key, ...result, records: result.records });
-  }
-
-  const sectorEvidence = discoveries.map(({ sector, records = [] }) => ({
-    sector,
-    records: records
+    const records = (Array.isArray(result.records) ? result.records : [])
       .filter((record) => record?.verificationStatus === "qualified" && record.companyName && record.website && record.sourceUrl)
       .slice(0, 10)
       .map((record) => ({
@@ -228,12 +249,28 @@ export async function executeGeneralManagerCommand(env, commandId) {
         score: record.score,
         scoreBand: record.scoreBand,
         enrichment: record.enrichment
-      }))
-  }));
+      }));
+    checkpoint.discoveries.push({
+      sector: sector.key,
+      runId: result.runId,
+      source: result.source,
+      fetchedCount: result.fetchedCount,
+      matchedCount: result.matchedCount,
+      evaluatedCount: result.evaluatedCount,
+      acceptedCount: result.acceptedCount,
+      rejectedCount: result.rejectedCount,
+      importedCount: result.importedCount,
+      quotaDeferred: result.quotaDeferred,
+      records
+    });
+    await saveCommandCheckpoint(db, commandId, checkpoint);
+  }
+
+  const sectorEvidence = checkpoint.discoveries.map(({ sector, records = [] }) => ({ sector, records }));
   const snapshot = await buildWorkspaceSnapshot(db, owner.organization_id);
-  const prior = {};
-  const agentResults = [];
+  const prior = Object.fromEntries(checkpoint.agentResults.map((item) => [item.agentKey, item.output]));
   for (const agentKey of WORKFLOW_AGENT_KEYS) {
+    if (checkpoint.agentResults.some((item) => item.agentKey === agentKey)) continue;
     const result = await runAgent(env, {
       organizationId: owner.organization_id,
       userId: owner.owner_user_id,
@@ -243,23 +280,25 @@ export async function executeGeneralManagerCommand(env, commandId) {
         goal: "Compare US Staffing & Recruitment agencies with US MSP / IT Services businesses for data-led B2B acquisition. Use the supplied company evidence to distinguish real sector signals from assumptions. Create only human-reviewed draft recommendations; no outreach.",
         snapshot: {
           ...snapshot,
-          verticalComparison: discoveries.map(({ sector, fetchedCount, matchedCount, evaluatedCount, acceptedCount, rejectedCount }) => ({ sector, fetchedCount, matchedCount, evaluatedCount, acceptedCount, rejectedCount })),
+          verticalComparison: checkpoint.discoveries.map(({ sector, fetchedCount, matchedCount, evaluatedCount, acceptedCount, rejectedCount }) => ({ sector, fetchedCount, matchedCount, evaluatedCount, acceptedCount, rejectedCount })),
           sectorEvidence
         },
         prior
       }
     });
+    const saved = { agentKey, output: result.output, usage: result.usage };
+    checkpoint.agentResults.push(saved);
     prior[agentKey] = result.output;
-    agentResults.push({ agentKey, output: result.output, usage: result.usage });
+    await saveCommandCheckpoint(db, commandId, checkpoint);
   }
 
   const output = {
     commandId,
     market: "US",
-    sectors: discoveries.map(({ sector, runId, source, fetchedCount, matchedCount, evaluatedCount, acceptedCount, rejectedCount, importedCount, quotaDeferred }) => ({
+    sectors: checkpoint.discoveries.map(({ sector, runId, source, fetchedCount, matchedCount, evaluatedCount, acceptedCount, rejectedCount, importedCount, quotaDeferred }) => ({
       sector, runId, source, fetchedCount, matchedCount, evaluatedCount, acceptedCount, rejectedCount, importedCount, quotaDeferred
     })),
-    agents: agentResults,
+    agents: checkpoint.agentResults,
     sectorEvidence,
     safety: {
       leadsImported: 0,
