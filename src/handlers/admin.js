@@ -460,14 +460,35 @@ export async function handleAdminAiAgents(request, env) {
     avgLatencyMs: Math.round(Number(r.avgLatencyMs ?? 0)),
     lastRun: r.lastRun ?? null
   }));
+  // Operational counters for pipeline stages that do not have a dedicated
+  // ai_agent_runs row but still run inside the discovery/outreach pipeline.
+  let sendingRuns = 0, inboxRuns = 0, discoveryRunsCompleted = 0, reportRuns = 0, workflowRuns = 0;
+  try { sendingRuns = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM send_queue WHERE status = 'sent'").first())?.c ?? 0); } catch { /* ignore */ }
+  try { inboxRuns = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM inbound_emails").first())?.c ?? 0); } catch { /* ignore */ }
+  try { discoveryRunsCompleted = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM discovery_runs WHERE status = 'completed'").first())?.c ?? 0); } catch { /* ignore */ }
+  try { reportRuns = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM growth_reports").first())?.c ?? 0); } catch { /* ignore */ }
+  try { workflowRuns = Number((await env.DB.prepare("SELECT COUNT(*) AS c FROM ai_workflows").first())?.c ?? 0); } catch { /* ignore */ }
+  const extraRuns = {
+    discovery_agent: discoveryRunsCompleted,
+    verification_agent: rows.find((r) => r.agentKey === "data_extraction")?.runs ?? 0,
+    qualification_agent: rows.find((r) => r.agentKey === "growth_strategy")?.runs ?? 0,
+    personalization_agent: rows.find((r) => r.agentKey === "campaign_copywriter")?.runs ?? 0,
+    sending_agent: sendingRuns,
+    inbox_agent: inboxRuns,
+    follow_up_agent: rows.find((r) => r.agentKey === "followup_analyst")?.runs ?? 0,
+    analytics_agent: reportRuns,
+    supervisor_orchestrator: workflowRuns || (rows.find((r) => r.agentKey === "general_manager")?.runs ?? 0)
+  };
   return json({
     agents: agentNames.map((name) => {
       const key = name.toLowerCase().replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "");
       const match = rows.find((r) => r.agentKey === key || r.agentKey.includes(key.split("_")[0]));
+      const extra = Object.prototype.hasOwnProperty.call(extraRuns, key) ? extraRuns[key] : null;
+      const runs = match ? match.runs : (extra ?? 0);
       return {
         name,
-        status: match ? (match.failed > 0 && match.failed === match.runs ? "failing" : "active") : "idle",
-        runs: match ? match.runs : 0,
+        status: (match || (extra ?? 0) > 0) ? ((match && match.failed > 0 && match.failed === match.runs) ? "failing" : "active") : "idle",
+        runs,
         failed: match ? match.failed : 0,
         estimatedTokens: match ? match.estimatedTokens : 0,
         avgLatencyMs: match ? match.avgLatencyMs : 0,

@@ -218,29 +218,34 @@ export async function fetchWikidataCompanies({ country, limit = 10, fetchImpl = 
   ];
   let bindings = null;
   let lastFailure = "unreachable";
-  for (const url of endpoints) {
-    let response;
-    try {
-      response = await fetchWithTimeout(fetchImpl, url, { method: "GET", headers }, timeoutMs);
-    } catch {
-      lastFailure = "unreachable";
-      continue;
-    }
-    if (!response || !response.ok) {
-      lastFailure = `status_${response?.status ?? "unknown"}`;
-      continue;
-    }
-    let data;
-    try { data = await response.json(); } catch {
+  // Retry with a short backoff so a transient Wikidata/QLever timeout does not
+  // fail the whole discovery run on the first attempt.
+  for (let attempt = 0; attempt < 2 && bindings === null; attempt += 1) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 400));
+    for (const url of endpoints) {
+      let response;
+      try {
+        response = await fetchWithTimeout(fetchImpl, url, { method: "GET", headers }, timeoutMs);
+      } catch {
+        lastFailure = "unreachable";
+        continue;
+      }
+      if (!response || !response.ok) {
+        lastFailure = `status_${response?.status ?? "unknown"}`;
+        continue;
+      }
+      let data;
+      try { data = await response.json(); } catch {
+        lastFailure = "invalid_response";
+        continue;
+      }
+      const rows = data?.results?.bindings;
+      if (Array.isArray(rows)) {
+        bindings = rows;
+        break;
+      }
       lastFailure = "invalid_response";
-      continue;
     }
-    const rows = data?.results?.bindings;
-    if (Array.isArray(rows)) {
-      bindings = rows;
-      break;
-    }
-    lastFailure = "invalid_response";
   }
   if (bindings === null) {
     if (lastFailure === "invalid_response") {

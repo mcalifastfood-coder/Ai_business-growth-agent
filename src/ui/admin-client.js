@@ -170,7 +170,7 @@ export const ADMIN_JS = String.raw`
           '<div class="grid grid-2"><section class="panel"><h3>System health</h3><ul class="list">' +
           "<li>Database: <strong>" + esc(data.system.database) + "</strong></li><li>KV: <strong>" + esc(data.system.kv) + "</strong></li>" +
           "<li>Durable agent: <strong>" + esc(data.system.durableAgent) + "</strong></li><li>Schema: <strong>" + esc(data.system.schema) + "</strong>" + (data.system.missingTables.length ? " (" + esc(data.system.missingTables.join(", ")) + ")" : "") + "</li>" +
-          "<li>Outreach pause: <strong>" + (data.controls.outreachPaused ? "paused" : "active") + "</strong></li><li>Background jobs: <strong>" + (data.controls.jobsPaused ? "paused" : "active") + "</strong></li></ul></section>" +
+          "<li>Global Pause Switch: <strong>" + (data.controls.outreachPaused ? "Armed" : "Not Paused") + "</strong></li><li>Background jobs: <strong>" + (data.controls.jobsPaused ? "Armed" : "Not Paused") + "</strong></li></ul></section>" +
           '<section class="panel"><h3>Integrations (status only, no secrets)</h3><ul class="list">' +
           "<li>AI: " + esc(data.integrations.ai) + " (model: " + esc(data.integrations.aiModel) + ")</li><li>Email: " + esc(data.integrations.email) + "</li><li>Payments: " + esc(data.integrations.payments) + "</li><li>Durable agent: " + esc(data.integrations.durableAgent) + "</li></ul>" +
           "<p class=\"muted small\">Usage " + esc(data.usageThisMonth.month) + ": prospects " + data.usageThisMonth.prospects + ", drafts " + data.usageThisMonth.campaignDrafts + ", reports " + data.usageThisMonth.reports + ". Audit events: " + c.auditEvents + ".</p></section></div>";
@@ -279,8 +279,8 @@ export const ADMIN_JS = String.raw`
       } else if (currentTab === "controls") {
         var controls = await adminApi("/api/admin/controls");
         var ctrl = controls.controls;
-        content.innerHTML = '<div class="grid grid-2"><section class="panel"><h3>Pause all outreach</h3><p class="muted">Blocks campaign draft generation, campaign approval, and follow-up actions for every workspace.</p><p>Status: <strong>' + (ctrl.outreachPaused ? "PAUSED" : "ACTIVE") + '</strong></p><button class="btn ' + (ctrl.outreachPaused ? "" : "btn-danger") + '" id="toggle-outreach" type="button">' + (ctrl.outreachPaused ? "Resume outreach" : "Pause all outreach") + "</button></section>" +
-          '<section class="panel"><h3>Pause all background jobs</h3><p class="muted">Blocks the durable operations agent endpoint. Metadata-only queue foundation, no customer data is processed.</p><p>Status: <strong>' + (ctrl.jobsPaused ? "PAUSED" : "ACTIVE") + '</strong></p><button class="btn ' + (ctrl.jobsPaused ? "" : "btn-danger") + '" id="toggle-jobs" type="button">' + (ctrl.jobsPaused ? "Resume background jobs" : "Pause all background jobs") + "</button></section></div>" +
+        content.innerHTML = '<div class="grid grid-2"><section class="panel"><h3>Pause all outreach</h3><p class="muted">Blocks campaign draft generation, campaign approval, and follow-up actions for every workspace.</p><p>Status: <strong>' + (ctrl.outreachPaused ? "Armed" : "Not Paused") + '</strong></p><button class="btn ' + (ctrl.outreachPaused ? "" : "btn-danger") + '" id="toggle-outreach" type="button">' + (ctrl.outreachPaused ? "Resume outreach" : "Pause all outreach") + "</button></section>" +
+          '<section class="panel"><h3>Pause all background jobs</h3><p class="muted">Blocks the durable operations agent endpoint. Metadata-only queue foundation, no customer data is processed.</p><p>Status: <strong>' + (ctrl.jobsPaused ? "Armed" : "Not Paused") + '</strong></p><button class="btn ' + (ctrl.jobsPaused ? "" : "btn-danger") + '" id="toggle-jobs" type="button">' + (ctrl.jobsPaused ? "Resume background jobs" : "Pause all background jobs") + "</button></section></div>" +
           '<p class="muted small" style="margin-top:12px">Every control change is written to the platform audit log. No secret values are ever displayed here.</p>';
         byId("toggle-outreach").addEventListener("click", async function () {
           try { await adminApi("/api/admin/controls", { method: "POST", body: { pauseOutreach: !ctrl.outreachPaused } }); message("Outreach control updated.", "ok"); loadTab(); }
@@ -359,7 +359,7 @@ export const ADMIN_JS = String.raw`
         var st = await adminApi("/api/admin/controls");
         var sctrl = st.controls;
         content.innerHTML = "<h3>Platform settings & controls</h3>" +
-          '<ul class="list"><li>Outreach: <strong>' + (sctrl.outreachPaused ? "PAUSED" : "ACTIVE") + '</strong></li><li>Background jobs: <strong>' + (sctrl.jobsPaused ? "PAUSED" : "ACTIVE") + '</strong></li><li>Controls available: <strong>' + (sctrl.available ? "yes" : "no") + '</strong></li></ul>' +
+          '<ul class="list"><li>Global Pause Switch: <strong>' + (sctrl.outreachPaused ? "Armed" : "Not Paused") + '</strong></li><li>Background jobs: <strong>' + (sctrl.jobsPaused ? "Armed" : "Not Paused") + '</strong></li><li>Controls available: <strong>' + (sctrl.available ? "yes" : "no") + '</strong></li></ul>' +
           '<p class="muted small">Use the Controls tab to toggle outreach and background jobs. No secret values are displayed.</p>';
       }
     } catch (err) {
