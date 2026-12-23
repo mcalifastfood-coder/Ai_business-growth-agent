@@ -637,3 +637,15 @@ Lead Scoring يعتمد على نشاط الشركة وحجمها ومجالها
 - اختبار وصول Gmail/Outlook الفعلي يحتاج حسابات seed مملوكة.
 - تبويب Dashboard في الواجهة لم يُراجع بصريًا.
 - لم يُرسل أي بريد أو حملة ولم تُنفّذ أي عملية دفع حقيقية.
+
+## المرحلة 17 — المدير العام والاستقرار (2026-12-23)
+
+- `src/ai-agents.js`: وكيل `general_manager` يخطط الأمر ويعيّن الوكلاء الستة؛ خطة المدير تمرر إلى كل وكيل.
+- `src/ai-workflow.js`: إنشاء أمر المدير، Pause/Resume/Cancel لسير العمل وأوامر المدير، تجميع النتائج تلقائيًا في `manager_commands.result_json`، Idempotency، استبعاد الموقوف من الاستعادة، تسجيل فشل المدير.
+- `src/handlers/ai.js` + `src/api.js`: `/api/ai/manager/commands` (POST/GET)، `/:id` (GET)، `/:id/pause|resume|cancel` (POST)، و`/api/ai/workflows/:id/pause|cancel`.
+- `src/handlers/prospects.js`: ملخص `manager` في `/api/overview`.
+- `src/handlers/admin.js` + `src/handlers/admin-dashboard.js`: إحصاءات المدير العام والوكلاء وقسم `agents`.
+- `src/ui/app-client.js` + `src/ui/admin-client.js`: نموذج أمر المدير وقائمة الأوامر وتفاصيلها وأزرار Pause/Resume/Cancel، وقسم المدير في لوحة الإدارة (لم يُراجع بصريًا قبل النشر).
+- `migrations/0012_general_manager.sql`: جدول `manager_commands` + عمود `ai_workflows.paused_at` (غير مُطبَّق على D1 البعيد بعد).
+- الاختبارات: `tests/general-manager.test.js` (5/5) — الإجمالي 376/376، `wrangler deploy --dry-run` ناجح.
+- الحالة: جاهز للنشر، بانتظار موافقة المالك. التقرير الكامل: `docs/FINAL_DELIVERY_REPORT.md`.
