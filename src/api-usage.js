@@ -15,7 +15,7 @@
 import { newId } from "./http.js";
 
 export const PROVIDER_KEYS = Object.freeze([
-  "google_places", "serper", "apify", "quickenrich", "zerobounce", "resend"
+  "google_places", "serper", "apify", "quickenrich", "zerobounce", "emailverify", "resend"
 ]);
 
 // Conservative daily call limits used when no env override exists.
@@ -25,6 +25,7 @@ export const DEFAULT_DAILY_LIMITS = Object.freeze({
   apify: 5,
   quickenrich: 50,
   zerobounce: 100,
+  emailverify: 100,
   resend: 100
 });
 
@@ -37,6 +38,7 @@ export const DEFAULT_COST_RATES = Object.freeze({
   apify: 0.004,
   quickenrich: 0.02,
   zerobounce: 0.0008,
+  emailverify: 0.001,
   resend: 0.0004
 });
 

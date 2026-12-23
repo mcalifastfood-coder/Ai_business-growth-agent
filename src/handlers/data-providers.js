@@ -36,7 +36,8 @@ export async function handleDataProvidersStatus(request, env) {
     providers,
     discoveryProviders: DISCOVERY_PROVIDER_IDS,
     configuredDiscoveryProviders: configuredDiscoveryProviderIds(env),
-    emailVerification: providers.find((p) => p.id === "zerobounce")?.configured ? "zerobounce" : "mx_only",
+    emailVerification: providers.find((p) => p.id === "emailverify")?.configured ? "emailverify"
+      : (providers.find((p) => p.id === "zerobounce")?.configured ? "zerobounce" : "mx_only"),
     note: "Provider failures are isolated. Daily budgets fail closed for that provider only. Costs are unit estimates unless configured by the operator."
   });
 }
@@ -47,7 +48,7 @@ export async function handleAdminDataProviderDiagnostics(request, env) {
   let body = {};
   try { body = await readJson(request); } catch { body = {}; }
   const provider = typeof body.provider === "string" && body.provider.trim() ? body.provider.trim() : null;
-  if (provider && !["google_places", "serper", "apify", "quickenrich", "zerobounce"].includes(provider)) {
+  if (provider && !["google_places", "serper", "apify", "quickenrich", "zerobounce", "emailverify"].includes(provider)) {
     throw new ApiError(400, "unsupported_provider", "Unsupported data provider.");
   }
   const result = await runDataProviderDiagnostics({ env, db: env?.DB ?? null, provider, now: new Date() });

@@ -368,8 +368,8 @@ test("provider status endpoints expose configuration without keys and admin diag
   const providers = await client.api("GET", "/api/data-providers");
   assert.equal(providers.status, 200);
   assert.equal(providers.data.emailVerification, "zerobounce");
-  assert.equal(providers.data.providers.length, 5);
-  assert.equal(providers.data.providers.every((p) => p.configured), true);
+  assert.equal(providers.data.providers.length, 6);
+  assert.equal(providers.data.providers.filter((p) => p.id !== "emailverify").every((p) => p.configured), true);
   const serialized = JSON.stringify(providers.data);
   for (const secret of Object.values(KEYS)) assert.equal(serialized.includes(secret), false);
   assert.equal((await new TestClient(env).api("GET", "/api/data-providers")).status, 401);
@@ -390,7 +390,7 @@ test("provider status endpoints expose configuration without keys and admin diag
   assert.equal((await admin.api("POST", "/api/admin/data-providers/diagnostics", { body: {} })).status, 401);
   const diag = await admin.api("POST", "/api/admin/data-providers/diagnostics", { body: {}, headers: key });
   assert.equal(diag.status, 200, JSON.stringify(diag.data));
-  assert.equal(diag.data.results.length, 5);
+  assert.equal(diag.data.results.length, 6);
   assert.equal(diag.data.results.every((r) => r.status === "not_configured" && r.configured === false), true);
   assert.equal((await admin.api("POST", "/api/admin/data-providers/diagnostics", { body: { provider: "nope" }, headers: key })).status, 400);
 });

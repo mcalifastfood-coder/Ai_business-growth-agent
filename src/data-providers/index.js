@@ -34,6 +34,7 @@ import {
 import {
   zerobounceConfigured, zerobounceBaseUrl, validateEmailWithZeroBounce
 } from "./zerobounce.js";
+import { emailverifyConfigured, validateEmailWithEmailVerify } from "./emailverify.js";
 
 export const DISCOVERY_PROVIDER_IDS = Object.freeze(["google_places", "serper", "apify"]);
 
@@ -72,6 +73,11 @@ export function dataProviderStatus(env = {}) {
       id: "zerobounce", name: "ZeroBounce", purpose: "email_verification",
       envKey: "ZEROBOUNCE_API_KEY", configured: zerobounceConfigured(env),
       endpoint: zerobounceBaseUrl(env), license: "ZeroBounce Terms of Service"
+    },
+    {
+      id: "emailverify", name: "EmailVerify.io", purpose: "email_verification",
+      envKey: "EMAILVERIFY_API_KEY", configured: emailverifyConfigured(env),
+      endpoint: "https://app.emailverify.io", license: "EmailVerify.io Terms of Service"
     }
   ];
   return providers.map((p) => ({
@@ -256,6 +262,10 @@ async function probeProvider(id, { env, fetchImpl, now }) {
     const r = await validateEmailWithZeroBounce("valid@example.com", { env, fetchImpl, now });
     return { ok: r.ok, count: r.ok ? 1 : 0, status: r.status, rawStatus: r.rawStatus, subStatus: r.subStatus, errorCode: r.reason, units: 1 };
   }
+  if (id === "emailverify") {
+    const r = await validateEmailWithEmailVerify("valid@example.com", { env, fetchImpl, now });
+    return { ok: r.ok, count: r.ok ? 1 : 0, status: r.status, rawStatus: r.rawStatus, subStatus: r.subStatus, errorCode: r.reason, units: 1 };
+  }
   return { ok: false, count: 0, errorCode: "unsupported_provider", units: 0 };
 }
 
@@ -266,7 +276,7 @@ async function probeProvider(id, { env, fetchImpl, now }) {
 export async function runDataProviderDiagnostics({
   env = {}, db = null, organizationId = null, provider = null, fetchImpl = fetch, now = new Date()
 } = {}) {
-  const all = ["google_places", "serper", "apify", "quickenrich", "zerobounce"];
+  const all = ["google_places", "serper", "apify", "quickenrich", "zerobounce", "emailverify"];
   const ids = provider ? all.filter((id) => id === provider) : all;
   if (provider && ids.length === 0) return { ok: false, errorCode: "unsupported_provider", results: [] };
   const results = [];

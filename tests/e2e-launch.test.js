@@ -129,7 +129,7 @@ test("E2E launch: signup, verify, discover, inspect admin dashboard, export CSV 
   // Provider status never exposes key material.
   const status = await client.api("GET", "/api/data-providers");
   assert.equal(status.status, 200);
-  assert.equal(status.data.providers.every((p) => p.configured === true), true);
+  assert.equal(status.data.providers.filter((p) => p.id !== "emailverify").every((p) => p.configured === true), true);
   const statusText = JSON.stringify(status.data);
   for (const key of Object.values(KEYS)) assert.equal(statusText.includes(key), false);
 

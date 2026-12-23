@@ -420,7 +420,7 @@ export function discoverySourcesStatus(env = {}) {
     sendingEnabled: false,
     dataSources,
     configuredSources: dataSources.filter((source) => source.configured).map((source) => source.id),
-    emailVerification: hasKey(env?.ZEROBOUNCE_API_KEY) ? "zerobounce" : "mx_only",
+    emailVerification: hasKey(env?.EMAILVERIFY_API_KEY) ? "emailverify" : (hasKey(env?.ZEROBOUNCE_API_KEY) ? "zerobounce" : "mx_only"),
     countries: Object.values(DISCOVERY_COUNTRIES).map((country) => ({ code: country.code, name: country.name })),
     maxCompaniesPerRun: MAX_DISCOVERY_LIMIT,
     notes: [

@@ -278,8 +278,8 @@ test("dedupeCandidates merges sources by domain, keeps provenance and provider s
     QUICKENRICH_API_KEY: "secret_qe_value", ZEROBOUNCE_API_KEY: "secret_zb_value"
   };
   const status = dataProviderStatus(env);
-  assert.equal(status.length, 5);
-  assert.equal(status.every((p) => p.configured), true);
+  assert.equal(status.length, 6);
+  assert.equal(status.filter((p) => p.id !== "emailverify").every((p) => p.configured), true);
   const serialized = JSON.stringify(status);
   for (const secret of Object.values(env)) assert.equal(serialized.includes(secret), false);
   assert.equal(dataProviderStatus({}).every((p) => p.configured), false);
@@ -288,7 +288,7 @@ test("dedupeCandidates merges sources by domain, keeps provenance and provider s
 test("runDataProviderDiagnostics probes each provider independently and reports failures safely", async () => {
   const env = createTestEnv({
     GOOGLE_PLACES_API_KEY: "diag_gp_key", SERPER_API_KEY: "diag_serper_key", APIFY_API_TOKEN: "diag_apify_token",
-    QUICKENRICH_API_KEY: "diag_qe_key", ZEROBOUNCE_API_KEY: "diag_zb_key"
+    QUICKENRICH_API_KEY: "diag_qe_key", ZEROBOUNCE_API_KEY: "diag_zb_key", EMAILVERIFY_API_KEY: "diag_ev_key"
   });
   const fetchImpl = mockFetch(({ url }) => {
     if (url.startsWith("https://places.googleapis.com/")) return jsonResponse({ places: [{ id: "p1", displayName: { text: "Diag Co" }, websiteUri: "https://diag.example", businessStatus: "OPERATIONAL" }] });
@@ -296,10 +296,11 @@ test("runDataProviderDiagnostics probes each provider independently and reports 
     if (url.startsWith("https://api.apify.com/")) return jsonResponse([{ title: "Diag Cafe", website: "https://diag-cafe.example" }]);
     if (url.startsWith("https://app.quickenrich.io/")) return jsonResponse({ data: { results: [{ first_name: "Diag", last_name: "Person", title: "CEO", email: "diag@stripe.com" }] } });
     if (url === "https://api.zerobounce.net/v2/validate") return jsonResponse({ status: "valid", sub_status: "" });
+    if (url.startsWith("https://app.emailverify.io/")) return jsonResponse({ email: "valid@example.com", status: "valid", sub_status: "permitted" });
     return jsonResponse({ error: "unexpected" }, 404);
   });
   const result = await runDataProviderDiagnostics({ env, db: env.DB, fetchImpl });
-  assert.equal(result.results.length, 5);
+  assert.equal(result.results.length, 6);
   for (const r of result.results) {
     assert.equal(r.configured, true, r.id);
     assert.equal(r.status, "ok", `${r.id}: ${r.errorCode}`);
