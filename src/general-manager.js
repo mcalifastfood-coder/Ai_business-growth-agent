@@ -1,0 +1,177 @@
+import { runProspectDiscovery } from "./prospect-discovery.js";
+import { buildWorkspaceSnapshot } from "./ai-workflow.js";
+import { runAgent, WORKFLOW_AGENT_KEYS } from "./ai-agents.js";
+
+const REPOSITORY = "mcalifastfood-coder/Ai_business-growth-agent";
+const ISSUE_NUMBER = 7;
+const COMMAND_NAME = "compare_us_staffing_msp";
+const MAX_AGE_MS = 5 * 60 * 1000;
+
+function safeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function hex(bytes) {
+  return [...new Uint8Array(bytes)].map((value) => value.toString(16).padStart(2, "0")).join("");
+}
+
+async function hmacHex(secret, body) {
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  return hex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
+}
+
+export async function handleGithubCommand(request, env) {
+  if (request.method !== "POST") return Response.json({ ok: false, error: "method_not_allowed" }, { status: 405 });
+  if (!env?.DB || !env?.GROWTH_AGENT) return Response.json({ ok: false, error: "command_runtime_unavailable" }, { status: 503 });
+  const secret = env.GITHUB_COMMAND_HMAC_KEY;
+  const ownerId = String(env.GITHUB_COMMAND_OWNER_ID || "");
+  if (typeof secret !== "string" || secret.length < 32 || !/^\\d{1,24}$/.test(ownerId)) {
+    return Response.json({ ok: false, error: "github_command_not_configured" }, { status: 503 });
+  }
+
+  const raw = await request.text();
+  if (raw.length > 16000) return Response.json({ ok: false, error: "payload_too_large" }, { status: 413 });
+  const supplied = (request.headers.get("x-scaleflow-signature") || "").replace(/^sha256=/, "");
+  const expected = await hmacHex(secret, raw);
+  if (!safeEqual(supplied, expected)) return Response.json({ ok: false, error: "invalid_signature" }, { status: 401 });
+
+  let event;
+  try { event = JSON.parse(raw); } catch { return Response.json({ ok: false, error: "invalid_json" }, { status: 400 }); }
+  const createdAt = Date.parse(event?.comment?.created_at || "");
+  if (event?.repository?.full_name !== REPOSITORY ||
+      Number(event?.issue?.number) !== ISSUE_NUMBER ||
+      String(event?.sender?.id || "") !== ownerId ||
+      !Number.isFinite(createdAt) || Math.abs(Date.now() - createdAt) > MAX_AGE_MS ||
+      event?.action !== "created" || event?.issue?.pull_request ||
+      typeof event?.comment?.id !== "number") {
+    return Response.json({ ok: false, error: "event_not_authorized" }, { status: 403 });
+  }
+
+  const body = String(event.comment.body || "").trim();
+  if (body !== "!scaleflow compare-us") {
+    return Response.json({ ok: false, error: "unsupported_command" }, { status: 400 });
+  }
+
+  const commandId = String(event.comment.id);
+  const now = new Date().toISOString();
+  try {
+    await env.DB.prepare(
+      "INSERT INTO general_manager_commands (id, repository, issue_number, actor_id, command, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)"
+    ).bind(commandId, REPOSITORY, ISSUE_NUMBER, ownerId, COMMAND_NAME, now, now).run();
+  } catch {
+    const existing = await env.DB.prepare("SELECT id, status FROM general_manager_commands WHERE id = ? LIMIT 1").bind(commandId).first();
+    if (existing) return Response.json({ ok: true, duplicate: true, commandId, status: existing.status });
+    return Response.json({ ok: false, error: "command_persistence_failed" }, { status: 503 });
+  }
+
+  try {
+    const stub = env.GROWTH_AGENT.get(env.GROWTH_AGENT.idFromName("general-manager"));
+    const queued = await stub.enqueueGeneralManagerCommand({ commandId, command: COMMAND_NAME });
+    return Response.json({ ok: true, commandId, status: "queued", queueId: queued.queueId }, { status: 202 });
+  } catch {
+    await env.DB.prepare(
+      "UPDATE general_manager_commands SET status = 'failed', error_code = 'queue_unavailable', updated_at = ? WHERE id = ?"
+    ).bind(new Date().toISOString(), commandId).run();
+    return Response.json({ ok: false, error: "queue_unavailable", commandId }, { status: 503 });
+  }
+}
+
+/**
+ * First approved GitHub command: compare two US verticals using public discovery.
+ * Discovery records are retained for analysis but are NOT imported into sales leads.
+ * This function never sends email, starts campaigns, spends money, or deploys code.
+ */
+export async function executeGeneralManagerCommand(env, commandId) {
+  const db = env?.DB;
+  if (!db) throw new Error("database_not_configured");
+  const command = await db.prepare(
+    "SELECT id, command, status FROM general_manager_commands WHERE id = ? LIMIT 1"
+  ).bind(commandId).first();
+  if (!command) throw new Error("command_not_found");
+  if (command.status === "completed") return { ok: true, duplicate: true, status: "completed" };
+  if (command.command !== COMMAND_NAME) throw new Error("unsupported_command");
+  if (typeof env.SCALEFLOW_OWNER_ORGANIZATION_ID !== "string" || !env.SCALEFLOW_OWNER_ORGANIZATION_ID) {
+    throw new Error("owner_organization_not_configured");
+  }
+
+  const owner = await db.prepare(
+    "SELECT o.id AS organization_id, o.owner_user_id FROM organizations o WHERE o.id = ? LIMIT 1"
+  ).bind(env.SCALEFLOW_OWNER_ORGANIZATION_ID).first();
+  if (!owner?.organization_id || !owner?.owner_user_id) throw new Error("owner_organization_not_found");
+
+  await db.prepare(
+    "UPDATE general_manager_commands SET status = 'running', started_at = ?, updated_at = ? WHERE id = ? AND status IN ('queued','running')"
+  ).bind(new Date().toISOString(), new Date().toISOString(), commandId).run();
+
+  const sectors = [
+    { key: "staffing_recruitment", industry: "staffing", limit: 30 },
+    { key: "msp_it_services", industry: "information technology", limit: 30 }
+  ];
+  const discoveries = [];
+  for (const sector of sectors) {
+    const result = await runProspectDiscovery({
+      env,
+      organizationId: owner.organization_id,
+      userId: owner.owner_user_id,
+      country: "US",
+      industry: sector.industry,
+      limit: sector.limit,
+      importResults: false,
+      triggerSource: "github_general_manager",
+      maxContactPages: 10
+    });
+    discoveries.push({ sector: sector.key, ...result, records: result.records });
+  }
+
+  const snapshot = await buildWorkspaceSnapshot(db, owner.organization_id);
+  const prior = {};
+  const agentResults = [];
+  for (const agentKey of WORKFLOW_AGENT_KEYS) {
+    const result = await runAgent(env, {
+      organizationId: owner.organization_id,
+      userId: owner.owner_user_id,
+      workflowId: null,
+      agentKey,
+      input: {
+        goal: "Compare US Staffing & Recruitment agencies with US MSP / IT Services businesses for data-led B2B acquisition. Use only source-backed facts; no outreach.",
+        snapshot: { ...snapshot, verticalComparison: discoveries.map(({ sector, fetchedCount, matchedCount, evaluatedCount, acceptedCount, rejectedCount }) => ({ sector, fetchedCount, matchedCount, evaluatedCount, acceptedCount, rejectedCount })) },
+        prior
+      }
+    });
+    prior[agentKey] = result.output;
+    agentResults.push({ agentKey, output: result.output, usage: result.usage });
+  }
+
+  const output = {
+    commandId,
+    market: "US",
+    sectors: discoveries.map(({ sector, runId, source, fetchedCount, matchedCount, evaluatedCount, acceptedCount, rejectedCount, importedCount, quotaDeferred }) => ({
+      sector, runId, source, fetchedCount, matchedCount, evaluatedCount, acceptedCount, rejectedCount, importedCount, quotaDeferred
+    })),
+    agents: agentResults,
+    safety: {
+      leadsImported: 0,
+      emailsSent: 0,
+      campaignsStarted: 0,
+      externalSpend: 0,
+      humanReviewRequired: true
+    },
+    completedAt: new Date().toISOString()
+  };
+  const completedAt = new Date().toISOString();
+  await db.prepare(
+    "UPDATE general_manager_commands SET status = 'completed', result_json = ?, completed_at = ?, updated_at = ?, error_code = NULL WHERE id = ?"
+  ).bind(JSON.stringify(output), completedAt, completedAt, commandId).run();
+  return { ok: true, status: "completed", result: output };
+}
+
+export async function markGeneralManagerCommandFailed(db, commandId, errorCode) {
+  await db.prepare(
+    "UPDATE general_manager_commands SET status = 'failed', error_code = ?, updated_at = ? WHERE id = ? AND status <> 'completed'"
+  ).bind(String(errorCode || "command_failed").slice(0, 80), new Date().toISOString(), commandId).run();
+}
