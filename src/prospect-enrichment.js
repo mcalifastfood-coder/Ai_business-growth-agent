@@ -335,6 +335,33 @@ export async function enrichProspectFromWebsite({
   return result;
 }
 
+const SERVICE_PHRASE_PATTERN = /\b(crm automation|lead[- ]?gen(?:eration)? (?:websites?|services?)|lead generation|outbound automation|sales automation|marketing automation|website design|seo services?|conversion funnels?|growth (?:consulting|marketing))\b/i;
+
+/** Extract a short, publicly stated service phrase from a company website. */
+export function extractCompanyServicePhrase(html) {
+  if (typeof html !== "string" || !html) return null;
+  const text = stripHtml(html);
+  if (!text) return null;
+  const sentences = text.split(/[.!?]\s+/);
+  for (const raw of sentences) {
+    const sentence = raw.replace(/\s+/g, " ").trim();
+    if (sentence.length < 8 || sentence.length > 200) continue;
+    if (SERVICE_PHRASE_PATTERN.test(sentence)) return sentence;
+  }
+  return null;
+}
+
+/** True when an email address is literally published on the given HTML page. */
+export function emailPublishedOnWebsite(email, html) {
+  if (typeof email !== "string" || !email.trim() || typeof html !== "string" || !html) return false;
+  const normalized = email.trim().toLowerCase();
+  try {
+    return extractPublishedEmails(html).some((item) => item.email === normalized);
+  } catch {
+    return false;
+  }
+}
+
 export function publicEnrichment(enrichment) {
   if (!enrichment || typeof enrichment !== "object") return null;
   return {

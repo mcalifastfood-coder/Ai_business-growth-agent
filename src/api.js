@@ -237,6 +237,7 @@ async function route(request, env, url, method, path) {
   if (method === "GET" && path === "/api/outreach/controls") return trainingHandlers.handleOutreachControlsGet(request, env);
   if (method === "PATCH" && path === "/api/outreach/controls") return trainingHandlers.handleOutreachControlsUpdate(request, env);
   if (method === "POST" && path === "/api/outreach/approve-auto-send") return trainingHandlers.handleApproveAllAutoSend(request, env);
+  if (method === "GET" && path === "/api/outreach/report") return trainingHandlers.handleOutreachReport(request, env);
 
   // ---- Inbox, reports, usage, integrations ----
   if (method === "GET" && path === "/api/inbox") return campaignHandlers.handleInboxList(request, env);

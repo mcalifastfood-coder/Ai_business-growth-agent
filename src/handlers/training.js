@@ -4,6 +4,7 @@ import { getOrgSettings } from "../store.js";
 import { newId } from "../http.js";
 import { verifyEmailWithProviders } from "../email-verification.js";
 import { scoreLead, isNicheMatch, isPersonalEmailDomain, isCompanyDomain, isExcludedActivity } from "../lead-qualification.js";
+import { extractCompanyServicePhrase, emailPublishedOnWebsite } from "../prospect-enrichment.js";
 
 const MAX_TRAINING = 5;
 
@@ -24,6 +25,10 @@ function isQualifiedTrainingCandidate(row) {
   return true;
 }
 
+function hasPublishedSource(row) {
+  return typeof row?.source_url === "string" && /^https?:\/\//i.test(row.source_url.trim());
+}
+
 export async function handleTrainingRun(request, env) {
   const auth = await requireSession(request, env);
   requireAction(auth, "create");
@@ -39,14 +44,14 @@ export async function handleTrainingRun(request, env) {
 
   // Pick up to N real prospects with emails (prefer those not already drafted).
   const rowsResult = await db.prepare(`
-    SELECT p.id, p.company, p.contact_name, p.email, p.industry, p.country, p.website, p.score
+    SELECT p.id, p.company, p.contact_name, p.email, p.industry, p.country, p.website, p.score, p.source, p.source_url
     FROM prospects p
     WHERE p.organization_id = ?
       AND p.email IS NOT NULL
     ORDER BY COALESCE(p.score, 0) DESC, p.created_at ASC
     LIMIT ?
   `).bind(orgId, requested * 4).all();
-  const candidates = (rowsResult?.results ?? []).filter((r) => isRealEmail(r.email) && isQualifiedTrainingCandidate(r)).slice(0, requested);
+  const candidates = (rowsResult?.results ?? []).filter((r) => isRealEmail(r.email) && hasPublishedSource(r) && isQualifiedTrainingCandidate(r)).slice(0, requested);
 
   const nowIso = new Date().toISOString();
   const errors = [];
@@ -85,6 +90,24 @@ export async function handleTrainingRun(request, env) {
   for (const row of candidates) {
     processed += 1;
     const email = String(row.email).trim().toLowerCase();
+
+    // Verify the email is actually published on the company website (no guessed addresses).
+    let websiteHtml = null;
+    let servicePhrase = null;
+    if (typeof row.website === "string" && row.website.trim()) {
+      try {
+        const res = await fetch(row.website, { signal: (typeof AbortSignal !== "undefined" && AbortSignal.timeout) ? AbortSignal.timeout(4000) : undefined });
+        if (res && res.ok) {
+          websiteHtml = await res.text();
+          servicePhrase = extractCompanyServicePhrase(websiteHtml);
+        }
+      } catch (e) { /* best-effort; keep candidate */ }
+    }
+    if (websiteHtml && !emailPublishedOnWebsite(email, websiteHtml)) {
+      errors.push(`${row.company}: email not published on company website`);
+      continue;
+    }
+
     let verificationStatus = "unknown";
     let verified = false;
     try {
@@ -124,9 +147,9 @@ export async function handleTrainingRun(request, env) {
     const body = [
       `Hello ${contactName},`,
       "",
-      `I came across ${row.company} and noted your work in ${industry}. Many teams in this space spend too much time searching for prospects instead of talking to them.`,
+      `I came across ${row.company} and noted your work in ${industry}${servicePhrase ? `, including ${servicePhrase}` : ""}. Many teams in this space spend too much time searching for prospects instead of talking to them.`,
       "",
-      `ScaleFlow is an AI business growth agent with 6 specialized agents that automate the full outreach pipeline: prospect discovery, email verification, lead qualification, personalized email generation, and follow-up scheduling. It finds real, verified business contacts and prepares review-ready drafts — you stay in control of every send.`,
+      `ScaleFlow is an AI business growth agent with 6 specialized agents that automate the full outreach pipeline: prospect discovery, email verification, lead qualification, personalized email generation, and follow-up scheduling. It finds real, verified business contacts and prepares review-ready drafts. Sending follows your outreach settings, and auto-send runs only when you enable it.`,
       "",
       valueProposition,
       "",
@@ -318,6 +341,40 @@ export async function handleOutreachControlsUpdate(request, env) {
     }
   }
   return json({ ok: true });
+}
+
+export async function handleOutreachReport(request, env) {
+  const auth = await requireSession(request, env);
+  requireAction(auth, "read");
+  const db = env?.DB;
+  if (!db) throw new ApiError(503, "database_not_configured", "Database is not configured.");
+  const orgId = auth.principal.tenantId;
+  const now = new Date();
+  const since = new Date(now.getTime() - 24 * 3600 * 1000).toISOString();
+  const nowIso = now.toISOString();
+
+  const sentRow = await db.prepare(
+    "SELECT COUNT(*) AS total FROM send_queue WHERE organization_id = ? AND status IN ('sent') AND sent_at >= ?"
+  ).bind(orgId, since).first();
+  const deliveredRow = await db.prepare(
+    "SELECT COUNT(*) AS total FROM send_queue WHERE organization_id = ? AND delivery_status = 'delivered' AND sent_at >= ?"
+  ).bind(orgId, since).first();
+  const bouncedRow = await db.prepare(
+    "SELECT COUNT(*) AS total FROM send_queue WHERE organization_id = ? AND (status = 'bounced' OR delivery_status = 'bounced') AND sent_at >= ?"
+  ).bind(orgId, since).first();
+  const repliedRow = await db.prepare(
+    "SELECT COUNT(*) AS total FROM inbound_emails WHERE organization_id = ? AND event_type = 'reply' AND received_at >= ?"
+  ).bind(orgId, since).first();
+
+  return json({
+    ok: true,
+    periodStart: since,
+    periodEnd: nowIso,
+    sent: Number(sentRow?.total) || 0,
+    delivered: Number(deliveredRow?.total) || 0,
+    bounced: Number(bouncedRow?.total) || 0,
+    replies: Number(repliedRow?.total) || 0
+  });
 }
 
 export async function handleApproveAllAutoSend(request, env) {
