@@ -183,6 +183,29 @@ async function saveCommandCheckpoint(db, commandId, checkpoint) {
   ).bind(JSON.stringify(checkpoint), new Date().toISOString(), commandId).run();
 }
 
+/** Remove published email addresses from enrichment before evidence reaches AI prompts. */
+export function sanitizeEnrichmentEvidence(enrichment) {
+  if (!enrichment || typeof enrichment !== "object" || Array.isArray(enrichment)) return null;
+  const decisionMaker = enrichment.decisionMaker && typeof enrichment.decisionMaker === "object"
+    ? {
+        name: typeof enrichment.decisionMaker.name === "string" ? enrichment.decisionMaker.name.slice(0, 120) : null,
+        title: typeof enrichment.decisionMaker.title === "string" ? enrichment.decisionMaker.title.slice(0, 120) : null,
+        sourceUrl: typeof enrichment.decisionMaker.sourceUrl === "string" ? enrichment.decisionMaker.sourceUrl.slice(0, 2048) : null
+      }
+    : null;
+  return {
+    enriched: enrichment.enriched === true,
+    pagesFetched: Array.isArray(enrichment.pagesFetched)
+      ? enrichment.pagesFetched.filter((value) => typeof value === "string").slice(0, 6).map((value) => value.slice(0, 2048))
+      : [],
+    decisionMaker,
+    generatedAt: typeof enrichment.generatedAt === "string" ? enrichment.generatedAt.slice(0, 40) : null,
+    reasons: Array.isArray(enrichment.reasons)
+      ? enrichment.reasons.filter((value) => typeof value === "string").slice(0, 8).map((value) => value.slice(0, 120))
+      : []
+  };
+}
+
 /**
  * Execute the allowlisted, no-send General Manager comparison command.
  * Each sector and specialist result is checkpointed in D1 so queue retries
@@ -248,7 +271,7 @@ export async function executeGeneralManagerCommand(env, commandId) {
         gleifVerified: record.gleifVerified === true,
         score: record.score,
         scoreBand: record.scoreBand,
-        enrichment: record.enrichment
+        enrichment: sanitizeEnrichmentEvidence(record.enrichment)
       }));
     checkpoint.discoveries.push({
       sector: sector.key,
