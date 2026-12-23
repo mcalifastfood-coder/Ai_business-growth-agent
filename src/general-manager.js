@@ -164,7 +164,7 @@ export async function handleGithubCommandStatus(request, env, commandId) {
  * Discovery records are retained for analysis but are NOT imported into sales leads.
  * This function never sends email, starts campaigns, spends money, or deploys code.
  */
-function readCommandCheckpoint(value) {
+export function readCommandCheckpoint(value) {
   if (typeof value !== "string" || !value) return { version: 1, discoveries: [], agentResults: [] };
   try {
     const parsed = JSON.parse(value);
