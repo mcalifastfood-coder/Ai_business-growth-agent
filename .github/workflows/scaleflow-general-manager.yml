@@ -19,8 +19,6 @@ jobs:
         env:
           EVENT_JSON: ${{ toJSON(github.event) }}
           GITHUB_TOKEN: ${{ github.token }}
-          OIDC_REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
-          OIDC_REQUEST_TOKEN: ${{ env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }}
         run: |
           node --input-type=module <<'NODE'
           const repo = 'mcalifastfood-coder/Ai_business-growth-agent';
@@ -33,9 +31,9 @@ jobs:
             throw new Error('Command did not pass the owner allowlist.');
           }
           async function oidcToken() {
-            const url = new URL(process.env.OIDC_REQUEST_URL);
+            const url = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
             url.searchParams.set('audience', 'scaleflow-general-manager');
-            const response = await fetch(url, { headers: { authorization: 'bearer ' + process.env.OIDC_REQUEST_TOKEN } });
+            const response = await fetch(url, { headers: { authorization: 'bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN } });
             if (!response.ok) throw new Error('GitHub OIDC token request failed: ' + response.status);
             return (await response.json()).value;
           }
