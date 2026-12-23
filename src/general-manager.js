@@ -134,7 +134,7 @@ export async function handleGithubCommand(request, env) {
 
 export async function handleGithubCommandStatus(request, env, commandId) {
   if (request.method !== "GET") return Response.json({ ok: false, error: "method_not_allowed" }, { status: 405 });
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  const token = extractBearerToken(request.headers.get("authorization"));
   const claims = await verifyGithubOidc(token);
   if (!claims || !/^[0-9]{1,24}$/.test(String(commandId || ""))) {
     return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
