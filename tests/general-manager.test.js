@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { handleGithubCommand } from "../src/general-manager.js";
+import { handleGithubCommand, liveProviderReadiness } from "../src/general-manager.js";
 
 const source = await readFile(new URL("../src/general-manager.js", import.meta.url), "utf8");
 const workflow = await readFile(new URL("../.github/workflows/scaleflow-general-manager.yml", import.meta.url), "utf8");
@@ -68,4 +68,28 @@ test("GitHub workflow uses short-lived OIDC and posts a completion update", () =
   assert.match(workflow, /api\/github\/commands/);
   assert.match(workflow, /issues: write/);
   assert.match(workflow, /api.github.com\/repos/);
+});
+
+test("provider readiness reveals configured names only and never activates unimplemented paid adapters", () => {
+  const status = liveProviderReadiness({
+    GOOGLE_PLACES_API_KEY: "present",
+    SERPER_API_KEY: "present",
+    QUICKENRICH_API_KEY: "present",
+    APIFY_API_TOKEN: "present",
+    ZEROBOUNCE_API_KEY: "present",
+    SCALEFLOW_LIVE_PROVIDER_SPEND_APPROVED: "true",
+    SCALEFLOW_LIVE_PROVIDERS_ENABLED: "true",
+    ZEROBOUNCE_EXTERNAL_USE_APPROVED: "false"
+  });
+  assert.equal(status.providers.googlePlaces.configured, true);
+  assert.equal(status.providers.serper.configured, true);
+  assert.equal(status.providers.quickEnrich.configured, true);
+  assert.equal(status.providers.apify.configured, false);
+  assert.equal(status.providers.zeroBounce.configured, true);
+  for (const item of Object.values(status.providers)) {
+    assert.equal(item.active, false);
+    assert.equal(item.integrationImplemented, false);
+  }
+  assert.equal(status.providers.zeroBounce.approvalGranted, false);
+  assert.doesNotMatch(JSON.stringify(status), /present/);
 });
