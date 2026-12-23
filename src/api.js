@@ -14,6 +14,8 @@ import * as unsubscribeHandlers from "./handlers/unsubscribe.js";
 import * as sendingHandlers from "./handlers/sending.js";
 import * as prospectDiscoveryHandlers from "./handlers/prospect-discovery.js";
 import * as emailIntelligenceHandlers from "./handlers/email-intelligence.js";
+import * as adminDashboardHandlers from "./handlers/admin-dashboard.js";
+import * as dataProviderHandlers from "./handlers/data-providers.js";
 import { runScheduledCycle } from "./automation.js";
 
 function decodeSegment(value) {
@@ -160,9 +162,12 @@ async function route(request, env, url, method, path) {
   if (method === "POST" && sequenceStopId !== null) return sendingHandlers.handleSequenceStop(request, env, sequenceStopId);
 
   // ---- Email providers and inbox intelligence ----
+  if (method === "GET" && path === "/api/data-providers") return dataProviderHandlers.handleDataProvidersStatus(request, env);
   if (method === "GET" && path === "/api/email/providers") return emailIntelligenceHandlers.handleEmailProviders(request, env);
   if (method === "GET" && path === "/api/email/dns-auth") return emailIntelligenceHandlers.handleDnsAuthCheck(request, env);
   if (method === "GET" && path === "/api/email/happydeliver") return emailIntelligenceHandlers.handleHappyDeliverStatus(request, env);
+  if (method === "GET" && path === "/api/admin/provider-health") return emailIntelligenceHandlers.handleProviderHealth(request, env);
+  if (method === "POST" && path === "/api/admin/provider-health/reset") return emailIntelligenceHandlers.handleProviderHealthReset(request, env);
 
   // ---- Prospect Discovery agent (source-backed, public data only) ----
   if (method === "GET" && path === "/api/agents/prospect-discovery") return prospectDiscoveryHandlers.handleProspectDiscoveryStatus(request, env);
@@ -221,6 +226,9 @@ async function route(request, env, url, method, path) {
 
   // ---- Platform administration (ADMIN_API_KEY only; never customer sessions) ----
   if (method === "GET" && path === "/api/admin/overview") return adminHandlers.handleAdminOverview(request, env);
+  if (method === "GET" && path === "/api/admin/dashboard") return adminDashboardHandlers.handleAdminDashboard(request, env);
+  if (method === "GET" && path === "/api/admin/dashboard/export") return adminDashboardHandlers.handleAdminDashboardExport(request, env);
+  if (method === "POST" && path === "/api/admin/data-providers/diagnostics") return dataProviderHandlers.handleAdminDataProviderDiagnostics(request, env);
   if (method === "POST" && path === "/api/admin/email/test") return adminHandlers.handleAdminEmailTest(request, env);
   if (method === "POST" && path === "/api/admin/owner/evidence") return adminHandlers.handleAdminOwnerEvidence(request, env);
   if (method === "GET" && path === "/api/admin/organizations") return adminHandlers.handleAdminOrganizations(request, env, url);

@@ -5,10 +5,13 @@ import {
   DiscoverySourceError, MAX_DISCOVERY_LIMIT, discoverySourcesStatus,
   resolveDiscoveryCountry, runProspectDiscovery
 } from "../prospect-discovery.js";
+import { DISCOVERY_PROVIDER_IDS } from "../data-providers/index.js";
+
+const ALLOWED_SOURCE_IDS = new Set(["wikidata", ...DISCOVERY_PROVIDER_IDS]);
 
 /** Public, non-sensitive agent status. No customer data, no secrets. */
-export function handleProspectDiscoveryStatus() {
-  return json(discoverySourcesStatus());
+export function handleProspectDiscoveryStatus(request, env) {
+  return json(discoverySourcesStatus(env));
 }
 
 /** Run a source-backed discovery pass for the authenticated workspace. */
@@ -38,6 +41,17 @@ export async function handleProspectDiscoveryRun(request, env) {
   if (body.industry !== undefined && body.industry !== null && (typeof body.industry !== "string" || body.industry.trim().length > 120)) {
     throw new ApiError(400, "invalid_industry", "Industry must be text of at most 120 characters.");
   }
+  if (body.location !== undefined && body.location !== null && (typeof body.location !== "string" || body.location.trim().length > 120)) {
+    throw new ApiError(400, "invalid_location", "Location must be text of at most 120 characters.");
+  }
+  let sources = null;
+  if (body.sources !== undefined && body.sources !== null) {
+    if (!Array.isArray(body.sources) || body.sources.length < 1 || body.sources.length > 10
+      || body.sources.some((s) => typeof s !== "string" || !ALLOWED_SOURCE_IDS.has(s))) {
+      throw new ApiError(400, "invalid_sources", `sources must be a list of: ${[...ALLOWED_SOURCE_IDS].join(", ")}.`);
+    }
+    sources = [...new Set(body.sources)];
+  }
   let limit = MAX_DISCOVERY_LIMIT;
   if (body.limit !== undefined) {
     if (!Number.isSafeInteger(body.limit) || body.limit < 1 || body.limit > MAX_DISCOVERY_LIMIT) {
@@ -56,6 +70,8 @@ export async function handleProspectDiscoveryRun(request, env) {
       userId: auth.principal.userId,
       country: countryInput,
       industry: typeof body.industry === "string" ? body.industry : null,
+      location: typeof body.location === "string" ? body.location : null,
+      sources,
       limit,
       importResults: body.import !== false,
       triggerSource: "manual",

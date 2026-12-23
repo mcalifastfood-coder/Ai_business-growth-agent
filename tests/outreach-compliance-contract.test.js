@@ -26,5 +26,5 @@ test("compliance document states the operator gates for real sending and discove
   assert.match(compliance, /requires explicit operator enablement/i);
   assert.match(compliance, /while `OUTREACH_TEST_RECIPIENTS` is set, only allowlisted controlled test inboxes receive mail/i);
   assert.match(compliance, /Autonomous source-backed discovery .* and website enrichment .* are implemented/i);
-  assert.match(compliance, /Real marketing sending to non-allowlisted recipients and real PayPal charges remain owner-gated/i);
+  assert.match(compliance, /Real marketing sending to non-allowlisted recipients and real Polar charges remain owner-gated/i);
 });

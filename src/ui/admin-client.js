@@ -2,7 +2,27 @@ export const ADMIN_JS = String.raw`
 (function () {
   "use strict";
   var KEY_STORAGE = "abga_admin_key";
-  var currentTab = "overview";
+  var currentTab = "dashboard";
+  var dashFilters = { from: "", to: "", source: "", campaignId: "" };
+  function dashQuery() {
+    var parts = [];
+    if (dashFilters.from) parts.push("from=" + encodeURIComponent(dashFilters.from));
+    if (dashFilters.to) parts.push("to=" + encodeURIComponent(dashFilters.to));
+    if (dashFilters.source) parts.push("source=" + encodeURIComponent(dashFilters.source));
+    if (dashFilters.campaignId) parts.push("campaignId=" + encodeURIComponent(dashFilters.campaignId));
+    return parts.length ? "?" + parts.join("&") : "";
+  }
+  async function downloadAdminCsv(dataset) {
+    var q = dashQuery();
+    var response = await fetch("/api/admin/dashboard/export?dataset=" + encodeURIComponent(dataset) + (q ? "&" + q.slice(1) : ""), { headers: { "x-admin-key": adminKey() } });
+    if (!response.ok) { message("Export failed.", "error"); return; }
+    var blob = await response.blob();
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "scaleflow-" + dataset + ".csv";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
 
   function byId(id) { return document.getElementById(id); }
   function esc(value) {
@@ -45,7 +65,88 @@ export const ADMIN_JS = String.raw`
     var tabs = byId("admin-tabs").querySelectorAll("button");
     for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle("active", tabs[i].getAttribute("data-tab") === currentTab);
     try {
-      if (currentTab === "overview") {
+      if (currentTab === "dashboard") {
+        var dash = await adminApi("/api/admin/dashboard" + dashQuery());
+        var k = dash.kpis;
+        var d = k.discovered;
+        var e = k.email.discovered;
+        var ep = k.email.prospects;
+        var s = k.sending;
+        var f = k.funnel;
+        var metric = function (label, value) { return '<div class="metric"><small>' + esc(label) + '</small><strong>' + esc(value) + '</strong></div>'; };
+        var list = function (items) { return '<ul class="list">' + items.map(function (i) { return '<li>' + esc(i[0]) + ': <strong>' + esc(i[1]) + '</strong></li>'; }).join('') + '</ul>'; };
+        var emailTable = function (label, buckets) {
+          return '<h4>' + esc(label) + '</h4>' + table(["Verification status", "Count"], [
+            ["valid (independent check only)", buckets.valid], ["invalid", buckets.invalid], ["catch-all", buckets.catch_all],
+            ["unknown", buckets.unknown], ["risky", buckets.risky], ["unverified / MX-only / unclassified", buckets.unverified]
+          ]);
+        };
+        content.innerHTML =
+          '<div class="page-head"><div><h1>Operations dashboard</h1><p class="muted small">Live numbers from D1, generated ' + esc(fmt(dash.generatedAt)) + '. Provider acceptance is not proof of inbox delivery.</p></div></div>' +
+          '<section class="panel"><h3>Filters</h3><div class="grid grid-2">' +
+          '<div class="field"><label for="dash-from">From date</label><input id="dash-from" type="date" value="' + esc(dashFilters.from) + '"></div>' +
+          '<div class="field"><label for="dash-to">To date</label><input id="dash-to" type="date" value="' + esc(dashFilters.to) + '"></div>' +
+          '<div class="field"><label for="dash-source">Discovery source</label><input id="dash-source" type="text" placeholder="e.g. google_places, serper" value="' + esc(dashFilters.source) + '"></div>' +
+          '<div class="field"><label for="dash-campaign">Campaign ID</label><input id="dash-campaign" type="text" value="' + esc(dashFilters.campaignId) + '"></div></div>' +
+          '<div class="actions"><button class="btn btn-small" type="button" id="dash-apply">Apply filters</button> <button class="btn btn-secondary btn-small" type="button" id="dash-clear">Clear</button> ' +
+          '<button class="btn btn-secondary btn-small" type="button" data-dash-export="discovered">CSV: discovered</button> ' +
+          '<button class="btn btn-secondary btn-small" type="button" data-dash-export="prospects">CSV: prospects</button> ' +
+          '<button class="btn btn-secondary btn-small" type="button" data-dash-export="sending">CSV: sending</button> ' +
+          '<button class="btn btn-secondary btn-small" type="button" data-dash-export="api_usage">CSV: API usage</button> ' +
+          '<button class="btn btn-secondary btn-small" type="button" data-dash-export="inbound">CSV: inbound</button> ' +
+          '<button class="btn btn-secondary btn-small" type="button" data-dash-export="payments">CSV: payments</button> ' +
+          '<button class="btn btn-secondary btn-small" type="button" id="dash-diag">Run provider diagnostics</button></div>' +
+          (dash.kpis.cost.hasDefaultEstimates ? '<p class="muted small">Cost figures marked default_estimate use unit estimates, not invoices. Set provider cost variables for exact accounting.</p>' : '') + '</section>' +
+          '<div class="metric-grid">' +
+          metric('Companies discovered', d.companies) + metric('Contacts extracted', d.contactsExtracted) + metric('Discovery records', d.records) +
+          metric('Accepted for review', d.accepted) + metric('Imported prospects', d.imported) + metric('Duplicates removed', d.duplicatesRemoved) +
+          metric('Prospects total', k.prospects.total) + metric('Contact permitted', k.prospects.contactPermitted) + metric('Qualified prospects', k.prospects.qualified) +
+          metric('Email valid', e.valid) + metric('Email invalid', e.invalid) + metric('Email catch-all', e.catch_all) + metric('Email unknown', e.unknown) + metric('Email risky', e.risky) +
+          metric('Messages sent', s.sent) + metric('Provider accepted', s.accepted) + metric('Delivered (webhook)', s.delivered) + metric('Bounced', s.bounced) + metric('Complaints', s.complained) +
+          metric('Replies', k.replies.total) + metric('Interested replies', k.replies.interested) +
+          metric('Paid customers', k.sales.completedPayments) + metric('Revenue (USD)', k.sales.revenueUsd) +
+          metric('API cost (USD)', k.cost.totalUsd) + metric('API calls', k.cost.totalCalls) + metric('Cost per paid customer (USD)', k.cost.costPerPaidCustomerUsd === null ? '—' : k.cost.costPerPaidCustomerUsd) +
+          '</div>' +
+          '<div class="grid grid-2">' +
+          '<section class="panel"><h3>Funnel</h3>' + list([
+            ['Companies discovered', f.companiesDiscovered], ['Accepted for review', f.acceptedForReview], ['Imported prospects', f.importedProspects],
+            ['Contact permitted prospects', f.contactPermittedProspects], ['Emails sent', f.emailsSent], ['Provider accepted', f.providerAccepted],
+            ['Delivered (webhook)', f.delivered], ['Replies', f.replies], ['Interested replies', f.interestedReplies], ['Paid customers', f.paidCustomers],
+            ['Reply rate %', f.replyRatePct === null ? '—' : f.replyRatePct], ['Cost per paid customer USD', f.costPerPaidCustomerUsd === null ? '—' : f.costPerPaidCustomerUsd]
+          ]) + '</section>' +
+          '<section class="panel"><h3>Discovery by source</h3>' + table(["Source", "Total", "Accepted", "Rejected", "Duplicates", "Email verified"], dash.discovery.bySource.map(function (r) { return [esc(r.source), r.total, r.accepted, r.rejected, r.duplicates, r.emailVerified]; })) + '</section>' +
+          '<section class="panel"><h3>Email verification</h3>' + emailTable('Discovered companies', e) + emailTable('Prospects', ep) + '</section>' +
+          '<section class="panel"><h3>Lead qualification</h3>' + table(["Score band", "Prospects", "Avg score"], dash.leadQualification.bands.map(function (r) { return [esc(r.band), r.total, r.averageScore === null ? '—' : r.averageScore]; })) +
+            '<h4>Top prospects</h4>' + table(["Company", "Contact", "Email", "Email status", "Score", "Permitted"], dash.leadQualification.topProspects.map(function (p) { return [esc(p.company), esc(p.contactName || '—'), esc(p.email || '—'), esc(p.emailVerificationStatus || '—'), p.score === null ? '—' : p.score, p.contactPermitted ? 'yes' : 'no']; })) + '</section>' +
+          '<section class="panel"><h3>Sending and delivery</h3>' + table(["Queue status", "Delivery status", "Count"], dash.sendingDetail.byQueue.map(function (r) { return [esc(r.status), esc(r.deliveryStatus), r.total]; })) +
+            '<h4>By provider</h4>' + table(["Provider", "Total", "Delivered", "Bounced", "Complained"], dash.sendingDetail.byProvider.map(function (r) { return [esc(r.provider), r.total, r.delivered, r.bounced, r.complained]; })) + '</section>' +
+          '<section class="panel"><h3>Replies and inbound</h3>' + table(["Event type", "Count"], Object.keys(k.replies.byEventType).map(function (key) { return [esc(key), k.replies.byEventType[key]]; })) +
+            '<h4>Reply classification</h4>' + table(["Classification", "Count"], Object.keys(k.replies.byClassification).map(function (key) { return [esc(key), k.replies.byClassification[key]]; })) + '</section>' +
+          '<section class="panel"><h3>API usage and cost</h3>' + table(["Provider", "Calls", "Units", "Cost USD", "Today / daily limit", "Cost basis", "Failed"], dash.apiUsage.byProvider.map(function (p) { return [esc(p.provider), p.calls, p.units, '$' + Number(p.costUsd || 0).toFixed(4), p.unitsToday + ' / ' + p.dailyLimit, esc(p.costSource), p.failedCalls]; })) + '<p class="muted small">' + esc(dash.apiUsage.note) + '</p></section>' +
+          '<section class="panel"><h3>Discovery runs</h3>' + table(["Started", "Source", "Country", "Status", "Fetched / accepted / imported", "Error"], dash.discovery.recentRuns.map(function (r) { return [esc(fmt(r.startedAt)), esc(r.source), esc(r.country), esc(r.status), r.fetchedCount + ' / ' + r.acceptedCount + ' / ' + r.importedCount, esc(r.errorCode || '—')]; })) + '</section>' +
+          '<section class="panel"><h3>Payments and subscriptions</h3>' + table(["Funding status", "Count", "Amount USD"], dash.payments.foundingByStatus.map(function (r) { return [esc(r.status), r.total, (Number(r.amountMinor || 0) / 100).toFixed(2)]; })) + '</section>' +
+          '<section class="panel"><h3>Provider health</h3>' + table(["Provider", "Status", "Failures", "Last error", "Updated"], dash.health.providerHealth.map(function (h) { return [esc(h.provider), esc(h.status), h.consecutiveFailures, esc(h.lastError || '—'), esc(fmt(h.updatedAt))]; })) + '</section>' +
+          '</div>';
+        var applyDash = function () {
+          dashFilters.from = (byId("dash-from") && byId("dash-from").value) || "";
+          dashFilters.to = (byId("dash-to") && byId("dash-to").value) || "";
+          dashFilters.source = (byId("dash-source") && byId("dash-source").value.trim()) || "";
+          dashFilters.campaignId = (byId("dash-campaign") && byId("dash-campaign").value.trim()) || "";
+          loadTab();
+        };
+        byId("dash-apply").addEventListener("click", applyDash);
+        byId("dash-clear").addEventListener("click", function () { dashFilters = { from: "", to: "", source: "", campaignId: "" }; loadTab(); });
+        var exportBtns = content.querySelectorAll("[data-dash-export]");
+        for (var exi = 0; exi < exportBtns.length; exi++) {
+          exportBtns[exi].addEventListener("click", function (ev) { downloadAdminCsv(ev.currentTarget.getAttribute("data-dash-export")); });
+        }
+        byId("dash-diag").addEventListener("click", async function () {
+          try {
+            var diag = await adminApi("/api/admin/data-providers/diagnostics", { method: "POST", body: {} });
+            message("Provider diagnostics: " + diag.results.map(function (r) { return r.id + "=" + r.status + (r.errorCode ? " (" + r.errorCode + ")" : ""); }).join(", "), "ok");
+          } catch (err) { message(err.message, "error"); }
+        });
+      } else if (currentTab === "overview") {
         var data = await adminApi("/api/admin/overview");
         var c = data.counts;
         content.innerHTML =

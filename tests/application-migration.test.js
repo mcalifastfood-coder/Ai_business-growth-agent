@@ -59,7 +59,7 @@ test("all migrations apply cleanly in order on a fresh SQLite database", () => {
   assert.deepEqual(files, [
     "0001_schema_baseline.sql", "0002_auth_sessions.sql", "0003_organizations.sql", "0004_application.sql",
     "0005_founding_offer_payments.sql", "0006_ai_workflows.sql", "0007_sales_engine.sql", "0008_prospect_discovery.sql",
-    "0009_autonomous_sales.sql", "0010_email_providers.sql"
+    "0009_autonomous_sales.sql", "0010_email_providers.sql", "0011_scale_flow_launch.sql"
   ]);
   // Migration numbers are unique and ordered (no conflicting duplicate 0004/0005 files).
   assert.equal(new Set(files.map((name) => name.slice(0, 4))).size, files.length);
@@ -70,8 +70,14 @@ test("all migrations apply cleanly in order on a fresh SQLite database", () => {
   // Unified account token mechanism: only auth_tokens exists, no second token table.
   assert.ok(tables.has("auth_tokens"));
   assert.equal(tables.has("account_tokens"), false);
-  for (const name of ["users", "organizations", "organization_memberships", "organization_invitations", "auth_sessions", "prospects", "growth_campaigns", "campaign_messages", "follow_up_tasks", "suppressions", "organization_usage", "auth_tokens", "audit_logs", "organization_settings", "founding_offer_payments", "billing_invoices", "ai_workflows", "ai_workflow_steps", "ai_agent_runs", "send_queue", "daily_send_totals", "inbound_emails", "unsubscribe_tokens", "discovery_runs", "discovered_prospects", "sequence_enrollments"]) {
+  for (const name of ["users", "organizations", "organization_memberships", "organization_invitations", "auth_sessions", "prospects", "growth_campaigns", "campaign_messages", "follow_up_tasks", "suppressions", "organization_usage", "auth_tokens", "audit_logs", "organization_settings", "founding_offer_payments", "billing_invoices", "ai_workflows", "ai_workflow_steps", "ai_agent_runs", "send_queue", "daily_send_totals", "inbound_emails", "unsubscribe_tokens", "discovery_runs", "discovered_prospects", "sequence_enrollments", "api_usage_events"]) {
     assert.ok(tables.has(name), `missing migrated table ${name}`);
+  }
+  const paymentSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'founding_offer_payments'").get()?.sql ?? "";
+  assert.match(paymentSql, /CHECK \(provider = 'polar'\)/i);
+  const discoveredColumns = db.prepare("PRAGMA table_info(discovered_prospects)").all().map((row) => row.name);
+  for (const column of ["source_provider", "email_verification_status", "email_verification_json", "company_size", "buying_signals_json", "buying_intent_score"]) {
+    assert.ok(discoveredColumns.includes(column), column);
   }
   const userColumns = db.prepare("PRAGMA table_info(users)").all().map((row) => row.name);
   assert.ok(userColumns.includes("email_verified"));
@@ -79,10 +85,23 @@ test("all migrations apply cleanly in order on a fresh SQLite database", () => {
   db.close();
 });
 
-test("migration directory has no destructive statements in any additive file", async () => {
+test("migration directory has no destructive statements in any additive file (except the reviewed 0011 table rebuild)", async () => {
   const files = (await readdir(new URL("../migrations/", import.meta.url))).filter((name) => name.endsWith(".sql") && name !== "0001_schema_baseline.sql");
   for (const file of files) {
     const text = (await readFile(new URL("../migrations/" + file, import.meta.url), "utf8")).replace(/--[^\n]*/g, "");
+    if (file === "0011_scale_flow_launch.sql") {
+      // The only permitted destructive sequence is a lossless table rebuild
+      // to replace the legacy PayPal-only CHECK constraint: copy all rows to
+      // the v2 table, drop the old table, then rename v2. No row deletion or
+      // in-place mutation is allowed.
+      assert.doesNotMatch(text, /(?:^|;)\s*(?:TRUNCATE|DELETE|UPDATE|REPLACE)\b/im, file);
+      const copyAt = text.search(/INSERT INTO founding_offer_payments_v2/i);
+      const dropAt = text.search(/DROP TABLE founding_offer_payments;/i);
+      assert.ok(copyAt >= 0 && dropAt > copyAt, "rows must be copied before dropping the old table");
+      assert.match(text, /INSERT INTO founding_offer_payments_v2[\s\S]*?SELECT[\s\S]*?FROM founding_offer_payments;/i);
+      assert.match(text, /ALTER TABLE founding_offer_payments_v2 RENAME TO founding_offer_payments;/i);
+      continue;
+    }
     assert.doesNotMatch(text, /(?:^|;)\s*(?:DROP|TRUNCATE|DELETE|UPDATE|REPLACE)\b/im, file);
   }
 });

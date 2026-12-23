@@ -2,6 +2,12 @@ import { ApiError, json, readJson } from "../http.js";
 import { requireSession, requireAction, requireRole } from "../session-guard.js";
 import { requireAdmin } from "./admin.js";
 import { providerStatus, chooseProvider, configuredProviders } from "../email-providers/index.js";
+import {
+  listProviderHealth,
+  resetProviderHealth,
+  getProviderHealth,
+  ensureProviderHealthRow
+} from "../provider-health.js";
 import { checkDnsAuth, happyDeliverClient } from "../inbox-intelligence.js";
 import { outreachSendingStatus } from "../sending-engine.js";
 
@@ -45,18 +51,45 @@ export async function handleAdminSendingDashboard(request, env) {
   await requireAdmin(request, env);
   const db = dbOrThrow(env);
   const providers = providerStatus(env);
-  // Aggregate send queue stats per status
+  // Ensure a health row exists for each configured provider.
+  for (const p of providers) {
+    try { await ensureProviderHealthRow(db, p.id); } catch { /* ignore */ }
+  }
   const queueStats = await db.prepare(
     "SELECT status, COUNT(*) AS total FROM send_queue GROUP BY status"
   ).all();
   const daily = await db.prepare("SELECT day, count FROM daily_send_totals ORDER BY day DESC LIMIT 7").all();
+  const health = await listProviderHealth(db);
   return json({
     ok: true,
     providers,
     queue: queueStats?.results ?? [],
     dailyTotals: daily?.results ?? [],
+    providerHealth: health,
     generatedAt: new Date().toISOString()
   });
+}
+
+export async function handleProviderHealth(request, env) {
+  await requireAdmin(request, env);
+  const db = dbOrThrow(env);
+  const providers = providerStatus(env);
+  for (const p of providers) {
+    try { await ensureProviderHealthRow(db, p.id); } catch { /* ignore */ }
+  }
+  const health = await listProviderHealth(db);
+  return json({ ok: true, providers, health, generatedAt: new Date().toISOString() });
+}
+
+export async function handleProviderHealthReset(request, env) {
+  await requireAdmin(request, env);
+  const db = dbOrThrow(env);
+  const body = await readJson(request);
+  const provider = body?.provider;
+  if (typeof provider !== "string" || !provider.trim()) throw new ApiError(400, "provider_required", "provider is required.");
+  await ensureProviderHealthRow(db, provider);
+  await resetProviderHealth(db, provider);
+  return json({ ok: true, provider, health: await getProviderHealth(db, provider) });
 }
 
 export default {

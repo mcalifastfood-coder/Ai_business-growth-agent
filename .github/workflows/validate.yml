@@ -34,7 +34,7 @@ jobs:
           fi
       - name: Ensure secrets are not committed
         run: |
-          if grep -RInE '(ADMIN_API_KEY|AUTH_SECRET|SESSION_SIGNING_KEY|PAYPAL_CLIENT_SECRET|GMAIL_CLIENT_SECRET|RESEND_API_KEY)[[:space:]]*=[[:space:]]*[^=$]' --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.wrangler .; then
+          if grep -RInE '(ADMIN_API_KEY|AUTH_SECRET|SESSION_SIGNING_KEY|POLAR_API_KEY|POLAR_WEBHOOK_SECRET|GMAIL_CLIENT_SECRET|RESEND_API_KEY)[[:space:]]*=[[:space:]]*[^=$]' --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.wrangler .; then
             echo "Potential hard-coded secret found"
             exit 1
           fi

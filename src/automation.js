@@ -13,6 +13,7 @@ import { processSendQueue } from "./sending-engine.js";
 import { processFollowUpSequences } from "./follow-up-sequences.js";
 import { runProspectDiscovery, resolveDiscoveryCountry } from "./prospect-discovery.js";
 import { runAutoPromote, autoPromoteEnabled } from "./auto-promote.js";
+import { runAutoDraftCampaigns } from "./campaign-autoprep.js";
 
 const DISCOVERY_INTERVAL_MS = 24 * 3600 * 1000;
 const MAX_DISCOVERY_WORKSPACES_PER_CYCLE = 2;
@@ -74,19 +75,26 @@ export async function runAutonomousDiscovery(env, { now = new Date(), maxWorkspa
   return { ran: results.length, results, reason: "ok" };
 }
 
-export async function runScheduledCycle(env, { now = new Date(), discovery = true, sequences = true, sending = true, maxDiscoveryWorkspaces = MAX_DISCOVERY_WORKSPACES_PER_CYCLE, fetchImpl = fetch, verifyEmailImpl, enrichImpl, findContactPageImpl } = {}) {
+export async function runScheduledCycle(env, { now = new Date(), discovery = true, sequences = true, sending = true, drafts = true, maxDiscoveryWorkspaces = MAX_DISCOVERY_WORKSPACES_PER_CYCLE, maxDraftWorkspaces = 2, fetchImpl = fetch, verifyEmailImpl, enrichImpl, findContactPageImpl } = {}) {
   const flags = await readPlatformFlags(env);
   if (!flags.available) return { ok: false, reason: "platform_controls_unavailable" };
   if (flags.jobsPaused) return { ok: false, reason: "jobs_paused" };
   const db = env?.DB;
   if (!db) return { ok: false, reason: "database_not_configured" };
 
-  const summary = { ok: true, discovery: null, sequences: null, sending: null };
+  const summary = { ok: true, discovery: null, campaignDrafts: null, sequences: null, sending: null };
   if (discovery) {
     try {
       summary.discovery = await runAutonomousDiscovery(env, { now, maxWorkspaces: maxDiscoveryWorkspaces, fetchImpl, verifyEmailImpl, enrichImpl, findContactPageImpl });
     } catch (error) {
       summary.discovery = { ran: 0, reason: "discovery_cycle_failed", errorCode: error?.code ?? "discovery_failed" };
+    }
+  }
+  if (drafts) {
+    try {
+      summary.campaignDrafts = await runAutoDraftCampaigns(env, db, { now, maxWorkspaces: maxDraftWorkspaces });
+    } catch (error) {
+      summary.campaignDrafts = { ran: 0, reason: "draft_cycle_failed", errorCode: error?.code ?? "draft_failed" };
     }
   }
   if (sequences) {

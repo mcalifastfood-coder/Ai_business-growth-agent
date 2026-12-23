@@ -1,0 +1,164 @@
+/**
+ * Provider health tracking.
+ *
+ * The `provider_health` table (migration 0010) was previously unused. This module
+ * wires it to send outcomes and inbound events so that:
+ *   - every provider send records success (healthy, failures reset) or failure
+     (degraded/unhealthy based on consecutive failures);
+ *   - an unhealthy provider is skipped by the sending engine (no fallback to
+     bypass blocks);
+ *   - admins can inspect and reset provider health via /api/admin/provider-health.
+ *
+ * Thresholds are read from environment variables with safe defaults:
+ *   - PROVIDER_FAILURE_THRESHOLD (default 5): consecutive technical failures
+ *     before a provider is marked unhealthy.
+ *   - PROVIDER_BOUNCE_STOP_THRESHOLD (default 10): bounce+complaint count in
+ *     the last 24 hours before a provider is treated as unhealthy.
+ */
+
+export const DEFAULT_FAILURE_THRESHOLD = 5;
+export const DEFAULT_BOUNCE_STOP_THRESHOLD = 10;
+
+export function failureThreshold(env) {
+  const n = Number(env?.PROVIDER_FAILURE_THRESHOLD);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : DEFAULT_FAILURE_THRESHOLD;
+}
+
+export function bounceStopThreshold(env) {
+  const n = Number(env?.PROVIDER_BOUNCE_STOP_THRESHOLD);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : DEFAULT_BOUNCE_STOP_THRESHOLD;
+}
+
+async function upsert(db, provider, fields) {
+  const nowIso = new Date().toISOString();
+  const existing = await db.prepare("SELECT provider FROM provider_health WHERE provider = ?").bind(provider).first();
+  if (existing) {
+    const sets = [];
+    const params = [];
+    for (const [k, v] of Object.entries(fields)) {
+      sets.push(`${k} = ?`);
+      params.push(v);
+    }
+    sets.push("updated_at = ?");
+    params.push(nowIso);
+    params.push(provider);
+    await db.prepare(`UPDATE provider_health SET ${sets.join(", ")} WHERE provider = ?`).bind(...params).run();
+  } else {
+    await db.prepare(
+      "INSERT INTO provider_health (provider, status, last_error, consecutive_failures, updated_at) VALUES (?, ?, ?, ?, ?)"
+    ).bind(
+      provider,
+      fields.status ?? "unknown",
+      fields.last_error ?? null,
+      fields.consecutive_failures ?? 0,
+      nowIso
+    ).run();
+  }
+}
+
+export async function ensureProviderHealthRow(db, provider) {
+  const existing = await db.prepare("SELECT provider FROM provider_health WHERE provider = ?").bind(provider).first();
+  if (!existing) {
+    await db.prepare(
+      "INSERT INTO provider_health (provider, status, last_error, consecutive_failures, updated_at) VALUES (?, 'unknown', NULL, 0, ?)"
+    ).bind(provider, new Date().toISOString()).run();
+  }
+}
+
+export async function getProviderHealth(db, provider) {
+  const row = await db.prepare(
+    "SELECT provider, status, last_error, consecutive_failures, updated_at FROM provider_health WHERE provider = ?"
+  ).bind(provider).first();
+  if (!row) return { provider, status: "unknown", last_error: null, consecutive_failures: 0, updated_at: null };
+  return {
+    provider: row.provider,
+    status: row.status,
+    last_error: row.last_error ?? null,
+    consecutive_failures: Number(row.consecutive_failures ?? 0),
+    updated_at: row.updated_at ?? null
+  };
+}
+
+export async function listProviderHealth(db) {
+  const res = await db.prepare(
+    "SELECT provider, status, last_error, consecutive_failures, updated_at FROM provider_health ORDER BY provider ASC"
+  ).all();
+  return (res?.results ?? []).map((r) => ({
+    provider: r.provider,
+    status: r.status,
+    last_error: r.last_error ?? null,
+    consecutive_failures: Number(r.consecutive_failures ?? 0),
+    updated_at: r.updated_at ?? null
+  }));
+}
+
+export async function recordProviderSuccess(db, provider) {
+  if (!provider) return;
+  await upsert(db, provider, { status: "healthy", last_error: null, consecutive_failures: 0 });
+}
+
+export async function recordProviderFailure(db, provider, error, { critical = false, threshold } = {}) {
+  if (!provider) return;
+  const t = threshold ?? DEFAULT_FAILURE_THRESHOLD;
+  const current = await getProviderHealth(db, provider);
+  const nextFailures = (current.consecutive_failures || 0) + 1;
+  const isUnhealthy = critical || nextFailures >= t;
+  await upsert(db, provider, {
+    status: isUnhealthy ? "unhealthy" : "degraded",
+    last_error: String(error ?? "unknown").slice(0, 500),
+    consecutive_failures: nextFailures
+  });
+}
+
+export async function resetProviderHealth(db, provider) {
+  if (!provider) return;
+  await upsert(db, provider, { status: "healthy", last_error: null, consecutive_failures: 0 });
+}
+
+export async function isProviderHealthy(db, provider) {
+  if (!provider) return true;
+  const h = await getProviderHealth(db, provider);
+  return h.status !== "unhealthy";
+}
+
+/**
+ * Count bounce+complaint events in the last `hours` hours whose original send
+ * was delivered by `provider`. Best-effort join via send_queue.provider on
+ * recipient email.
+ */
+export async function providerBounceComplaintCount(db, provider, hours = 24) {
+  if (!provider) return 0;
+  const cutoff = new Date(Date.now() - hours * 3600 * 1000).toISOString();
+  try {
+    const row = await db.prepare(
+      `SELECT COUNT(DISTINCT i.id) AS n FROM inbound_emails i
+       JOIN send_queue q ON (lower(q.to_email) = lower(i.from_email) OR lower(q.to_email) = lower(i.to_email)) AND q.provider = ?
+       WHERE i.event_type IN ('bounce','complaint') AND i.received_at >= ?`
+    ).bind(provider, cutoff).first();
+    return Number(row?.n ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
+export async function isProviderBounceOverLimit(db, env, provider) {
+  if (!provider) return false;
+  const count = await providerBounceComplaintCount(db, provider, 24);
+  return count >= bounceStopThreshold(env);
+}
+
+export default {
+  DEFAULT_FAILURE_THRESHOLD,
+  DEFAULT_BOUNCE_STOP_THRESHOLD,
+  failureThreshold,
+  bounceStopThreshold,
+  ensureProviderHealthRow,
+  getProviderHealth,
+  listProviderHealth,
+  recordProviderSuccess,
+  recordProviderFailure,
+  resetProviderHealth,
+  isProviderHealthy,
+  providerBounceComplaintCount,
+  isProviderBounceOverLimit
+};

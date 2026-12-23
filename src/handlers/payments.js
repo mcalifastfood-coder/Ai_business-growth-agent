@@ -130,7 +130,9 @@ export async function handlePaymentClaim(request, env) {
   const orgId = auth.principal.tenantId;
   await enforceRateLimit(env, { bucket: "payment_claim_org", key: orgId, limit: 10, windowSeconds: 3600 });
   const body = await readJson(request);
-  const transactionId = typeof body.paypalTransactionId === "string" ? body.paypalTransactionId.trim() : (typeof body.transactionId === "string" ? body.transactionId.trim() : "");
+  const transactionId = typeof body.transactionId === "string"
+    ? body.transactionId.trim()
+    : (typeof body.orderId === "string" ? body.orderId.trim() : "");
   if (!TX_PATTERN.test(transactionId)) {
     throw new ApiError(400, "invalid_transaction_id", "Enter the payment transaction ID (6 to 128 letters, digits, dots, dashes, underscores, or colons).");
   }
@@ -225,7 +227,7 @@ export async function handleAdminPaymentVerify(request, env, paymentId) {
   await requireAdmin(request, env);
   await enforceRateLimit(env, { bucket: "admin_payment_verify", key: clientIp(request), limit: 60, windowSeconds: 900 });
   const body = await readJson(request);
-  const confirmed = (body.confirmedInPaypal === true || body.confirmedInPolar === true) && body.amountMatches === true && body.noAutoRenewAcknowledged === true;
+  const confirmed = body.confirmedInPolar === true && body.amountMatches === true && body.noAutoRenewAcknowledged === true;
   if (!confirmed) {
     throw new ApiError(400, "confirmation_required", "Confirm all three checks before verifying: you matched the transaction, the amount is USD 149.00, and the offer has no auto-renew.");
   }

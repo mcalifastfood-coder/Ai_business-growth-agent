@@ -20,7 +20,7 @@ function adminClient(env, ip = "203.0.113.41") {
   return new TestClient(env, { ip });
 }
 
-test("public Founding 100 offer reports fixed price, term, cap, and PayPal.Me link", async () => {
+test("public Founding 100 offer reports fixed price, term, cap, and Polar verification", async () => {
   const env = createTestEnv();
   const client = new TestClient(env, { ip: "203.0.113.42" });
   const offer = await client.api("GET", "/api/billing/offer");
@@ -31,10 +31,10 @@ test("public Founding 100 offer reports fixed price, term, cap, and PayPal.Me li
   assert.equal(offer.data.offer.accessDays, 365);
   assert.equal(offer.data.offer.capacity, 100);
   assert.equal(offer.data.offer.autoRenew, false);
-  assert.equal(offer.data.offer.paymentUrl, "https://www.paypal.com/paypalme/Sellbird/149USD");
+  assert.equal(offer.data.offer.paymentUrl, null);
   assert.deepEqual(offer.data.availability, { capacity: 100, confirmedPaid: 0, remaining: 100, soldOut: false });
-  assert.equal(offer.data.billing.verification, "paypal_api_capture_webhook");
-  assert.equal(offer.data.billing.status, "paypal_not_configured");
+  assert.equal(offer.data.billing.verification, "polar_webhook_signature");
+  assert.equal(offer.data.billing.status, "polar_not_configured");
   assert.equal(offer.data.billing.automaticPayments, false);
   assert.equal(offer.data.verificationNote.includes("never granted from a browser redirect"), true);
 });
@@ -52,20 +52,20 @@ test("payment claim grants no access until merchant verification, then grants 36
   assert.equal(before.data.payments.length, 0);
   assert.equal(before.data.canClaim, true);
 
-  const badTx = await client.api("POST", "/api/billing/payments/claim", { body: { paypalTransactionId: "x" } });
+  const badTx = await client.api("POST", "/api/billing/payments/claim", { body: { transactionId: "x" } });
   assert.equal(badTx.status, 400);
   assert.equal(badTx.data.code, "invalid_transaction_id");
-  const future = await client.api("POST", "/api/billing/payments/claim", { body: { paypalTransactionId: "8AB12345CD678901E", paidAt: "2999-01-01T00:00:00.000Z" } });
+  const future = await client.api("POST", "/api/billing/payments/claim", { body: { transactionId: "8AB12345CD678901E", paidAt: "2999-01-01T00:00:00.000Z" } });
   assert.equal(future.status, 400);
 
   const paidAt = new Date(Date.now() - 60 * 1000).toISOString();
-  const claim = await client.api("POST", "/api/billing/payments/claim", { body: { paypalTransactionId: "8AB12345CD678901E", paidAt } });
+  const claim = await client.api("POST", "/api/billing/payments/claim", { body: { transactionId: "8AB12345CD678901E", paidAt } });
   assert.equal(claim.status, 201, JSON.stringify(claim.data));
   assert.equal(claim.data.accessGranted, false);
   assert.equal(claim.data.payment.status, "review");
   const claimId = claim.data.payment.id;
 
-  const duplicate = await client.api("POST", "/api/billing/payments/claim", { body: { paypalTransactionId: "8AB12345CD678901E" } });
+  const duplicate = await client.api("POST", "/api/billing/payments/claim", { body: { transactionId: "8AB12345CD678901E" } });
   assert.equal(duplicate.status, 409);
   assert.equal(duplicate.data.code, "duplicate_transaction");
 
@@ -91,12 +91,12 @@ test("payment claim grants no access until merchant verification, then grants 36
   assert.equal(list.data.payments[0].organizationId, orgId);
   assert.equal(list.data.availability.remaining, 100);
 
-  const noConfirm = await admin.api("POST", `/api/admin/payments/${claimId}/verify`, { body: { confirmedInPaypal: true }, headers: key });
+  const noConfirm = await admin.api("POST", `/api/admin/payments/${claimId}/verify`, { body: { confirmedInPolar: true }, headers: key });
   assert.equal(noConfirm.status, 400);
   assert.equal(noConfirm.data.code, "confirmation_required");
 
   const verified = await admin.api("POST", `/api/admin/payments/${claimId}/verify`, {
-    body: { confirmedInPaypal: true, amountMatches: true, noAutoRenewAcknowledged: true, note: "Matched transaction in PayPal merchant account", paidAt },
+    body: { confirmedInPolar: true, amountMatches: true, noAutoRenewAcknowledged: true, note: "Matched transaction in Polar dashboard", paidAt },
     headers: key
   });
   assert.equal(verified.status, 200, JSON.stringify(verified.data));
@@ -111,7 +111,7 @@ test("payment claim grants no access until merchant verification, then grants 36
   assert.equal(verified.data.message.includes("Seat 1"), true);
 
   const again = await admin.api("POST", `/api/admin/payments/${claimId}/verify`, {
-    body: { confirmedInPaypal: true, amountMatches: true, noAutoRenewAcknowledged: true }, headers: key
+    body: { confirmedInPolar: true, amountMatches: true, noAutoRenewAcknowledged: true }, headers: key
   });
   assert.equal(again.status, 409);
   assert.equal(again.data.code, "already_verified");
@@ -167,10 +167,10 @@ test("payment claim grants no access until merchant verification, then grants 36
 
   // The released seat can be assigned to the next verified buyer.
   const buyer = await signup(env, "203.0.113.45", "Second Buyer");
-  const claim2 = await buyer.client.api("POST", "/api/billing/payments/claim", { body: { paypalTransactionId: "BUYER2TX987654" } });
+  const claim2 = await buyer.client.api("POST", "/api/billing/payments/claim", { body: { orderId: "BUYER2TX987654" } });
   assert.equal(claim2.status, 201);
   const verified2 = await admin.api("POST", `/api/admin/payments/${claim2.data.payment.id}/verify`, {
-    body: { confirmedInPaypal: true, amountMatches: true, noAutoRenewAcknowledged: true }, headers: key
+    body: { confirmedInPolar: true, amountMatches: true, noAutoRenewAcknowledged: true }, headers: key
   });
   assert.equal(verified2.status, 200);
   assert.equal(verified2.data.payment.seatNumber, 1);
@@ -194,13 +194,13 @@ test("the offer closes after 100 verified seats", async () => {
         id, provider, provider_transaction_id, offer_code, user_id, organization_id, amount_minor, currency,
         status, verified_at, verified_by, review_note, paid_at, access_starts_at, access_expires_at,
         seat_number, created_at, updated_at
-      ) VALUES (?, 'paypal', ?, 'FOUNDING_100_ANNUAL', ?, ?, 14900, 'USD', 'completed', ?, 'admin_key', NULL, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, 'polar', ?, 'FOUNDING_100_ANNUAL', ?, ?, 14900, 'USD', 'completed', ?, 'admin_key', NULL, ?, ?, ?, ?, ?, ?)
     `).bind(`pay_seed_${seat}`, `SEEDTX${String(seat).padStart(4, "0")}`, userId, orgId, nowIso, nowIso, nowIso, expiresIso, seat, nowIso, nowIso));
   }
   await env.DB.batch(statements);
   const offer = await client.api("GET", "/api/billing/offer");
   assert.deepEqual(offer.data.availability, { capacity: 100, confirmedPaid: 100, remaining: 0, soldOut: true });
-  const claim = await client.api("POST", "/api/billing/payments/claim", { body: { paypalTransactionId: "LATEBUYER12345" } });
+  const claim = await client.api("POST", "/api/billing/payments/claim", { body: { transactionId: "LATEBUYER12345" } });
   assert.equal(claim.status, 409);
   assert.equal(claim.data.code, "offer_sold_out");
   const pending = await env.DB.prepare("SELECT COUNT(*) AS total FROM founding_offer_payments WHERE id = 'pay_seed_1'").first();

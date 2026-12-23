@@ -30,10 +30,10 @@ test("public marketing pages include features, workflow, pricing, FAQ, legal, co
   assert.match(html, /does not promise or guarantee leads, sales, or revenue/i);
   assert.match(html, /Founding 100 annual access/);
   assert.match(html, /\$149/);
-  assert.match(html, /PayPal\.Me/);
+  assert.match(html, /Polar Checkout/);
   assert.match(html, /no auto-renew/i);
   assert.match(html, /first 100/i);
-  assert.match(html, /manual/i);
+  assert.match(html, /automatic activation/i);
   assert.match(html, /Buy Now/);
   assert.match(html, /Sending is disabled|no outreach is sent/i);
   assert.match(landing.headers.get("content-security-policy"), /default-src 'none'/);
@@ -61,7 +61,7 @@ test("public marketing pages include features, workflow, pricing, FAQ, legal, co
   const pricing = await (await handlePage(pageRequest("/pricing"), env, new URL("https://app.test/pricing"))).text();
   assert.match(pricing, /Founding 100/);
   assert.match(pricing, /Buy Now/);
-  assert.match(pricing, /manual/i);
+  assert.match(pricing, /Automatic activation/i);
   assert.doesNotMatch(pricing, /PayPal Checkout/i);
 });
 

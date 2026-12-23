@@ -13,6 +13,30 @@ function isBounceEvent(eventType) {
 function isComplaintEvent(eventType) {
   return /complain/i.test(eventType);
 }
+const DELIVERY_EVENT_STATUSES = new Set(["accepted", "delivered", "deferred", "opened", "clicked"]);
+const DELIVERY_STAGE_TRANSITIONS = Object.freeze({
+  accepted: ["submitted"],
+  delivered: ["submitted", "accepted"],
+  deferred: ["submitted", "accepted"],
+  opened: ["accepted", "delivered"],
+  clicked: ["accepted", "delivered", "opened"]
+});
+
+/**
+ * Map provider webhook event names to internal kinds. Delivery/open/click
+ * events are tracked as delivery evidence only and never treated as replies.
+ */
+function classifyWebhookEvent(rawEventType) {
+  const t = String(rawEventType || "").toLowerCase();
+  if (/complain/.test(t)) return "complaint";
+  if (/bounc/.test(t)) return /soft|transient|delayed|delay/.test(t) ? "deferred" : "bounce";
+  if (/defer|delay/.test(t)) return "deferred";
+  if (/deliver/.test(t)) return "delivered";
+  if (/open/.test(t)) return "opened";
+  if (/click/.test(t)) return "clicked";
+  if (/(^|[._-])sent$/.test(t)) return "accepted";
+  return "reply";
+}
 
 async function fetchReceivedEmailContent(env, emailId) {
   if (!emailId || typeof env?.EMAIL_API_KEY !== "string" || !env.EMAIL_API_KEY) return null;
@@ -122,7 +146,7 @@ async function cancelOpenTasks(db, organizationId, prospectId, nowIso) {
   return Number(result?.meta?.changes ?? 0);
 }
 
-async function handleBounceOrComplaint(db, { parsed, payload, organizationId, prospectId, campaignId, eventType, now, nowIso }) {
+async function handleBounceOrComplaint(db, { parsed, payload, organizationId, prospectId, campaignId, eventType, now, nowIso, env }) {
   const isComplaint = isComplaintEvent(eventType);
   const address = normalizeEmail(parsed.to || parsed.from);
   const reason = isComplaint ? "complaint" : "bounce";
@@ -142,8 +166,8 @@ async function handleBounceOrComplaint(db, { parsed, payload, organizationId, pr
       ).bind(newId("act"), organizationId, prospectId, campaignId, `Automatic suppression from ${reason}`, JSON.stringify({ eventType, reason, address }), nowIso));
     }
     statements.push(db.prepare(
-      "UPDATE send_queue SET status = ? , error = ? WHERE organization_id = ? AND lower(to_email) = ? AND status = 'sent'"
-    ).bind(isComplaint ? "complained" : "bounced", reason, organizationId, address));
+      "UPDATE send_queue SET status = ?, error = ?, delivery_status = ? WHERE organization_id = ? AND lower(to_email) = ? AND status = 'sent'"
+    ).bind(isComplaint ? "complained" : "bounced", reason, isComplaint ? "complained" : "bounced", organizationId, address));
     statements.push(db.prepare(
       "UPDATE campaign_messages SET status = 'excluded', exclusion_reason = ? WHERE organization_id = ? AND lower(recipient_email) = ? AND status IN ('draft', 'approved')"
     ).bind(reason, organizationId, address));
@@ -153,6 +177,19 @@ async function handleBounceOrComplaint(db, { parsed, payload, organizationId, pr
       tasksCancelled = await cancelOpenTasks(db, organizationId, prospectId, nowIso);
     }
   }
+  // Update provider health based on bounce/complaint (no fallback to bypass blocks).
+  try {
+    const sentRow = await db.prepare(
+      "SELECT provider FROM send_queue WHERE lower(to_email) = ? AND status IN ('sent','bounced','complained') ORDER BY sent_at DESC LIMIT 1"
+    ).bind(address).first();
+    const originalProvider = sentRow?.provider;
+    if (originalProvider && originalProvider !== "capture") {
+      const ph = await import("../provider-health.js");
+      const overLimit = await ph.isProviderBounceOverLimit(db, env, originalProvider);
+      await ph.recordProviderFailure(db, originalProvider, reason, { critical: overLimit, threshold: ph.failureThreshold(env) });
+    }
+  } catch { /* best-effort */ }
+
   await recordAudit(db, {
     organizationId,
     action: isComplaint ? "inbound.complaint" : "inbound.bounce",
@@ -186,9 +223,9 @@ export async function handleInboundEmailWebhook(request, env) {
   const rawEventType = typeof payload.type === "string"
     ? payload.type
     : (typeof payload.event === "string" ? payload.event : (typeof payload.notificationType === "string" ? payload.notificationType : (typeof payload.eventType === "string" ? payload.eventType : "reply")));
-  const bounce = isBounceEvent(rawEventType);
-  const complaint = isComplaintEvent(rawEventType);
-  const eventType = bounce ? "bounce" : complaint ? "complaint" : "reply";
+  const eventType = classifyWebhookEvent(rawEventType);
+  const bounce = eventType === "bounce";
+  const complaint = eventType === "complaint";
 
   // Resend received-email webhooks carry metadata only. Fetch the body from the API.
   if (eventType === "reply" && !parsed.text) {
@@ -203,18 +240,56 @@ export async function handleInboundEmailWebhook(request, env) {
     }
   }
 
-  // Dedup by provider event id (email_id or event id).
-  const dedupeId = parsed.providerEventId || payload?.id || null;
+  // Dedup by provider event id. Delivery/open/click events for the same
+  // message have different types, so include the event type in their key.
+  const baseDedupeId = parsed.providerEventId || payload?.id || null;
+  const dedupeId = baseDedupeId && DELIVERY_EVENT_STATUSES.has(eventType)
+    ? `${String(rawEventType || eventType).slice(0, 60)}:${baseDedupeId}`
+    : baseDedupeId;
   if (dedupeId) {
     const existing = await db.prepare("SELECT id FROM inbound_emails WHERE provider_event_id = ?").bind(dedupeId).first();
     if (existing) return json({ ok: true, duplicate: true, id: existing.id });
   }
 
+  // Delivery/open/click events carry the provider message id, not the sender.
+  // Resolve the matching queue row now so the stored event is tenant-mapped.
+  let deliveryTarget = null;
+  let deliveryMessageId = null;
+  let deliveryAddress = null;
+  if (DELIVERY_EVENT_STATUSES.has(eventType)) {
+    deliveryMessageId = payload?.data?.email_id || payload?.email_id || parsed.providerEventId || null;
+    deliveryAddress = normalizeEmail(parsed.to || (Array.isArray(payload?.data?.to) ? payload.data.to[0] : payload?.data?.to) || null);
+    if (deliveryMessageId) {
+      deliveryTarget = await db.prepare(
+        "SELECT id, organization_id, prospect_id, campaign_id, delivery_status FROM send_queue WHERE provider_message_id = ? LIMIT 1"
+      ).bind(String(deliveryMessageId)).first();
+    }
+    if (!deliveryTarget && deliveryAddress) {
+      deliveryTarget = await db.prepare(
+        "SELECT id, organization_id, prospect_id, campaign_id, delivery_status FROM send_queue WHERE lower(to_email) = ? AND status = 'sent' ORDER BY sent_at DESC LIMIT 1"
+      ).bind(deliveryAddress).first();
+    }
+  }
   const matchAddress = bounce || complaint ? normalizeEmail(parsed.to || parsed.from) : normalizeEmail(parsed.from);
-  const match = await resolveMatch(db, matchAddress);
+  let match = await resolveMatch(db, matchAddress);
+  if (deliveryTarget) {
+    match = {
+      organizationId: deliveryTarget.organization_id ?? null,
+      prospectId: deliveryTarget.prospect_id ?? null,
+      campaignId: deliveryTarget.campaign_id ?? null
+    };
+  }
   const now = new Date();
   const nowIso = now.toISOString();
   const id = newId("inb");
+
+  // Best-effort provider webhook event log (provider_health tracking support).
+  try {
+    const provider = detectProvider(request);
+    await db.prepare(
+      "INSERT INTO provider_webhook_events (id, provider, event_type, message_id, payload_json, received_at) VALUES (?, ?, ?, ?, ?, ?)"
+    ).bind(newId("pwe"), provider, rawEventType, dedupeId, JSON.stringify(payload).slice(0, 4000), nowIso).run();
+  } catch { /* best-effort */ }
 
   const summary = eventType === "reply"
     ? classifyInboundEmail(parsed.text || parsed.subject)
@@ -238,10 +313,40 @@ export async function handleInboundEmailWebhook(request, env) {
     JSON.stringify(payload).slice(0, 4000)
   ).run();
 
+  if (DELIVERY_EVENT_STATUSES.has(eventType)) {
+    const messageId = deliveryMessageId;
+    const target = deliveryTarget;
+    const desired = eventType === "accepted" ? "accepted" : eventType;
+    let updated = 0;
+    if (target) {
+      const current = String(target.delivery_status ?? "submitted");
+      const allowed = DELIVERY_STAGE_TRANSITIONS[desired] || [];
+      if (allowed.includes(current)) {
+        const res = await db.prepare("UPDATE send_queue SET delivery_status = ? WHERE id = ? AND delivery_status = ?")
+          .bind(desired, target.id, current).run();
+        updated = Number(res?.meta?.changes ?? 0);
+      }
+    }
+    const deliveryStatus = updated ? desired : (target?.delivery_status ?? null);
+    await recordAudit(db, {
+      organizationId: target?.organization_id ?? null,
+      action: "inbound.delivery_event",
+      resourceType: "send_queue",
+      resourceId: target?.id ?? null,
+      metadata: { eventType, providerEvent: rawEventType, updated, deliveryStatus, messageId: messageId ? String(messageId).slice(0, 120) : null }
+    });
+    return json({
+      ok: true, duplicate: false, id, eventType, verification: verification.scheme,
+      organizationId: target?.organization_id ?? null, prospectId: target?.prospect_id ?? null,
+      campaignId: target?.campaign_id ?? null, deliveryStatus, deliveryUpdated: updated > 0,
+      classification: eventType, suppressed: false, sequencesStopped: 0, tasksCancelled: 0, taskCreated: false
+    });
+  }
+
   if (eventType !== "reply") {
     const result = await handleBounceOrComplaint(db, {
       parsed, payload, organizationId: match.organizationId, prospectId: match.prospectId,
-      campaignId: match.campaignId, eventType, now, nowIso
+      campaignId: match.campaignId, eventType, now, nowIso, env
     });
     return json({
       ok: true, duplicate: false, id, eventType, verification: verification.scheme,

@@ -170,7 +170,8 @@ async function findOrgOwner(db, id) {
 }
 
 function isOfferAmount(amountMinor, currency) {
-  return Number.isFinite(amountMinor) && amountMinor === OFFER_AMOUNT_MINOR && (currency === null || currency === OFFER_CURRENCY);
+  return Number.isFinite(amountMinor) && amountMinor === OFFER_AMOUNT_MINOR
+    && (currency === null || String(currency).toUpperCase() === OFFER_CURRENCY);
 }
 
 async function findPaymentByTransactionIds(db, ids) {

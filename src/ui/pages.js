@@ -486,7 +486,8 @@ function adminPage() {
     </form>
   </div>
   <div class="tabs" id="admin-tabs" role="tablist">
-    <button type="button" data-tab="overview" class="active">Overview</button>
+    <button type="button" data-tab="dashboard" class="active">Dashboard</button>
+    <button type="button" data-tab="overview">Overview</button>
     <button type="button" data-tab="discovery">Discovery</button>
     <button type="button" data-tab="leads">Leads</button>
     <button type="button" data-tab="verification">Verification</button>

@@ -1,7 +1,15 @@
 import { normalizeEmail } from "./http.js";
 import { emailDeliveryStatus } from "./email-provider.js";
 import { chooseProvider, sendViaProvider } from "./email-providers/index.js";
+import {
+  isProviderHealthy,
+  isProviderBounceOverLimit,
+  recordProviderSuccess,
+  recordProviderFailure,
+  failureThreshold
+} from "./provider-health.js";
 import { createUnsubscribeToken, storeUnsubscribeToken, buildUnsubscribeUrl } from "./unsubscribe.js";
+import { recordApiUsage } from "./api-usage.js";
 
 const DEFAULT_BASE_URL = "https://ai-business-growth-agent.mcali-fastfood1.workers.dev";
 
@@ -197,6 +205,13 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
 
   let sent = 0, failed = 0, skipped = 0;
   const perDomainLast = new Map();
+  const healthCache = new Map();
+  async function providerOk(pid) {
+    if (healthCache.has(pid)) return healthCache.get(pid);
+    const ok = (await isProviderHealthy(db, pid)) && !(await isProviderBounceOverLimit(db, env, pid));
+    healthCache.set(pid, ok);
+    return ok;
+  }
   const allowlist = parseTestAllowlist(env.OUTREACH_TEST_RECIPIENTS);
   const nowIso = now.toISOString();
 
@@ -204,6 +219,13 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
     // Atomic claim prevents two overlapping schedulers/requests from sending the same row.
     const claim = await db.prepare("UPDATE send_queue SET status = 'sending' WHERE id = ? AND status = 'queued'").bind(row.id).run();
     if (Number(claim?.meta?.changes ?? 0) !== 1) { skipped += 1; continue; }
+
+    const providerId = row.provider || status.provider || "resend";
+    if (!(await providerOk(providerId))) {
+      await db.prepare("UPDATE send_queue SET status = 'queued', error = 'provider_unhealthy' WHERE id = ?").bind(row.id).run();
+      skipped += 1;
+      continue;
+    }
 
     if (await isSuppressed(db, row.organization_id, row.to_email)) {
       await db.prepare("UPDATE send_queue SET status = 'suppressed', error = 'suppressed' WHERE id = ?").bind(row.id).run();
@@ -234,14 +256,20 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
 
     const result = await deliverViaProvider(env, status, row);
     if (result.delivered) {
+      if (providerId !== "capture") await recordProviderSuccess(db, providerId);
       await db.prepare("UPDATE send_queue SET status = 'sent', sent_at = ?, provider_message_id = ?, attempts = attempts + 1, error = NULL, delivery_status = 'accepted' WHERE id = ?")
         .bind(nowIso, result.messageId, row.id).run();
+      if (providerId !== "capture") {
+        await recordApiUsage(db, { organizationId: row.organization_id, provider: providerId, operation: "send_email", units: 1, env, now });
+      }
       perDomainLast.set(domain, now.getTime());
       sent += 1;
     } else {
       await releaseDailySend(db, now);
       const attempts = (Number(row.attempts) || 0) + 1;
       const terminal = attempts >= 5;
+      const critical = /auth|401|403|unauthorized|forbidden/i.test(String(result.reason || ""));
+      if (providerId !== "capture") await recordProviderFailure(db, providerId, result.reason, { critical, threshold: failureThreshold(env) });
       await db.prepare("UPDATE send_queue SET status = ?, attempts = ?, next_attempt_at = ?, error = ? WHERE id = ?")
         .bind(terminal ? "failed" : "queued", attempts, nextAttemptAt(attempts, now), result.reason, row.id).run();
       failed += 1;

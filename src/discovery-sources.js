@@ -351,8 +351,64 @@ export async function findContactPage(websiteUrl, { fetchImpl = fetch, timeoutMs
   return null;
 }
 
-/** Public, non-sensitive status for the discovery agent endpoint. */
-export function discoverySourcesStatus() {
+/** Public, non-sensitive status for the discovery agent endpoint (no key names or values). */
+export function discoverySourcesStatus(env = {}) {
+  const hasKey = (value) => typeof value === "string" && value.trim().length > 0;
+  const dataSources = [
+    {
+      id: WIKIDATA_SOURCE.id,
+      name: WIKIDATA_SOURCE.name,
+      endpoint: WIKIDATA_SOURCE.endpoint,
+      license: WIKIDATA_SOURCE.license,
+      configured: true,
+      provides: ["legal business name", "official website", "published email", "industry", "public officer"]
+    },
+    {
+      id: "google_places",
+      name: "Google Places API",
+      configured: hasKey(env?.GOOGLE_PLACES_API_KEY),
+      provides: ["active business name", "official website", "category", "rating", "review count", "phone", "address"]
+    },
+    {
+      id: "serper",
+      name: "Serper (Google Search)",
+      configured: hasKey(env?.SERPER_API_KEY),
+      provides: ["company websites from search", "documented buying signals", "public decision-maker profiles"]
+    },
+    {
+      id: "apify",
+      name: "Apify Google Maps Scraper",
+      configured: hasKey(env?.APIFY_API_TOKEN),
+      provides: ["active business name", "official website", "phone", "categories", "rating", "review count", "published emails"]
+    },
+    {
+      id: "quickenrich",
+      name: "QuickEnrich",
+      configured: hasKey(env?.QUICKENRICH_API_KEY),
+      provides: ["decision-maker names and roles", "business emails", "company size and industry"]
+    },
+    {
+      id: "zerobounce",
+      name: "ZeroBounce",
+      configured: hasKey(env?.ZEROBOUNCE_API_KEY),
+      provides: ["independent mailbox verification: valid, invalid, catch-all, unknown, risky"]
+    },
+    {
+      id: GLEIF_SOURCE.id,
+      name: GLEIF_SOURCE.name,
+      endpoint: GLEIF_SOURCE.endpoint,
+      license: GLEIF_SOURCE.license,
+      configured: true,
+      provides: ["legal entity verification by LEI"]
+    },
+    {
+      id: "cloudflare_dns",
+      name: "Cloudflare DNS-over-HTTPS",
+      endpoint: "https://cloudflare-dns.com/dns-query",
+      configured: true,
+      provides: ["MX record verification for published emails"]
+    }
+  ];
   return {
     ok: true,
     agent: "prospect_discovery",
@@ -362,33 +418,15 @@ export function discoverySourcesStatus() {
     fabricatedData: false,
     outreachAuthorized: false,
     sendingEnabled: false,
-    dataSources: [
-      {
-        id: WIKIDATA_SOURCE.id,
-        name: WIKIDATA_SOURCE.name,
-        endpoint: WIKIDATA_SOURCE.endpoint,
-        license: WIKIDATA_SOURCE.license,
-        provides: ["legal business name", "official website", "published email", "industry", "public officer"]
-      },
-      {
-        id: GLEIF_SOURCE.id,
-        name: GLEIF_SOURCE.name,
-        endpoint: GLEIF_SOURCE.endpoint,
-        license: GLEIF_SOURCE.license,
-        provides: ["legal entity verification by LEI"]
-      },
-      {
-        id: "cloudflare_dns",
-        name: "Cloudflare DNS-over-HTTPS",
-        endpoint: "https://cloudflare-dns.com/dns-query",
-        provides: ["MX record verification for published emails"]
-      }
-    ],
+    dataSources,
+    configuredSources: dataSources.filter((source) => source.configured).map((source) => source.id),
+    emailVerification: hasKey(env?.ZEROBOUNCE_API_KEY) ? "zerobounce" : "mx_only",
     countries: Object.values(DISCOVERY_COUNTRIES).map((country) => ({ code: country.code, name: country.name })),
     maxCompaniesPerRun: MAX_DISCOVERY_LIMIT,
     notes: [
       "Only publicly published business data is collected. Missing emails stay null and records are rejected with a reason.",
       "Every accepted record keeps its source URL, source license, collection time and verification time.",
+      "MX-only checks never mark an email as valid; only an independent verification result of valid is accepted in provider mode.",
       "Discovered prospects are research records only: contact is not permitted and no outreach is sent."
     ]
   };
