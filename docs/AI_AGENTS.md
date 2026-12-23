@@ -63,3 +63,20 @@ Each `ai_agent_runs` row records organization, user, workflow, agent key, model,
 2. Sign up, open **AI Agents**, start a small workflow, and confirm the workflow completes and outputs appear.
 3. Try extraction preview and import one usable record.
 4. Open `/admin` → **AI usage** and confirm run counts, model, latency, and estimated tokens update; check Cloudflare Workers Logs for request ids and latency.
+
+
+## SCALEFLOW General Manager (feature branch implementation)
+
+The feature branch `feature/scaleflow-general-manager` adds one platform-level General Manager entry point while reusing the six existing specialists and the existing `GrowthOpsAgent` Durable Object.
+
+- GitHub command issue: #7 in `mcalifastfood-coder/Ai_business-growth-agent`.
+- Owner-only command syntax: `!scaleflow compare-us`.
+- GitHub Actions workflow: `.github/workflows/scaleflow-general-manager.yml`. It requests a short-lived GitHub OIDC token (no shared HMAC secret) and forwards the issue-comment event to `POST /api/github/commands`.
+- Worker verification pins the GitHub OIDC issuer, audience, repository, workflow ref on `main`, event name, and numeric owner ID. It also checks issue #7, the same owner ID in the event, exact command text, timestamp, and comment ID idempotency.
+- The Worker records the command in `general_manager_commands` (migration `0010_general_manager_commands.sql`) and enqueues it in the platform-level Durable Object queue.
+- The first command runs bounded public-data discovery for US Staffing and US Information Technology, without importing records into the CRM, then delegates the resulting aggregate comparison context through all six existing AI specialists.
+- Safety boundary for this first command: no leads imported, no campaigns created, no messages sent, no purchases, no production deployment or migration. Discovery records are retained as source-backed research ledger rows and require human review.
+- Required runtime: existing `DB` and `GROWTH_AGENT` bindings, Workers AI binding `AI`, and the owner workspace ID variable `SCALEFLOW_OWNER_ORGANIZATION_ID`.
+- The owner workspace ID in `wrangler.toml` was read from the existing D1 user/workspace relationship for the platform owner account; do not copy it into public logs or customer-facing data.
+
+**Important limits:** the first implementation currently reuses the existing Wikidata discovery adapter and the existing website/email-verification enrichment path. It does not yet integrate the newly mentioned Google Places, Serper, Apify, QuickEnrich, or ZeroBounce credentials into this manager path. Those integrations must be validated and cost-gated separately before claiming that all configured live providers are used. The six AI agents currently provide analysis and drafting outputs; this first command does not yet authorize or execute external sales actions.
