@@ -16,11 +16,11 @@ test("public marketing pages include features, workflow, pricing, FAQ, legal, co
   const landing = handlePage(pageRequest("/"), env, new URL("https://app.test/"));
   assert.equal(landing.status, 200);
   const html = await landing.text();
-  assert.match(html, /Find better leads\. Grow your business\./);
+  assert.match(html, /Get 6 AI Agents That Find, Verify, and Pitch Your B2B Prospects — Automatically\./);
   assert.match(html, /features/);
   assert.match(html, /workflow/);
   assert.match(html, /pricing/);
-  assert.match(html, /Frequently asked questions/);
+  assert.match(html, /Frequently Asked Questions/);
   assert.match(html, /href="\/privacy"/);
   assert.match(html, /href="\/terms"/);
   assert.match(html, /href="\/contact"/);

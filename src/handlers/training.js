@@ -139,6 +139,7 @@ export async function handleTrainingRun(request, env) {
       ? env.POLAR_CHECKOUT_URL.trim()
       : "https://polar.sh/checkout";
     const origin = "https://ai-business-growth-agent.mcali-fastfood1.workers.dev";
+    const landingUrl = `${origin}/offer?campaign=${campaignId}&lead=${row.id}`;
     const pricingUrl = `${origin}/pricing`;
     const unsubscribeUrl = `${origin}/unsubscribe`;
     const contactName = row.contact_name && String(row.contact_name).trim() ? String(row.contact_name).trim() : "there";
@@ -153,13 +154,29 @@ export async function handleTrainingRun(request, env) {
       "",
       valueProposition,
       "",
-      `Founding access: USD 149 one-time for 365 days (first 100 companies). No auto-renew.`,
-      `Buy now: ${polarUrl}`,
-      `Pricing and plans: ${pricingUrl}`,
+      `You are actually seeing ScaleFlow in action right now:`,
+      `This message was prepared for ${row.company} using the same AI workflow — discovering your company from public business data, verifying contact details, and generating a tailored draft.`,
+      "",
+      `Founding 100 Offer:`,
+      `- $149 USD one-time for 365 days of access`,
+      `- First 100 verified companies only`,
+      `- No automatic renewal`,
+      `- Regular price after the first 100 companies: $999/month`,
+      "",
+      `See details and claim a founding seat:`,
+      landingUrl,
+      "",
+      `Prefer direct checkout?`,
+      polarUrl,
+      "",
+      `Pricing and plans:`,
+      pricingUrl,
+      "",
+      `After the first 100 companies, regular pricing is $999/month. Founding seats are $149 one-time for 365 days, no auto-renewal.`,
       "",
       `If this is not relevant to ${row.company}, please disregard this message.`,
       "",
-      `Legal basis: This message is sent based on publicly published business contact data for B2B research. Contact is not permitted until you opt in.`,
+      `Legal basis: This message is sent based on publicly published business contact data for B2B research and commercial communication, with opt-out provided.`,
       "",
       `Unsubscribe: ${unsubscribeUrl}`
     ].join("\n");

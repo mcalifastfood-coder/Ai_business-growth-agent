@@ -354,6 +354,22 @@ export async function handleAdminOrganizationPlan(request, env, organizationId) 
   });
 }
 
+/** Public platform stats derived from persisted rows only. */
+export async function handlePublicStats(request, env) {
+  const db = env?.DB;
+  if (!db) return json({ prospectsDiscovered: 0, emailsVerified: 0, agentRuns: 0 });
+  const [prospects, verified, runs] = await Promise.all([
+    db.prepare("SELECT COUNT(*) AS total FROM prospects").first(),
+    db.prepare("SELECT COUNT(*) AS total FROM prospects WHERE email_verification_status = 'valid'").first(),
+    db.prepare("SELECT COUNT(*) AS total FROM ai_agent_runs WHERE status = 'completed'").first()
+  ]);
+  return json({
+    prospectsDiscovered: Number(prospects?.total) || 0,
+    emailsVerified: Number(verified?.total) || 0,
+    agentRuns: Number(runs?.total) || 0
+  });
+}
+
 /** Super Admin: AI usage and error overview from ai_agent_runs. */
 export async function handleAdminAiUsage(request, env, url) {
   await requireAdmin(request, env);

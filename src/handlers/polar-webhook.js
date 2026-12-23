@@ -130,7 +130,14 @@ function extractOrder(event) {
   const data = event && typeof event.data === "object" && event.data !== null ? event.data : {};
   const customer = data.customer && typeof data.customer === "object" ? data.customer : {};
   const metadata = data.metadata && typeof data.metadata === "object" ? data.metadata : {};
-  const customerMeta = customer.metadata && typeof customer.metadata === "object" ? customer.metadata : {};
+  const customerMeta = (customer.metadata && typeof customer.metadata === "object")
+    ? customer.metadata
+    : (data.customer_metadata && typeof data.customer_metadata === "object" ? data.customer_metadata : {});
+  const externalCustomerId = (typeof data.external_customer_id === "string" && data.external_customer_id)
+    || (typeof data.customer_external_id === "string" && data.customer_external_id)
+    || (typeof customer.external_id === "string" && customer.external_id)
+    || (typeof data.external_id === "string" && data.external_id)
+    || null;
   return {
     orderId: typeof data.id === "string" ? data.id : null,
     status: typeof data.status === "string" ? data.status : null,
@@ -138,11 +145,12 @@ function extractOrder(event) {
     currency: typeof data.currency === "string" ? data.currency.toLowerCase() : null,
     billingReason: typeof data.billing_reason === "string" ? data.billing_reason : null,
     productId: typeof data.product_id === "string" ? data.product_id : (data.product && typeof data.product === "object" ? data.product.id : null),
-    customerId: typeof data.customer_id === "string" ? data.customer_id : (customer.id || null),
-    externalCustomerId: typeof customer.external_id === "string" ? customer.external_id : (typeof data.external_customer_id === "string" ? data.external_customer_id : null),
+    customerId: (typeof data.customer_id === "string" && data.customer_id) || (typeof customer.id === "string" && customer.id) || null,
+    externalCustomerId,
     metadata,
     customerMetadata: customerMeta,
-    createdAt: typeof data.created_at === "string" ? data.created_at : null
+    createdAt: typeof data.created_at === "string" ? data.created_at : null,
+    customerEmail: (typeof data.customer_email === "string" && data.customer_email) || (typeof customer.email === "string" && customer.email) || null
   };
 }
 
@@ -243,6 +251,16 @@ async function handleOrderPaid(env, db, event, order, now) {
       // still continue; amount is the key
     }
   }
+
+  // Prevent duplicate seat activation when both checkout.succeeded and order.paid fire.
+  try {
+    const existingCompleted = await db.prepare(
+      "SELECT id FROM founding_offer_payments WHERE organization_id = ? AND status = 'completed' LIMIT 1"
+    ).bind(organizationId).first();
+    if (existingCompleted) {
+      return { activated: false, reason: "already_completed", userId, organizationId };
+    }
+  } catch {}
 
   const transactionId = order.orderId || order.customerId || order.externalCustomerId;
   if (typeof transactionId !== "string" || !transactionId) {
@@ -377,15 +395,29 @@ export async function handlePolarWebhook(request, env) {
   const now = new Date();
   const db = env?.DB;
 
+  // Best-effort log of every Polar webhook event (including checkout.created) for follow-up.
+  if (db) {
+    try {
+      await db.prepare(
+        "INSERT INTO provider_webhook_events (id, provider, event_type, message_id, payload_json, received_at) VALUES (?, ?, ?, ?, ?, ?)"
+      ).bind(newId("pwe"), "polar", eventType || "unknown", eventId, JSON.stringify(event).slice(0, 4000), now.toISOString()).run();
+    } catch {}
+  }
+
   let outcome = { processed: false, reason: "unsupported_event" };
   if (db) {
     if (eventType === "order.paid") {
       outcome = await handleOrderPaid(env, db, event, order, now);
     } else if (eventType === "order.refunded") {
       outcome = await handleOrderRefunded(env, db, event, order, now);
-    } else if (eventType === "checkout.updated" || eventType === "order.updated") {
-      // If status paid, activate.
-      if (order.status === "paid" || order.status === "succeeded") {
+    } else if (eventType === "checkout.created") {
+      // Logged above; no payment yet. Follow up with the customer later.
+      outcome = { processed: true, reason: "checkout_created_logged" };
+    } else if (eventType === "checkout.expired") {
+      outcome = { processed: true, reason: "checkout_expired" };
+    } else if (eventType === "checkout.updated" || eventType === "checkout.completed" || eventType === "order.updated") {
+      // If status succeeded/paid, activate.
+      if (order.status === "succeeded" || order.status === "paid" || order.status === "completed") {
         outcome = await handleOrderPaid(env, db, event, order, now);
       } else {
         outcome = { processed: true, reason: "acknowledged" };
@@ -440,7 +472,7 @@ export async function handlePolarWebhookRegister(request, env) {
 
   const requestedEvents = Array.isArray(body.eventTypes) && body.eventTypes.length
     ? body.eventTypes.map((n) => String(n))
-    : ["order.paid", "order.refunded"];
+    : ["order.paid", "order.refunded", "order.updated", "checkout.created", "checkout.updated", "checkout.expired"];
 
   // List existing endpoints
   let existing = null;

@@ -144,6 +144,7 @@ async function route(request, env, url, method, path) {
 
   // ---- Billing: Founding 100 offer, payment claims, invoices ----
   if (method === "GET" && path === "/api/billing/offer") return paymentHandlers.handleFoundingOffer(request, env);
+  if (method === "GET" && path === "/api/public/stats") return paymentHandlers.handlePublicStats(request, env);
   if (method === "GET" && path === "/api/billing") return paymentHandlers.handleBillingSummary(request, env);
   if (method === "POST" && path === "/api/billing/payments/claim") return paymentHandlers.handlePaymentClaim(request, env);
 

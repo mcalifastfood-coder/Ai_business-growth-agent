@@ -1360,7 +1360,31 @@ export const APP_JS = String.raw`
     });
   };
 
+  var initPublicStats = function () {
+    var bar = document.getElementById("seat-bar");
+    var claimed = document.getElementById("claimed-seats");
+    var remaining = document.getElementById("remaining-seats");
+    var p = document.getElementById("stat-prospects");
+    var e = document.getElementById("stat-emails");
+    var a = document.getElementById("stat-agent-runs");
+    if (!bar && !claimed && !remaining && !p && !e && !a) return;
+    fetch("/api/billing/offer").then(function (r) { return r.json(); }).then(function (d) {
+      var avail = (d && d.availability) || {};
+      var rem = avail.remaining;
+      var cl = avail.confirmedPaid;
+      if (bar) bar.textContent = "Founding 100: " + rem + " of 100 seats remaining at $149 one-time (regular $999/mo).";
+      if (claimed) claimed.textContent = cl;
+      if (remaining) remaining.textContent = rem;
+    }).catch(function () {});
+    fetch("/api/public/stats").then(function (r) { return r.json(); }).then(function (d) {
+      if (p) p.textContent = Number(d.prospectsDiscovered || 0).toLocaleString();
+      if (e) e.textContent = Number(d.emailsVerified || 0).toLocaleString();
+      if (a) a.textContent = Number(d.agentRuns || 0).toLocaleString();
+    }).catch(function () {});
+  };
+
   document.addEventListener("DOMContentLoaded", function () {
+    initPublicStats();
     if (page === "login") initLogin();
     else if (page === "signup") initSignup();
     else if (page === "forgot") initForgot();

@@ -80,80 +80,119 @@ function foundingOfferCard(env, request) {
   const billing = billingStatus(env);
   const checkoutLine = "Pay USD 149.00 through Polar Checkout. Your seat and 365-day access activate automatically after Polar confirms the payment.";
   return `<article class="card" id="founding" style="margin-top:24px;border-color:#3f7bff">
-    <div class="row-between"><h3>${FOUNDING_OFFER.name}</h3><span class="badge">First 100 verified companies</span></div>
+    <div class="row-between"><h3>Founding 100 Access</h3><span class="badge">First 100 verified companies</span></div>
     <div class="price">$${FOUNDING_OFFER.priceUsd}<small> one-time / 365 days</small></div>
+    <p class="muted small" style="margin-top:8px">Regular monthly price after the first 100 companies: $999 / month. Founding 100 saves over 97%.</p>
     <ul class="plan-list">
       <li>USD ${FOUNDING_OFFER.priceUsd} paid once through Polar Checkout; no auto-renew.</li>
       <li>365 days of access from the verified payment time.</li>
       <li>Grants Agency-level limits (${PLAN_CATALOG.agency.quotas.prospects.toLocaleString("en-US")} prospects, ${PLAN_CATALOG.agency.quotas.campaignDrafts.toLocaleString("en-US")} drafts, ${PLAN_CATALOG.agency.quotas.reports} reports, ${PLAN_CATALOG.agency.quotas.aiRuns.toLocaleString("en-US")} AI runs per month).</li>
       <li>Limited to the first 100 companies with merchant-verified payments.</li>
       <li>Automatic activation: after Polar confirms the payment, your seat and 365-day access appear in Billing.</li>
+      <li>Founding seats claimed: <span id="claimed-seats">—</span> / 100. Remaining: <span id="remaining-seats">—</span> / 100.</li>
     </ul>
     <div class="actions">
-      <a class="btn" href="${buyHref}">Buy Now — USD ${FOUNDING_OFFER.priceUsd} with Polar</a>
+      <a class="btn" href="${buyHref}">Buy Now — $${FOUNDING_OFFER.priceUsd} with Polar</a>
       <a class="btn btn-secondary" href="/signup">Create a free account</a>
     </div>
-    <p class="muted small" style="margin-top:12px">${checkoutLine} A submitted claim alone never grants access. Prices are in USD and exclude any taxes your jurisdiction may require.</p>
+    <p class="muted small" style="margin-top:12px">${checkoutLine} One-time payment. No auto-renewal. Instant automatic workspace activation after confirmed payment via Polar. A submitted claim alone never grants access. Prices are in USD and exclude any taxes your jurisdiction may require.</p>
   </article>`;
 }
 
 function landingBody(env, request) {
+  const buyHref = (typeof request?.headers?.get === "function" && request.headers.get("cookie")?.includes("__Host-sid=")) ? "/app#/billing" : "/login?next=%2Fapp%23%2Fbilling";
   return `
+<div id="seat-bar" class="announcement-bar">Founding 100: loading seats... at $149 one-time (regular $999/mo).</div>
 <section class="hero"><div class="container">
   <p class="eyebrow">AI Business Growth Agent</p>
-  <h1>Find better leads. Grow your business.</h1>
-  <p class="lead">Find better leads, understand their needs, and turn qualified conversations into growth. Organize prospects with full source provenance, draft human-reviewed outreach, suppress opt-outs instantly, and see honest funnel reporting.</p>
+  <h1>Get 6 AI Agents That Find, Verify, and Pitch Your B2B Prospects — Automatically.</h1>
+  <p class="lead">ScaleFlow discovers real B2B companies, verifies decision-maker emails, qualifies leads, drafts personalized outreach, and manages follow-ups from one autonomous workspace.</p>
+  <div class="meta-proof-box" id="meta-proof" style="margin:16px 0;padding:16px;border:1px solid #3f7bff;border-radius:8px;background:#f5f8ff">
+    <strong>You are experiencing ScaleFlow right now.</strong>
+    <p>This exact website reached you because ScaleFlow's 6 AI agents discovered your company from public data, verified your contact details, qualified your business fit, and generated this outreach automatically. Now you can use the same engine for your own growth.</p>
+  </div>
   <div class="actions">
-    <a class="btn" href="/signup">Create a free account</a>
-    <a class="btn btn-secondary" href="#workflow">See how it works</a>
+    <a class="btn" href="${buyHref}">Claim Founding 100 Access — $149 One-Time</a>
+    <a class="btn btn-secondary" href="#meta-proof">See How This Engine Works ↓</a>
   </div>
   <p class="muted small" style="margin-top:18px">B2B market research and prospect organization. AI-assisted drafting with mandatory human approval. Manual review required before any message is sent. No guaranteed leads, sales, or revenue. Outreach sending is disabled. AI agents run on Cloudflare Workers AI when the deployment binding is enabled, and every draft needs your review. Founding 100 annual access is USD 149 one-time for 365 days with Polar checkout.</p>
 </div></section>
 
-<section class="section" id="features"><div class="container">
-  <div class="section-head"><h2>Everything you need to run a compliant prospecting workflow</h2><p class="muted">Built for teams that care about evidence, permission, and control.</p></div>
-  <div class="grid grid-3">
-    <article class="card"><h3>Prospects with provenance</h3><p>Store each prospect with source, source URL, collection time, lawful basis, and explicit contact permission. Deduplicate imports and keep research separate from outreach.</p></article>
-    <article class="card"><h3>Transparent lead scoring</h3><p>Score fit only from explicit evidence signals. Every score shows which signals are present and which evidence is missing. No black-box guesses.</p></article>
-    <article class="card"><h3>Human-approved campaigns</h3><p>Generate outreach drafts from your own value proposition and observed facts. A human must submit and approve each campaign. Sending is disabled by default and requires explicit operator enablement.</p></article>
-    <article class="card"><h3>Instant opt-out suppression</h3><p>Log replies and classify intent with transparent keyword rules. Any opt-out immediately suppresses the contact across drafts, follow-ups, and re-imports.</p></article>
-    <article class="card"><h3>Follow-up queue</h3><p>See which follow-ups are due, paused, or blocked, with the exact reason. Missing permission or provenance blocks a follow-up instead of silently failing.</p></article>
-    <article class="card"><h3>Honest reporting</h3><p>Track imported, qualified, replied, interested, converted, suppressed, and excluded records from your own workspace rows. No fabricated analytics or attribution.</p></article>
-    <article class="card"><h3>Multi-tenant workspaces</h3><p>Each workspace has its own data boundary. Roles (owner, admin, member, viewer) and secure single-use invitations control access.</p></article>
-    <article class="card"><h3>Usage and plan limits</h3><p>Monthly usage is metered server-side per workspace so you always see limits, usage, and reset dates before you hit them.</p></article>
-    <article class="card"><h3>Specialized AI agents</h3><p>Six agents handle market analysis, prospect discovery, data extraction, growth strategy, campaign copy, and follow-ups on Cloudflare Workers AI. Workflows save state step by step and resume after a restart.</p></article>
-    <article class="card"><h3>Privacy controls</h3><p>Export your data, delete your account, and keep audit records of sensitive actions. Secrets are never shown in the app or logs.</p></article>
-  </div>
+<section class="section" id="meta-proof-detail"><div class="container">
+  <div class="section-head"><h2>You Are Seeing the Product Working Live</h2><p class="muted">Instead of asking you to trust a demo video, we used ScaleFlow to reach you.</p></div>
+  <p>Here is what happened before you opened this page:</p>
+  <ol class="plan-list">
+    <li>Discovery Agent identified your company from lawful public business sources.</li>
+    <li>Verification Agent validated your email syntax, domain, and MX records.</li>
+    <li>Qualification Agent scored your business fit for B2B growth automation.</li>
+    <li>Personalization Agent drafted a tailored message referencing your company and industry.</li>
+  </ol>
+  <div class="actions" style="margin-top:12px"><a class="btn" href="${buyHref}">Run This Engine for My Company — $149 One-Time</a></div>
 </div></section>
 
 <section class="section" id="workflow"><div class="container">
-  <div class="section-head"><h2>How the workflow fits together</h2><p class="muted">Research, review, and authorization are separate steps by design.</p></div>
-  <div class="grid grid-2">
-    <article class="card"><h3>01 &middot; Add or import prospects</h3><p>Add prospects manually or import a JSON list from your own lawful sources. Every record keeps its source, source URL, collection time, lawful basis, and contact permission status.</p></article>
-    <article class="card"><h3>02 &middot; Understand and score needs</h3><p>Summarize observed business needs and score fit from explicit signals. The product distinguishes observed facts from inferences and shows missing evidence.</p></article>
-    <article class="card"><h3>03 &middot; Draft and approve outreach</h3><p>Run the AI agent workflow for market insight, strategy, and campaign copy, or use the deterministic template drafts. Submit for review, then approve as an owner or admin. Sending is disabled by default, so approved drafts remain unsent unless the operator enables outreach and a reviewer chooses Send.</p></article>
-    <article class="card"><h3>04 &middot; Handle replies and follow up</h3><p>Log replies manually, classify them, and suppress opt-outs immediately. Plan follow-ups with clear next actions and blocking reasons; pause automation at any time.</p></article>
+  <div class="section-head"><h2>Autonomous B2B Growth in 3 Steps</h2><p class="muted">Discovery, verification, and personalized outreach.</p></div>
+  <div class="grid grid-3">
+    <article class="card"><h3>Step 1 — Discover &amp; Verify</h3><p>Find real B2B companies across the US, UK, Canada, and Australia. Verify emails, filter duplicates, and reject risky or unverified addresses automatically.</p></article>
+    <article class="card"><h3>Step 2 — Qualify &amp; Personalize</h3><p>AI scores every prospect for business fit and drafts personalized outreach with your value proposition, pricing, and compliance controls.</p></article>
+    <article class="card"><h3>Step 3 — Send, Follow Up &amp; Convert</h3><p>Approve or automate sending within safe limits (100 emails/day global ceiling), handle replies, stop follow-ups on opt-out, and activate paid customers automatically.</p></article>
   </div>
 </div></section>
 
 <section class="section" id="pricing"><div class="container">
-  <div class="section-head"><h2>Simple plans</h2><p class="muted">${billingStatus(env).message}</p></div>
+  <div class="section-head"><h2>Founding 100 Offer — Lock 365 Days Before Price Changes</h2><p class="muted">${billingStatus(env).message}</p></div>
   ${foundingOfferCard(env, request)}
   <div class="grid grid-3" style="margin-top:16px">${planCards()}</div>
   <p class="muted small" style="margin-top:16px">Monthly plan prices are reference limits, not an active monthly billing offer. New workspaces start on Starter limits. See <a href="/pricing">pricing details</a>.</p>
 </div></section>
 
-<section class="section" id="faq"><div class="container">
-  <div class="section-head"><h2>Frequently asked questions</h2></div>
-  <div class="prose">
-    <details open><summary>Does the product send emails or messages to prospects?</summary><p>Outreach sending is disabled by default. When the operator enables it, every campaign still requires human approval, includes an unsubscribe link, honors suppression and opt-outs, and is capped at 100 emails per day across the platform. No campaign is sent without approval.</p></details>
-    <details><summary>Where does prospect data come from?</summary><p>Only from what you add or import from lawful sources you choose. The product does not scrape websites, bypass access controls, or buy contact lists. Every prospect keeps its source, source URL, collection time, lawful basis, and permission status.</p></details>
-    <details><summary>Does AI invent facts about prospects?</summary><p>AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Each request uses only your workspace facts and the text you supply, and every AI output is validated by the server before it is saved. Agents are instructed not to invent contact details or results. Lead scoring, template drafts, reply classification, and recommendations use transparent deterministic rules. You can also run the product without AI.</p></details>
-    <details><summary>Can I stop all outreach or background work?</summary><p>Yes. Workspace owners and admins can pause workspace automation and campaign actions. The platform operator can pause outreach and background jobs for the whole service.</p></details>
-    <details><summary>Can I export or delete my data?</summary><p>Yes. Workspace owners and admins can export workspace data as JSON, prospects as CSV, and delete their account from Workspace settings. Account deletion requires your password and a typed confirmation.</p></details>
-    <details><summary>How do I buy the Founding 100 annual offer?</summary><p>The Founding 100 offer is USD 149 paid once through Polar Checkout for 365 days of access, limited to the first 100 verified companies, with no auto-renew. Sign in as a workspace owner, open Billing, and click Buy Now. After Polar confirms the payment, your seat and access activate. Monthly Starter, Pro, and Agency prices are reference limits, and self-serve monthly billing is not enabled.</p></details>
-    <details><summary>Do you guarantee leads, sales, or revenue?</summary><p>No. The product helps you organize and review prospecting work. It does not promise or guarantee any business result.</p></details>
+<section class="section" id="risk"><div class="container">
+  <div class="section-head"><h2>Simple, Transparent, Zero Auto-Renewal</h2></div>
+  <ul class="plan-list">
+    <li>One-time payment: Pay $149 once for 365 days of access.</li>
+    <li>No automatic renewal: Your card will not be charged again unless you choose to renew later.</li>
+    <li>Instant activation: After verified payment via Polar Checkout, your workspace activates automatically.</li>
+    <li>Regular pricing after 100 seats: New customers after the first 100 verified companies pay $999/month.</li>
+    <li>Compliance built-in: Global 100 emails/day cap, opt-out handling, suppression lists, and human control switches.</li>
+  </ul>
+</div></section>
+
+<section class="section" id="live-stats"><div class="container">
+  <div class="section-head"><h2>Built for Real Operations, Not Simulated Dashboards</h2></div>
+  <div class="grid grid-3">
+    <article class="card"><div class="price" id="stat-prospects">—</div><p class="muted small">Prospects Discovered</p></article>
+    <article class="card"><div class="price" id="stat-emails">—</div><p class="muted small">Emails Verified</p></article>
+    <article class="card"><div class="price" id="stat-agent-runs">—</div><p class="muted small">AI Agent Runs Completed</p></article>
   </div>
+  <p class="muted small" style="margin-top:12px">Global daily sending ceiling: 100 emails/day.</p>
+</div></section>
+
+<section class="section" id="faq"><div class="container">
+  <div class="section-head"><h2>Frequently Asked Questions</h2></div>
+  <div class="prose">
+    <details open><summary>Why is Founding 100 priced at $149?</summary><p>The first 100 verified companies lock 365 days of full access for a one-time $149 payment. After the first 100 seats are claimed, standard pricing is $999/month.</p></details>
+    <details><summary>Is there an automatic renewal?</summary><p>No. Founding 100 is a one-time payment for 365 days. There is no automatic recurring charge on this offer.</p></details>
+    <details><summary>What happens right after I pay?</summary><p>Polar verifies your payment securely and activates your ScaleFlow workspace automatically for 365 days.</p></details>
+    <details><summary>How does ScaleFlow avoid spam and compliance issues?</summary><p>Every campaign enforces a global 100 emails/day ceiling, verifies email validity, includes a lawful-basis notice, provides one-click unsubscribe links, and stops follow-ups immediately on reply or opt-out.</p></details>
+    <details><summary>Can I control or pause outreach?</summary><p>Yes. You have access to Training Mode, Auto-Send controls, daily limits, and a one-click Panic Button to stop all sending immediately.</p></details>
+  </div>
+</div></section>
+
+<section class="section" id="faq"><div class="container">
+  <div class="section-head"><h2>Frequently Asked Questions</h2></div>
+  <div class="prose">
+    <details open><summary>Why is Founding 100 priced at $149?</summary><p>The first 100 verified companies lock 365 days of full access for a one-time $149 payment. After the first 100 seats are claimed, standard pricing is $999/month.</p></details>
+    <details><summary>Is there an automatic renewal?</summary><p>No. Founding 100 is a one-time payment for 365 days. There is no automatic recurring charge on this offer.</p></details>
+    <details><summary>What happens right after I pay?</summary><p>Polar verifies your payment securely and activates your ScaleFlow workspace automatically for 365 days.</p></details>
+    <details><summary>How does ScaleFlow avoid spam and compliance issues?</summary><p>Every campaign enforces a global 100 emails/day ceiling, verifies email validity, includes a lawful-basis notice, provides one-click unsubscribe links, and stops follow-ups immediately on reply or opt-out.</p></details>
+    <details><summary>Can I control or pause outreach?</summary><p>Yes. You have access to Training Mode, Auto-Send controls, daily limits, and a one-click Panic Button to stop all sending immediately.</p></details>
+  </div>
+</div></section>
+
+<section class="section" id="final-cta"><div class="container" style="text-align:center">
+  <h2>Claim One of the Last Founding 100 Seats at $149</h2>
+  <p class="lead">Lock 365 days of autonomous B2B prospect discovery, verification, personalization, and compliant follow-up before regular $999/month pricing begins.</p>
+  <div class="actions" style="justify-content:center"><a class="btn" href="${buyHref}">Get Founding 100 Access — $149 One-Time</a></div>
 </div></section>`;
 }
 
@@ -184,6 +223,7 @@ function pricingBody(env, request) {
       <details><summary>Does Founding 100 renew automatically?</summary><p>No. It is a one-time payment for 365 days with no auto-renew. When it expires, the workspace returns to its stored plan (Starter by default).</p></details>
       <details><summary>What happens when I reach a plan limit?</summary><p>New prospect imports, outreach drafts, reports, and AI agent runs are blocked with a clear message when the monthly limit is reached. Existing data stays readable and exportable. A Founding 100 purchase grants Agency-level limits for 365 days.</p></details>
       <details><summary>What if a payment is refunded or reversed?</summary><p>If a verified payment is refunded, reversed, or disputed, the seat is released for another buyer, the paid invoice is marked void, and the Founding access ends. Contact support for refund requests before filing a dispute.</p></details>
+      <details><summary>What is the difference between $149 and $999/month?</summary><p>$149 is a founding offer for the first 100 companies only, for 365 days. After that, regular pricing is $999/month.</p></details>
     </div>
   </div></section>`;
 }
@@ -513,7 +553,9 @@ function adminPage() {
 }
 
 const PUBLIC_ROUTES = {
-  "/": { title: "Find better leads", description: "Find better leads, understand their needs, and turn qualified conversations into growth.", body: landingBody },
+  "/": { title: "Get 6 AI Agents", description: "ScaleFlow discovers, verifies, qualifies, and pitches B2B prospects automatically.", body: landingBody },
+  "/offer": { title: "Founding 100 Offer", description: "Founding 100 annual access for USD 149 one-time.", body: landingBody },
+  "/founding-100": { title: "Founding 100 Offer", description: "Founding 100 annual access for USD 149 one-time.", body: landingBody },
   "/pricing": { title: "Pricing", description: "Founding 100 annual access and plan limits for AI Business Growth Agent.", body: pricingBody },
   "/faq": { title: "FAQ", description: "Frequently asked questions about AI Business Growth Agent.", body: faqBody },
   "/privacy": { title: "Privacy policy", description: "How AI Business Growth Agent handles your data.", body: privacyBody },

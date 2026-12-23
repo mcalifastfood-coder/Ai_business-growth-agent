@@ -289,11 +289,11 @@ test("admin Polar endpoints require the admin key, reuse existing webhooks and r
     assert.equal(registered.data.created, false);
     assert.equal(registered.data.webhookId, "wh_existing");
     assert.equal(registered.data.url, "https://app.test/api/webhooks/polar");
-    assert.deepEqual(registered.data.eventTypes, ["order.paid", "order.refunded"]);
+    assert.deepEqual(registered.data.eventTypes, ["order.paid", "order.refunded", "order.updated", "checkout.created", "checkout.updated", "checkout.expired"]);
     assert.equal(calls.some((c) => c.method === "POST" && c.url === "https://api.polar.sh/v1/webhooks/endpoints/"), false);
     const patch = calls.find((c) => c.method === "PATCH" && c.url.endsWith("/wh_existing"));
     assert.ok(patch);
-    assert.deepEqual(patch.body.events, ["order.paid", "order.refunded"]);
+    assert.deepEqual(patch.body.events, ["order.paid", "order.refunded", "order.updated", "checkout.created", "checkout.updated", "checkout.expired"]);
 
     assert.equal((await admin.api("GET", "/api/admin/polar/status")).status, 401);
     const status = await admin.api("GET", "/api/admin/polar/status", { headers: key });
@@ -326,6 +326,6 @@ test("admin Polar endpoints require the admin key, reuse existing webhooks and r
     assert.equal(registered.data.webhookSecret, "whsec_new_secret_value");
     const post = calls.find((c) => c.method === "POST" && c.url === "https://api.polar.sh/v1/webhooks/endpoints/");
     assert.equal(post.body.format, "raw");
-    assert.deepEqual(post.body.events, ["order.paid", "order.refunded"]);
+    assert.deepEqual(post.body.events, ["order.paid", "order.refunded", "order.updated", "checkout.created", "checkout.updated", "checkout.expired"]);
   });
 });
