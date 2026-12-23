@@ -28,7 +28,7 @@ const DELIVERY_STAGE_TRANSITIONS = Object.freeze({
  */
 function classifyWebhookEvent(rawEventType) {
   const t = String(rawEventType || "").toLowerCase();
-  if (/complain/.test(t)) return "complaint";
+  if (/complain|report/.test(t)) return "complaint";
   if (/bounc/.test(t)) return /soft|transient|delayed|delay/.test(t) ? "deferred" : "bounce";
   if (/defer|delay/.test(t)) return "deferred";
   if (/deliver/.test(t)) return "delivered";
@@ -69,6 +69,7 @@ function detectProvider(request) {
   if (path.includes("mailgun")) return "mailgun";
   if (path.includes("postmark")) return "postmark";
   if (path.includes("ses")) return "ses";
+  if (path.includes("serversmtp") || path.includes("turbo")) return "serversmtp";
   return "resend";
 }
 
@@ -89,6 +90,12 @@ async function verifyInboundRequest(request, env, rawBody) {
   if (provider === "ses") {
     const { verifyProviderWebhook } = await import("../email-providers/index.js");
     const res = await verifyProviderWebhook("ses", env, request, rawBody);
+    if (!res.ok) throw new ApiError(401, "invalid_signature", "Inbound webhook signature verification failed.");
+    return { scheme: res.scheme };
+  }
+  if (provider === "serversmtp") {
+    const { verifyProviderWebhook } = await import("../email-providers/index.js");
+    const res = await verifyProviderWebhook("serversmtp", env, request, rawBody);
     if (!res.ok) throw new ApiError(401, "invalid_signature", "Inbound webhook signature verification failed.");
     return { scheme: res.scheme };
   }
@@ -222,7 +229,7 @@ export async function handleInboundEmailWebhook(request, env) {
 
   const rawEventType = typeof payload.type === "string"
     ? payload.type
-    : (typeof payload.event === "string" ? payload.event : (typeof payload.notificationType === "string" ? payload.notificationType : (typeof payload.eventType === "string" ? payload.eventType : "reply")));
+    : (typeof payload.event === "string" ? payload.event : (typeof payload.status === "string" ? payload.status : (typeof payload.notificationType === "string" ? payload.notificationType : (typeof payload.eventType === "string" ? payload.eventType : "reply"))));
   const eventType = classifyWebhookEvent(rawEventType);
   const bounce = eventType === "bounce";
   const complaint = eventType === "complaint";
@@ -257,7 +264,7 @@ export async function handleInboundEmailWebhook(request, env) {
   let deliveryMessageId = null;
   let deliveryAddress = null;
   if (DELIVERY_EVENT_STATUSES.has(eventType)) {
-    deliveryMessageId = payload?.data?.email_id || payload?.email_id || parsed.providerEventId || null;
+    deliveryMessageId = payload?.mid || payload?.data?.email_id || payload?.email_id || parsed.providerEventId || null;
     deliveryAddress = normalizeEmail(parsed.to || (Array.isArray(payload?.data?.to) ? payload.data.to[0] : payload?.data?.to) || null);
     if (deliveryMessageId) {
       deliveryTarget = await db.prepare(

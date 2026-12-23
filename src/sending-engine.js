@@ -49,11 +49,12 @@ export function outreachSendingStatus(env) {
     if (env?.POSTMARK_SERVER_TOKEN || env?.POSTMARK_API_TOKEN) providerName = "postmark";
     else if (env?.MAILGUN_API_KEY) providerName = "mailgun";
     else if (env?.AWS_ACCESS_KEY_ID && env?.AWS_SECRET_ACCESS_KEY) providerName = "ses";
+    else if (env?.SERVERSMTP_API_KEY && env?.SERVERSMTP_CONSUMER_SECRET) providerName = "serversmtp";
     else if (env?.EMAIL_API_KEY) providerName = "resend";
   }
   // Fallback: dynamic import not available sync; check env keys.
   const capture = providerName === "capture";
-  const configured = email.configured || Boolean(env?.RESEND_API_KEY || env?.EMAIL_API_KEY || env?.AWS_ACCESS_KEY_ID || env?.MAILGUN_API_KEY || env?.POSTMARK_SERVER_TOKEN);
+  const configured = email.configured || Boolean(env?.RESEND_API_KEY || env?.EMAIL_API_KEY || env?.AWS_ACCESS_KEY_ID || env?.MAILGUN_API_KEY || env?.POSTMARK_SERVER_TOKEN || (env?.SERVERSMTP_API_KEY && env?.SERVERSMTP_CONSUMER_SECRET));
   const enabledFlag = env?.OUTREACH_ENABLED === true || env?.OUTREACH_ENABLED === "true";
   const enabled = configured && !capture && enabledFlag;
   const allowlist = parseTestAllowlist(env?.OUTREACH_TEST_RECIPIENTS);
@@ -214,6 +215,9 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
     healthCache.set(pid, ok);
     return ok;
   }
+  function serversmtpConfigured() {
+    return Boolean(env?.SERVERSMTP_API_KEY && env?.SERVERSMTP_CONSUMER_SECRET && (env?.SERVERSMTP_FROM || env?.EMAIL_FROM));
+  }
   const allowlist = parseTestAllowlist(env.OUTREACH_TEST_RECIPIENTS);
   const nowIso = now.toISOString();
 
@@ -222,11 +226,25 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
     const claim = await db.prepare("UPDATE send_queue SET status = 'sending' WHERE id = ? AND status = 'queued'").bind(row.id).run();
     if (Number(claim?.meta?.changes ?? 0) !== 1) { skipped += 1; continue; }
 
-    const providerId = row.provider || status.provider || "resend";
+    const baseProviderId = row.provider || status.provider || "resend";
+    let providerId = baseProviderId;
+    // Automatic fallback to ServerSMTP when Resend is over 80% of the daily
+    // limit or unhealthy, provided ServerSMTP is configured and healthy.
+    if (baseProviderId === "resend" && serversmtpConfigured()) {
+      const used = await getDailySendCount(db);
+      const over80 = used >= Math.ceil(DAILY_SEND_LIMIT * 0.8);
+      const resendOk = await providerOk("resend");
+      const ssOk = await providerOk("serversmtp");
+      if ((over80 || !resendOk) && ssOk) providerId = "serversmtp";
+    }
     if (!(await providerOk(providerId))) {
       await db.prepare("UPDATE send_queue SET status = 'queued', error = 'provider_unhealthy' WHERE id = ?").bind(row.id).run();
       skipped += 1;
       continue;
+    }
+    if (providerId !== (row.provider || baseProviderId)) {
+      await db.prepare("UPDATE send_queue SET provider = ? WHERE id = ?").bind(providerId, row.id).run();
+      row.provider = providerId;
     }
 
     if (await isSuppressed(db, row.organization_id, row.to_email)) {
@@ -256,13 +274,26 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
       break;
     }
 
-    const result = await deliverViaProvider(env, status, row);
+    let result = await deliverViaProvider(env, status, row);
+    let finalProvider = providerId;
+    // If Resend fails and ServerSMTP is available, fall back automatically.
+    if (!result.delivered && providerId === "resend" && serversmtpConfigured()) {
+      const ssOk = await providerOk("serversmtp");
+      if (ssOk) {
+        const failureMessage = result.detail ? `${result.reason}: ${result.detail}` : result.reason;
+        await recordProviderFailure(db, "resend", failureMessage, { critical: false, threshold: failureThreshold(env) });
+        finalProvider = "serversmtp";
+        await db.prepare("UPDATE send_queue SET provider = ? WHERE id = ?").bind("serversmtp", row.id).run();
+        row.provider = "serversmtp";
+        result = await deliverViaProvider(env, status, row);
+      }
+    }
     if (result.delivered) {
-      if (providerId !== "capture") await recordProviderSuccess(db, providerId);
-      await db.prepare("UPDATE send_queue SET status = 'sent', sent_at = ?, provider_message_id = ?, attempts = attempts + 1, error = NULL, delivery_status = 'accepted' WHERE id = ?")
-        .bind(nowIso, result.messageId, row.id).run();
-      if (providerId !== "capture") {
-        await recordApiUsage(db, { organizationId: row.organization_id, provider: providerId, operation: "send_email", units: 1, env, now });
+      if (finalProvider !== "capture") await recordProviderSuccess(db, finalProvider);
+      await db.prepare("UPDATE send_queue SET status = 'sent', sent_at = ?, provider_message_id = ?, attempts = attempts + 1, error = NULL, delivery_status = 'accepted', provider = ? WHERE id = ?")
+        .bind(nowIso, result.messageId, finalProvider, row.id).run();
+      if (finalProvider !== "capture") {
+        await recordApiUsage(db, { organizationId: row.organization_id, provider: finalProvider, operation: "send_email", units: 1, env, now });
       }
       perDomainLast.set(domain, now.getTime());
       sent += 1;
@@ -272,9 +303,9 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
       const terminal = attempts >= 5;
       const critical = /auth|401|403|unauthorized|forbidden/i.test(String(result.reason || ""));
       const failureMessage = result.detail ? `${result.reason}: ${result.detail}` : result.reason;
-      if (providerId !== "capture") await recordProviderFailure(db, providerId, failureMessage, { critical, threshold: failureThreshold(env) });
-      await db.prepare("UPDATE send_queue SET status = ?, attempts = ?, next_attempt_at = ?, error = ? WHERE id = ?")
-        .bind(terminal ? "failed" : "queued", attempts, nextAttemptAt(attempts, now), result.reason, row.id).run();
+      if (finalProvider !== "capture") await recordProviderFailure(db, finalProvider, failureMessage, { critical, threshold: failureThreshold(env) });
+      await db.prepare("UPDATE send_queue SET status = ?, attempts = ?, next_attempt_at = ?, error = ?, provider = ? WHERE id = ?")
+        .bind(terminal ? "failed" : "queued", attempts, nextAttemptAt(attempts, now), result.reason, finalProvider, row.id).run();
       failed += 1;
     }
   }

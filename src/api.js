@@ -161,6 +161,7 @@ async function route(request, env, url, method, path) {
   if (method === "POST" && path === "/api/webhooks/ses") return inboundHandlers.handleInboundEmailWebhook(request, env);
   if (method === "POST" && (path === "/api/webhooks/mailgun" || path === "/api/webhooks/mailgun/events")) return inboundHandlers.handleInboundEmailWebhook(request, env);
   if (method === "POST" && path === "/api/webhooks/postmark") return inboundHandlers.handleInboundEmailWebhook(request, env);
+  if (method === "POST" && (path === "/api/webhooks/serversmtp" || path === "/api/webhooks/turbosmtp" || path === "/api/webhooks/server-smtp")) return inboundHandlers.handleInboundEmailWebhook(request, env);
 
   // ---- Unsubscribe (public) ----
   if (method === "GET" && path === "/unsubscribe") return unsubscribeHandlers.handleUnsubscribe(request, env, url);

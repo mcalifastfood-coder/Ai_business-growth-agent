@@ -123,7 +123,7 @@ export function parseInboundPayload(payload) {
     text = merged.HtmlBody.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   }
   const providerEventId = merged.email_id || merged.id || merged.MessageID || merged.MessageId || payload.id || null;
-  const isBounceOrComplaint = /bounced|complained|complaint|bounce|deliver|defer|delay|open|click|(^|[._-])sent$/i.test(eventType);
+  const isBounceOrComplaint = /bounced|complained|complaint|bounce|report|deliver|defer|delay|open|click|(^|[._-])sent$/i.test(eventType);
   if (!from && !to && !isBounceOrComplaint) return null;
   if (!from && isBounceOrComplaint && !to) return null;
   return {

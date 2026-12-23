@@ -318,11 +318,13 @@ export async function handleAdminOwnerEvidence(request, env) {
 export async function handleAdminEmailTest(request, env) {
   await requireAdmin(request, env);
   await enforceRateLimit(env, { bucket: "admin_email_test", key: clientIp(request), limit: 1, windowSeconds: 3600 });
-  const status = emailDeliveryStatus(env);
-  if (!status.configured || status.provider !== "resend") {
-    throw new ApiError(503, "email_not_configured", "Resend email is not configured.");
-  }
   const body = await readJson(request).catch(() => ({}));
+  const requestedProvider = typeof body?.provider === "string" ? body.provider.trim().toLowerCase() : null;
+  const testEnv = requestedProvider === "serversmtp" ? { ...env, EMAIL_PROVIDER: "serversmtp" } : env;
+  const status = emailDeliveryStatus(testEnv);
+  if (!status.configured || (status.provider !== "resend" && status.provider !== "serversmtp")) {
+    throw new ApiError(503, "email_not_configured", "Email provider is not configured.");
+  }
   const requested = Array.isArray(body?.to) ? body.to : (typeof body?.to === "string" ? [body.to] : []);
   const recipients = requested.length ? [...new Set(requested.map((value) => normalizeEmail(value)))] : ["jemst7480@gmail.com"];
   if (recipients.length < 1 || recipients.length > 5 || recipients.some((value) => !value)) {
@@ -330,7 +332,7 @@ export async function handleAdminEmailTest(request, env) {
   }
   const results = [];
   for (const recipient of recipients) {
-    const result = await deliverAccountEmail(env, {
+    const result = await deliverAccountEmail(testEnv, {
       to: recipient,
       subject: "SCALEFLOW — email delivery test",
       text: "This is a one-time test message from the SCALEFLOW project. No action is required.",

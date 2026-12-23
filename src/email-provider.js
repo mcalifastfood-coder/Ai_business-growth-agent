@@ -10,6 +10,9 @@ export function emailDeliveryStatus(env) {
   if (provider === "resend" && typeof env.EMAIL_API_KEY === "string" && env.EMAIL_API_KEY && typeof env.EMAIL_FROM === "string" && env.EMAIL_FROM) {
     return { configured: true, provider: "resend" };
   }
+  if (provider === "serversmtp" && typeof env.SERVERSMTP_API_KEY === "string" && env.SERVERSMTP_API_KEY && typeof env.SERVERSMTP_CONSUMER_SECRET === "string" && env.SERVERSMTP_CONSUMER_SECRET && (typeof env.SERVERSMTP_FROM === "string" && env.SERVERSMTP_FROM || typeof env.EMAIL_FROM === "string" && env.EMAIL_FROM)) {
+    return { configured: true, provider: "serversmtp" };
+  }
   if (provider === "capture" && Array.isArray(env.EMAIL_CAPTURE)) {
     return { configured: true, provider: "capture" };
   }
@@ -38,6 +41,25 @@ export async function deliverAccountEmail(env, { to, subject, text, html }) {
         method: "POST",
         headers: {
           authorization: `Bearer ${env.EMAIL_API_KEY}`,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify(payload)
+      });
+      if (!response.ok) return { delivered: false, reason: "provider_error" };
+      return { delivered: true, reason: "sent" };
+    } catch {
+      return { delivered: false, reason: "provider_unreachable" };
+    }
+  }
+  if (status.provider === "serversmtp") {
+    try {
+      const payload = { from: env.SERVERSMTP_FROM || env.EMAIL_FROM, to, subject, content: text };
+      if (html) payload.html_content = html;
+      const response = await fetch("https://api.turbo-smtp.com/api/v2/mail/send", {
+        method: "POST",
+        headers: {
+          consumerKey: env.SERVERSMTP_API_KEY,
+          consumerSecret: env.SERVERSMTP_CONSUMER_SECRET,
           "content-type": "application/json"
         },
         body: JSON.stringify(payload)

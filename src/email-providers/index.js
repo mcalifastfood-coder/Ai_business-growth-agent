@@ -2,8 +2,9 @@ import { resendProvider } from "./resend.js";
 import { sesProvider } from "./ses.js";
 import { mailgunProvider } from "./mailgun.js";
 import { postmarkProvider } from "./postmark.js";
+import { serversmtpProvider } from "./serversmtp.js";
 
-export const PROVIDERS = [resendProvider, sesProvider, mailgunProvider, postmarkProvider];
+export const PROVIDERS = [resendProvider, sesProvider, mailgunProvider, postmarkProvider, serversmtpProvider];
 
 export function listProviderIds() {
   return PROVIDERS.map((p) => p.id);
