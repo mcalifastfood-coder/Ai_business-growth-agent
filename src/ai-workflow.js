@@ -186,6 +186,11 @@ export async function listWorkflows(db, organizationId, limit = 20) {
 }
 
 async function failStep(env, { tenantId, workflowId, step, code, nowIso }) {
+  const workflow = await getWorkflowRow(env.DB, tenantId, workflowId);
+  if (workflow?.status === "cancelled") {
+    await env.DB.prepare("UPDATE ai_workflow_steps SET status = 'skipped', error_code = 'workflow_cancelled', updated_at = ? WHERE id = ? AND organization_id = ?").bind(nowIso, step.id, tenantId).run();
+    return;
+  }
   await env.DB.batch([
     env.DB.prepare("UPDATE ai_workflow_steps SET status = 'failed', error_code = ?, updated_at = ? WHERE id = ? AND organization_id = ?").bind(code, nowIso, step.id, tenantId),
     env.DB.prepare("UPDATE ai_workflows SET status = 'failed', error_code = ?, updated_at = ? WHERE id = ? AND organization_id = ?").bind(code, nowIso, workflowId, tenantId)
@@ -229,7 +234,18 @@ export async function executeNextWorkflowStep(env, { tenantId, workflowId, now =
   ).bind(tenantId, workflowId).first();
   const nowIso = now.toISOString();
   if (!pendingResult) {
-    await env.DB.prepare("UPDATE ai_workflows SET status = 'completed', completed_at = ?, updated_at = ?, error_code = NULL WHERE id = ? AND organization_id = ? AND status <> 'completed'")
+    const currentWorkflow = await getWorkflowRow(env.DB, tenantId, workflowId);
+    if (currentWorkflow?.status === "cancelled") {
+      await env.DB.prepare("UPDATE ai_workflows SET status = 'cancelled', paused_at = NULL, completed_at = COALESCE(completed_at, ?), updated_at = ?, error_code = NULL WHERE id = ? AND organization_id = ?")
+        .bind(nowIso, nowIso, workflowId, tenantId).run();
+      return { ok: true, executed: false, workflowStatus: "cancelled", remaining: 0 };
+    }
+    if (currentWorkflow?.paused_at) {
+      await env.DB.prepare("UPDATE ai_workflows SET status = 'queued', updated_at = ? WHERE id = ? AND organization_id = ? AND status <> 'cancelled'")
+        .bind(nowIso, workflowId, tenantId).run();
+      return { ok: true, executed: false, workflowStatus: "queued", paused: true, remaining: 0 };
+    }
+    await env.DB.prepare("UPDATE ai_workflows SET status = 'completed', completed_at = ?, updated_at = ?, error_code = NULL WHERE id = ? AND organization_id = ? AND status <> 'completed' AND status <> 'cancelled'")
       .bind(nowIso, nowIso, workflowId, tenantId).run();
     await syncManagerCompleted(env, tenantId, workflowId, nowIso);
     await recordAudit(env.DB, {
@@ -286,6 +302,16 @@ export async function executeNextWorkflowStep(env, { tenantId, workflowId, now =
     return { ok: false, code, workflowStatus: "failed", executedStep: { stepIndex: Number(step.step_index), agentKey: step.agent_key } };
   }
 
+  const currentWorkflow = await getWorkflowRow(env.DB, tenantId, workflowId);
+  if (currentWorkflow?.status === "cancelled") {
+    const cancelIso = new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE ai_workflow_steps SET status = 'skipped', error_code = 'workflow_cancelled', updated_at = ? WHERE id = ? AND organization_id = ?").bind(cancelIso, step.id, tenantId),
+      env.DB.prepare("UPDATE ai_workflows SET status = 'cancelled', paused_at = NULL, updated_at = ? WHERE id = ? AND organization_id = ?").bind(cancelIso, workflowId, tenantId)
+    ]);
+    return { ok: true, executed: false, workflowStatus: "cancelled", remaining: 0 };
+  }
+  const paused = Boolean(currentWorkflow?.paused_at);
   const doneIso = new Date().toISOString();
   const remainingRow = await env.DB.prepare(
     "SELECT COUNT(*) AS total FROM ai_workflow_steps WHERE organization_id = ? AND workflow_id = ? AND status IN ('pending', 'running') AND step_index <> ?"
@@ -295,10 +321,10 @@ export async function executeNextWorkflowStep(env, { tenantId, workflowId, now =
     env.DB.prepare("UPDATE ai_workflow_steps SET status = 'completed', output_json = ?, error_code = NULL, completed_at = ?, updated_at = ? WHERE id = ? AND organization_id = ?")
       .bind(JSON.stringify(result.output), doneIso, doneIso, step.id, tenantId),
     env.DB.prepare("UPDATE ai_workflows SET current_step = ?, status = ?, error_code = NULL, updated_at = ?, completed_at = ? WHERE id = ? AND organization_id = ?")
-      .bind(Number(step.step_index) + 1, remaining === 0 ? "completed" : "queued", doneIso, remaining === 0 ? doneIso : null, workflowId, tenantId)
+      .bind(Number(step.step_index) + 1, remaining === 0 ? (paused ? "queued" : "completed") : "queued", doneIso, (remaining === 0 && !paused) ? doneIso : null, workflowId, tenantId)
   ];
   await env.DB.batch(statements);
-  if (remaining === 0) {
+  if (remaining === 0 && !paused) {
     await syncManagerCompleted(env, tenantId, workflowId, doneIso);
     await recordAudit(env.DB, {
       organizationId: tenantId,
@@ -314,7 +340,7 @@ export async function executeNextWorkflowStep(env, { tenantId, workflowId, now =
     ok: true,
     executed: true,
     executedStep: { stepIndex: Number(step.step_index), agentKey: step.agent_key, title: step.title, usage: result.usage },
-    workflowStatus: remaining === 0 ? "completed" : "queued",
+    workflowStatus: remaining === 0 ? (paused ? "queued" : "completed") : "queued",
     remaining
   };
 }
@@ -323,6 +349,10 @@ export async function executeNextWorkflowStep(env, { tenantId, workflowId, now =
 export async function resumeWorkflow(env, { tenantId, workflowId, now = new Date() } = {}) {
   const workflow = await getWorkflowRow(env.DB, tenantId, workflowId);
   if (!workflow) return { ok: false, code: "not_found" };
+  try {
+    const manager = await env.DB.prepare("SELECT status FROM manager_commands WHERE organization_id = ? AND workflow_id = ? LIMIT 1").bind(tenantId, workflowId).first();
+    if (manager?.status === "cancelled") return { ok: false, code: "invalid_state", message: "Cancelled workflows cannot be resumed." };
+  } catch { /* manager table optional */ }
   if (workflow.status === "completed") return { ok: true, state: "completed", message: "Workflow is already complete." };
   if (workflow.status === "cancelled") return { ok: false, code: "invalid_state", message: "Cancelled workflows cannot be resumed." };
   const nowIso = now.toISOString();
