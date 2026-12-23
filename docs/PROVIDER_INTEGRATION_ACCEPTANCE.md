@@ -94,3 +94,35 @@ ZeroBounce's documentation states that using its service externally within a thi
 ## Completion definition
 
 Provider integration is not complete merely because a secret exists. Mark a provider active only after implementation, explicit approval, bounded canary execution, persisted provenance/cost accounting, and passing automated tests. The General Manager must surface blockers and wait rather than guessing or spending.
+
+
+## Endpoint-level integration inventory (verified against provider documentation)
+
+This section records the implementation state separately from credential presence. As of this review, **none of these adapters is implemented in the General Manager discovery path, none has a provider-mock test in this branch, and none has been live-tested by this workstream**. The following is an implementation contract only; it does not authorize a request.
+
+| Provider | Documented endpoint and method | Minimum candidate fields | Credit / billing behavior | Current code state |
+|---|---|---|---|---|
+| Google Places API (New) | `POST https://places.googleapis.com/v1/places:searchText`; headers `X-Goog-Api-Key`, `X-Goog-FieldMask`; JSON body `textQuery`, `pageSize`, optional `pageToken` | `places.id`, `places.displayName`, `places.formattedAddress`, `places.websiteUri`, `places.primaryType`, `nextPageToken` only if needed. Do not request phone/reviews/photos for first discovery pass. | Billed by highest SKU among requested fields; field mask is mandatory. Exact cost depends on enabled billing account, SKU and monthly free tier. No wildcard field mask. | Not implemented; no mocked test; no live test. |
+| Serper | `POST https://google.serper.dev/search`; header `X-API-KEY`; JSON body `q`, `gl:"us"`, `hl:"en"`, `num` | `organic[].title`, `organic[].link`, `organic[].snippet`, `organic[].position`. Treat snippets as leads to source pages, not proof of a fact. | Provider states successful responses deduct credits. Cost depends on the connected account's remaining credits / package. One query per bounded search request. | Not implemented; no mocked test; no live test. |
+| QuickEnrich Contact Finder | `POST https://app.quickenrich.io/api/employees/contact-finder`; `Authorization: Bearer` API key; JSON filters | Use `country_code.include:["US"]`, sector-relevant `industry_linkedin.include` only after retrieving exact lookup values, bounded `per_page`, and `has_email:false` unless specifically needed. Return only name/title/company URL/LinkedIn URL and has_email flag to downstream code; strip all email and phone values before AI prompts. | Contact Finder is documented as free with `credits_used:0`; max 120 requests/minute. Do not confuse it with Domain Search (up to 20 contacts/page and credits charged per contact when title filters are used), Company Finder (1 credit/company returned), or Company-to-URL (1 credit when URL returned). | Not implemented; no mocked test; no live test. |
+| Apify | `POST https://api.apify.com/v2/actors/{ACTOR_ID}/runs`; `Authorization: Bearer` token; actor-specific JSON input | No generic fields can be promised: input/output schema depends on the exact reviewed Actor. Preserve dataset item source URLs and actor/run IDs. | Actor run consumes account resources/compute. Do not invoke until exact Actor ID, input schema, terms, timeout, max items and maximum spend are approved. | Not implemented; no mocked test; no live test. |
+
+### Provider implementation gates
+
+- **Google Places:** do not make the first live request until billing status and a hard request ceiling are confirmed. Keep field mask to the Essentials/IDs fields needed for company identity and website; Google documents that field selection determines the highest billed SKU.
+- **Serper:** require an explicit query-count cap and a non-secret credit/spend ceiling. A successful result consumes credits; retries must not duplicate a paid query unless a fresh approval covers it.
+- **QuickEnrich:** prefer the free Contact Finder for a research-only discovery canary. The API can return a `home_page_email` even though it says contact finder omits employee email/phone values; therefore normalize and redact every email/phone-shaped field before storing the agent evidence. Any paid enrichment endpoint requires a separate per-company credit cap and approval.
+- **Apify:** leave disabled until the owner or developer identifies the exact Actor ID and validates the actor's data-use terms and billing behavior. Never infer an Actor ID from an example in provider documentation.
+- **ZeroBounce:** remain disabled. Its third-party SaaS use restriction remains unresolved.
+
+### Mock-test acceptance requirements
+
+Before any canary, tests must inject a fake `fetch` implementation and prove:
+1. disabled/missing approval means zero network calls;
+2. Google Places sends a fixed field mask and bounded `pageSize`;
+3. Serper sends only the US locale and a bounded query count;
+4. QuickEnrich Contact Finder strips email/phone fields recursively and does not call paid enrichment endpoints;
+5. Apify refuses to run without an exact allowlisted Actor ID and explicit spend ceiling;
+6. 429/5xx/timeouts are bounded and do not create duplicate paid requests;
+7. raw provider payloads and API keys never reach logs or AI-agent prompts.
+
