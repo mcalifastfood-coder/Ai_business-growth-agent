@@ -79,6 +79,10 @@ export async function handleApi(request, env, url) {
 }
 
 async function route(request, env, url, method, path) {
+  // Signed GitHub OIDC command ingress and authenticated status polling.
+  if (method === "POST" && path === "/api/github/commands") return handleGithubCommand(request, env);
+  const generalManagerCommandId = matchId(path, /^\/api\/github\/commands\/([^/]+)$/);
+  if (method === "GET" && generalManagerCommandId !== null) return handleGithubCommandStatus(request, env, generalManagerCommandId);
   // ---- Public authentication ----
   if (method === "POST" && path === "/api/auth/signup") return authHandlers.handleSignup(request, env, url);
   if (method === "POST" && path === "/api/auth/login") return authHandlers.handleLogin(request, env);
