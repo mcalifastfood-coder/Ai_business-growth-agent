@@ -41,6 +41,7 @@ export async function handleTrainingRun(request, env) {
   const nowIso = new Date().toISOString();
   const errors = [];
   const samples = [];
+  const messageIds = [];
   let processed = 0;
   let generated = 0;
 
@@ -131,10 +132,12 @@ export async function handleTrainingRun(request, env) {
     ].join("\n");
     const draft = { subject, body, status: "draft", humanReviewRequired: true, outreachAuthorized: false, recipient: email };
 
+    const msgId = newId("msg");
+    messageIds.push({ msgId, prospectId: row.id, email, verificationStatus, valid: verificationStatus === "valid" });
     statements.push(db.prepare(
       `INSERT INTO campaign_messages (id, organization_id, campaign_id, prospect_id, recipient_email, subject, body, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?)`
-    ).bind(newId("msg"), orgId, campaignId, row.id, email, draft.subject, draft.body, nowIso));
+    ).bind(msgId, orgId, campaignId, row.id, email, draft.subject, draft.body, nowIso));
     generated += 1;
     samples.push({ company: row.company, email, subject: draft.subject, body: draft.body.slice(0, 280), verificationStatus, verified, score });
 
@@ -147,11 +150,99 @@ export async function handleTrainingRun(request, env) {
 
   await db.batch(statements);
 
+  // Auto-approve + auto-send for verified (valid) prospects only, when auto-send is enabled.
+  // This delivers the "Auto-Approve" behavior: valid prospects are approved and sent
+  // automatically; unverified/unknown prospects remain as drafts for review.
+  let autoSendSummary = null;
+  try {
+    const freshSettings = await getOrgSettings(db, orgId);
+    const autoSendOn = Number(freshSettings.auto_send_enabled) === 1 && Number(freshSettings.panic_stopped) !== 1;
+    const validEntries = messageIds.filter((m) => m.valid);
+    if (autoSendOn && validEntries.length > 0) {
+      // Grant explicit contact permission to valid prospects (owner already approved auto-send).
+      for (const m of validEntries) {
+        try {
+          await db.prepare("UPDATE prospects SET contact_permitted = 1, updated_at = ? WHERE id = ? AND organization_id = ?")
+            .bind(nowIso, m.prospectId, orgId).run();
+        } catch (e) { /* non-fatal */ }
+      }
+      // Approve the campaign.
+      try {
+        await db.prepare("UPDATE growth_campaigns SET status = 'approved', approved_by_user_id = ?, approved_at = ?, updated_at = ? WHERE organization_id = ? AND id = ?")
+          .bind(auth.principal.userId, nowIso, nowIso, orgId, campaignId).run();
+      } catch (e) { /* non-fatal */ }
+      // Approve valid messages; exclude the rest.
+      for (const m of messageIds) {
+        if (m.valid) {
+          try {
+            await db.prepare("UPDATE campaign_messages SET status = 'approved', approved_at = ?, approved_by_user_id = ? WHERE organization_id = ? AND id = ?")
+              .bind(nowIso, auth.principal.userId, orgId, m.msgId).run();
+          } catch (e) { /* non-fatal */ }
+        } else {
+          try {
+            await db.prepare("UPDATE campaign_messages SET status = 'excluded', exclusion_reason = 'email not verified valid' WHERE organization_id = ? AND id = ?")
+              .bind(orgId, m.msgId).run();
+          } catch (e) { /* non-fatal */ }
+        }
+      }
+      // Enqueue + process sends for approved (valid) messages only.
+      try {
+        const { enqueueSend, processSendQueue, isSuppressed } = await import("../sending-engine.js");
+        const msgRows = (await db.prepare(`
+          SELECT m.id, m.prospect_id, m.recipient_email, m.subject, m.body,
+                 p.contact_permitted, p.status AS prospect_status
+          FROM campaign_messages m
+          INNER JOIN prospects p ON p.id = m.prospect_id AND p.organization_id = m.organization_id
+          WHERE m.organization_id = ? AND m.campaign_id = ? AND m.status = 'approved'
+        `).bind(orgId, campaignId).all())?.results ?? [];
+        let enqueued = 0;
+        const enqueuedProspects = [];
+        const baseUrl = "https://ai-business-growth-agent.mcali-fastfood1.workers.dev";
+        for (const row of msgRows) {
+          if (Number(row.contact_permitted) !== 1 || row.prospect_status === "suppressed") continue;
+          if (await isSuppressed(db, orgId, row.recipient_email)) continue;
+          const result = await enqueueSend(db, {
+            organizationId: orgId,
+            toEmail: row.recipient_email,
+            subject: row.subject,
+            body: row.body,
+            prospectId: row.prospect_id,
+            campaignId,
+            idempotencyKey: `campaign:${campaignId}:${row.id}`,
+            baseUrl,
+            provider: null
+          });
+          if (result.queued) { enqueued += 1; enqueuedProspects.push(row.prospect_id); }
+        }
+        const sendSummary = await processSendQueue(env, db, { maxBatch: 25, organizationId: orgId });
+        // Enroll valid prospects in follow-up sequences.
+        let enrolled = 0;
+        for (const prospectId of [...new Set(enqueuedProspects)]) {
+          const q = await db.prepare("SELECT id, status FROM send_queue WHERE organization_id = ? AND prospect_id = ? AND campaign_id = ? ORDER BY created_at DESC LIMIT 1")
+            .bind(orgId, prospectId, campaignId).first();
+          if (!q || (q.status !== "sent" && q.status !== "queued")) continue;
+          const { enrollProspectForFollowUps } = await import("../follow-up-sequences.js");
+          const r = await enrollProspectForFollowUps(db, { organizationId: orgId, prospectId, campaignId });
+          if (r.enrolled) enrolled += 1;
+        }
+        autoSendSummary = { enqueued, enrolled, sendSummary };
+      } catch (e) {
+        errors.push(`auto_send_error: ${String(e?.message || e).slice(0, 120)}`);
+      }
+    }
+  } catch (e) {
+    errors.push(`auto_approve_error: ${String(e?.message || e).slice(0, 120)}`);
+  }
+
   // Mark training completed.
   try {
     await db.prepare("UPDATE organization_settings SET training_mode = 1, training_completed_at = ?, updated_at = ? WHERE organization_id = ?")
       .bind(nowIso, nowIso, orgId).run();
   } catch (e) { /* non-fatal */ }
+
+  const note = autoSendSummary
+    ? `Auto-send enabled: ${autoSendSummary.enqueued} valid prospect(s) approved and sent automatically.`
+    : "Training mode generates drafts only. No email was sent (auto-send off or no valid prospects).";
 
   return json({
     ok: true,
@@ -160,7 +251,8 @@ export async function handleTrainingRun(request, env) {
     errors,
     campaignId,
     samples,
-    note: "Training mode generates drafts only. No email was sent."
+    autoSend: autoSendSummary,
+    note
   }, 201);
 }
 

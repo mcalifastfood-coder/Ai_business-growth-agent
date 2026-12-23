@@ -683,7 +683,7 @@ export const APP_JS = String.raw`
     view.innerHTML =
       '<div class="page-head"><div><h1>Campaigns</h1><p>Human-approved outreach workspace. Campaigns are never sent without approval, and sending stays gated until an operator enables it.</p></div></div>' +
       '<section class="panel" style="margin-bottom:16px;border-color:#3f7bff"><h3>Training Mode (5 prospects)</h3>' +
-      '<p class="muted small">Runs the pipeline on up to 5 real prospects: discovery, verification, qualification, and email generation. Drafts only — no email is sent. Requires real (non-example) prospect data.</p>' +
+      '<p class="muted small">Runs the pipeline on up to 5 real prospects: discovery, verification, qualification, and email generation. When Auto-Send is enabled, verified (valid) prospects are approved and sent automatically; unverified prospects stay as drafts. Requires real (non-example) prospect data.</p>' +
       '<div class="row" style="margin-top:8px"><button class="btn" id="run-training-btn" type="button">Run Training Mode (5 prospects)</button></div>' +
       '<div id="training-result" style="margin-top:8px"></div>' +
       '<div class="row" style="margin-top:12px"><button class="btn btn-secondary" id="approve-auto-send-btn" type="button">Approve All &amp; Enable Auto-Send</button></div>' +
@@ -717,6 +717,12 @@ export const APP_JS = String.raw`
       try {
         var r = await api("/api/training/run", { method: "POST", body: { limit: 5 } });
         var html = '<div class="alert alert-ok">Processed ' + r.processed + ' prospect(s), generated ' + r.generated + ' draft email(s). ' + (r.errors && r.errors.length ? 'Errors: ' + esc(r.errors.join('; ')) : 'No errors.') + '</div>';
+        if (r.autoSend) {
+          var ss = r.autoSend.sendSummary || {};
+          html += '<div class="alert alert-ok" style="margin-top:6px">Auto-send (valid only): enqueued ' + (r.autoSend.enqueued || 0) + ', sent ' + (ss.sent || 0) + ', remaining today ' + (ss.remainingToday || 0) + '.</div>';
+        } else {
+          html += '<p class="muted small" style="margin-top:6px">Auto-send off: drafts only, no email sent. Press "Approve All &amp; Enable Auto-Send" to enable.</p>';
+        }
         if (r.samples && r.samples.length) {
           html += '<details style="margin-top:8px"><summary>Sample generated emails</summary>';
           for (var i = 0; i < r.samples.length; i++) {
