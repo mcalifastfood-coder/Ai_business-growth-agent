@@ -12,7 +12,8 @@ CREATE TABLE IF NOT EXISTS general_manager_commands (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   started_at TEXT,
-  completed_at TEXT
+  completed_at TEXT,
+  recovery_attempts INTEGER NOT NULL DEFAULT 0 CHECK (recovery_attempts BETWEEN 0 AND 3)
 );
 CREATE INDEX IF NOT EXISTS idx_general_manager_commands_status_updated
   ON general_manager_commands(status, updated_at);
