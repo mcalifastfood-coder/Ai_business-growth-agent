@@ -1,0 +1,71 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { handleGithubCommand } from "../src/general-manager.js";
+
+const source = await readFile(new URL("../src/general-manager.js", import.meta.url), "utf8");
+const workflow = await readFile(new URL("../.github/workflows/scaleflow-general-manager.yml", import.meta.url), "utf8");
+const durable = await readFile(new URL("../src/growth-ops-agent.js", import.meta.url), "utf8");
+
+test("GitHub command ingress rejects missing OIDC identity before any database write", async () => {
+  const response = await handleGithubCommand(new Request("https://worker.example/api/github/commands", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "created" })
+  }), { DB: {}, GROWTH_AGENT: {} });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { ok: false, error: "invalid_github_identity_token" });
+});
+
+test("GitHub command ingress enforces a bounded request body", async () => {
+  const response = await handleGithubCommand(new Request("https://worker.example/api/github/commands", {
+    method: "POST",
+    body: "x".repeat(16001)
+  }), { DB: {}, GROWTH_AGENT: {} });
+  assert.equal(response.status, 413);
+});
+
+test("OIDC verification pins issuer, audience, repository, workflow, event, and owner numeric ID", () => {
+  for (const expected of [
+    'https://token.actions.githubusercontent.com',
+    'scaleflow-general-manager',
+    'mcalifastfood-coder/Ai_business-growth-agent',
+    'scaleflow-general-manager.yml@refs/heads/main',
+    'issue_comment',
+    '371616578'
+  ]) assert.ok(source.includes(expected), expected);
+  assert.match(source, /crypto\.subtle\.verify/);
+  assert.match(source, /\.well-known\/jwks/);
+});
+
+test("only the exact first comparison command on issue 7 is accepted", () => {
+  assert.match(source, /const ISSUE_NUMBER = 7/);
+  assert.match(source, /!scaleflow compare-us/);
+  assert.match(source, /MAX_AGE_MS/);
+  assert.match(source, /INSERT INTO general_manager_commands/);
+  assert.match(source, /SELECT id, status FROM general_manager_commands/);
+});
+
+test("first command is no-send and does not import prospects into the CRM", () => {
+  assert.match(source, /importResults: false/);
+  assert.match(source, /emailsSent: 0/);
+  assert.match(source, /campaignsStarted: 0/);
+  assert.match(source, /externalSpend: 0/);
+  assert.doesNotMatch(source, /processSendQueue|sendEmail|sendMail/);
+});
+
+test("manager delegates to all six existing agents and uses the existing Durable Object queue", () => {
+  assert.match(source, /WORKFLOW_AGENT_KEYS/);
+  assert.match(source, /runAgent\(env/);
+  assert.match(durable, /enqueueGeneralManagerCommand/);
+  assert.match(durable, /runGeneralManagerCommand/);
+  assert.match(durable, /maxAttempts: 3/);
+});
+
+test("GitHub workflow uses short-lived OIDC and posts a completion update", () => {
+  assert.match(workflow, /id-token: write/);
+  assert.match(workflow, /ACTIONS_ID_TOKEN_REQUEST_URL/);
+  assert.match(workflow, /api\/github\/commands/);
+  assert.match(workflow, /issues: write/);
+  assert.match(workflow, /api.github.com\/repos/);
+});
