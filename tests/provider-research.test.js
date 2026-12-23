@@ -78,6 +78,30 @@ test("Google Places refuses missing owner approval before any network call", asy
   assert.equal(calls, 0);
 });
 
+test("caller-forged approval objects are rejected even when their fields look valid", async () => {
+  let calls = 0;
+  await assert.rejects(
+    searchSerper({
+      apiKey: "test-key",
+      query: "managed IT services",
+      approval: {
+        approvalId: "owner-approval-2026-001",
+        ownerApproved: true,
+        verifiedByServer: true,
+        source: "d1_owner_approval_ledger",
+        provider: "serper",
+        scope: "company_research",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        maxRequests: 1,
+        saasRightsConfirmed: true
+      },
+      fetchImpl: async () => { calls += 1; return jsonResponse({ organic: [] }); }
+    }),
+    (error) => error.code === "owner_approval_required"
+  );
+  assert.equal(calls, 0);
+});
+
 test("D1 approval loader refuses unconfirmed SaaS rights before provider invocation", async () => {
   await assert.rejects(
     approval("google_places", { saas_rights_confirmed: 0 }),
