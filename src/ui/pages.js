@@ -1,6 +1,7 @@
 import { htmlResponse, withSetCookies, redirect } from "../http.js";
 import { csrfCookieIfMissing } from "../session-guard.js";
 import { PLAN_CATALOG, FOUNDING_OFFER, billingStatus, publicPlanCatalog } from "../plan-catalog.js";
+import { SCREENSHOTS } from "./screenshots.js";
 
 const SUPPORT_URL = "https://github.com/mcalifastfood-coder/Ai_business-growth-agent/issues";
 
@@ -102,6 +103,18 @@ function foundingOfferCard(env, request) {
 function landingBody(env, request) {
   const buyHref = (typeof request?.headers?.get === "function" && request.headers.get("cookie")?.includes("__Host-sid=")) ? "/app#/billing" : "/login?next=%2Fapp%23%2Fbilling";
   return `
+<style>
+:root{color-scheme:light;--bg:#f8fafc;--bg-soft:#ffffff;--card:#ffffff;--line:#e2e8f0;--line-soft:#eef2f7;--text:#0f172a;--muted:#475569;--accent:#7c3aed;--accent-strong:#6d28d9;--ok:#059669;--warn:#b45309;--danger:#dc2626;--info:#2563eb}
+body{background:var(--bg);color:var(--text)}
+.site-header{background:rgba(255,255,255,.92);border-bottom-color:var(--line)}
+.nav a{color:var(--muted)}
+.btn-secondary{background:#ffffff;border-color:#cbd5e1;color:var(--text)}
+.btn-secondary:hover{background:#f1f5f9}
+.btn-ghost{color:var(--muted)}
+.card{box-shadow:0 1px 3px rgba(15,23,42,.08)}
+details{background:#ffffff}
+img.screenshot{border:1px solid var(--line);border-radius:10px}
+</style>
 <div id="seat-bar" class="announcement-bar">Founding 100: loading seats... at $149 one-time (regular $999/mo).</div>
 <section class="hero"><div class="container">
   <p class="eyebrow">AI Business Growth Agent</p>
@@ -160,6 +173,17 @@ function landingBody(env, request) {
     <article class="card"><div class="price" id="stat-agent-runs">—</div><p class="muted small">AI Agent Runs Completed</p></article>
   </div>
   <p class="muted small" style="margin-top:12px">Global daily sending ceiling: 100 emails/day.</p>
+</div></section>
+
+<section class="section" id="live-previews"><div class="container">
+  <div class="section-head"><h2>Live Product Previews</h2><p class="muted">Real screenshots from a ScaleFlow workspace.</p></div>
+  <div class="grid grid-2">
+    <figure class="card"><img class="screenshot" src="${SCREENSHOTS.agents}" alt="AI agents workflow" loading="lazy"><figcaption class="muted small" style="margin-top:8px">Six AI agents plan and run discovery, verification, qualification, personalization, and follow-up.</figcaption></figure>
+    <figure class="card"><img class="screenshot" src="${SCREENSHOTS.leads}" alt="Discovery and leads" loading="lazy"><figcaption class="muted small" style="margin-top:8px">Discovered and qualified leads with scores, sources, and verification status.</figcaption></figure>
+    <figure class="card"><img class="screenshot" src="${SCREENSHOTS.campaigns}" alt="Personalized email preview" loading="lazy"><figcaption class="muted small" style="margin-top:8px">A personalized email draft generated from a real prospect and ready for review.</figcaption></figure>
+    <figure class="card"><img class="screenshot" src="${SCREENSHOTS.reports}" alt="Analytics funnel" loading="lazy"><figcaption class="muted small" style="margin-top:8px">Funnel metrics from imported to converted, with no fabricated data.</figcaption></figure>
+    <figure class="card"><img class="screenshot" src="${SCREENSHOTS.billing}" alt="Polar checkout and activation" loading="lazy"><figcaption class="muted small" style="margin-top:8px">Founding 100 checkout and automatic activation after Polar confirms payment.</figcaption></figure>
+  </div>
 </div></section>
 
 <section class="section" id="faq"><div class="container">
