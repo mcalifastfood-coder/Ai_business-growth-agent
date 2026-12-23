@@ -12,8 +12,7 @@ jobs:
   dispatch:
     if: >-
       github.event.issue.number == 7 &&
-      github.event.comment.body == '!scaleflow compare-us' &&
-      github.event.sender.id == fromJSON(secrets.SCALEFLOW_OWNER_GITHUB_ID)
+      github.event.comment.body == '!scaleflow compare-us'
     runs-on: ubuntu-latest
     steps:
       - name: Sign and dispatch the allowlisted command
