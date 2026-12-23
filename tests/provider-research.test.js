@@ -78,18 +78,11 @@ test("Google Places refuses missing owner approval before any network call", asy
   assert.equal(calls, 0);
 });
 
-test("Google Places refuses unconfirmed SaaS rights before any network call", async () => {
-  let calls = 0;
+test("D1 approval loader refuses unconfirmed SaaS rights before provider invocation", async () => {
   await assert.rejects(
-    searchGooglePlaces({
-      apiKey: "test-key",
-      query: "staffing agencies in Chicago",
-      approval: await await approval("google_places", { saas_rights_confirmed: 0 }),
-      fetchImpl: async () => { calls += 1; return jsonResponse({ places: [] }); }
-    }),
+    approval("google_places", { saas_rights_confirmed: 0 }),
     (error) => error.code === "approval_missing_expired_or_already_used"
   );
-  assert.equal(calls, 0);
 });
 
 test("Google Places sends one bounded request with a narrow field mask and sanitizes candidates", async () => {
@@ -97,7 +90,7 @@ test("Google Places sends one bounded request with a narrow field mask and sanit
   const result = await searchGooglePlaces({
     apiKey: "private-test-key",
     query: "staffing agencies in Chicago",
-    approval: await await approval("google_places"),
+    approval: await approval("google_places"),
     fetchImpl: async (url, init) => {
       requests.push({ url, init });
       return jsonResponse({ places: [
@@ -135,23 +128,16 @@ test("Google Places sends one bounded request with a narrow field mask and sanit
   assert.equal(result.customerDisplayAllowed, false);
 });
 
-test("Serper refuses expired approval and invalid request limits", async () => {
-  let calls = 0;
+test("D1 approval loader refuses expired approvals and non-one-request grants", async () => {
   for (const override of [
     { expires_at: new Date(Date.now() - 1000).toISOString() },
     { max_requests: 2 }
   ]) {
     await assert.rejects(
-      searchSerper({
-        apiKey: "test-key",
-        query: "managed IT services in Austin",
-        approval: await await approval("serper", override),
-        fetchImpl: async () => { calls += 1; return jsonResponse({ organic: [] }); }
-      }),
-      ProviderResearchError
+      approval("serper", override),
+      (error) => error.code === "approval_missing_expired_or_already_used"
     );
   }
-  assert.equal(calls, 0);
 });
 
 test("Serper returns bounded source references, not fabricated verification", async () => {
@@ -159,7 +145,7 @@ test("Serper returns bounded source references, not fabricated verification", as
   const result = await searchSerper({
     apiKey: "private-serper-key",
     query: "managed IT services in Austin",
-    approval: await await approval("serper"),
+    approval: await approval("serper"),
     fetchImpl: async (url, init) => {
       requests.push({ url, init });
       return jsonResponse({ organic: [
@@ -189,11 +175,11 @@ test("invalid query and missing API key are rejected without network calls", asy
   let calls = 0;
   const fetchImpl = async () => { calls += 1; return jsonResponse({ organic: [] }); };
   await assert.rejects(
-    searchSerper({ apiKey: "key", query: "  ", approval: await await approval("serper"), fetchImpl }),
+    searchSerper({ apiKey: "key", query: "  ", approval: await approval("serper"), fetchImpl }),
     (error) => error.code === "invalid_query"
   );
   await assert.rejects(
-    searchGooglePlaces({ query: "valid query", approval: await await approval("google_places"), fetchImpl }),
+    searchGooglePlaces({ query: "valid query", approval: await approval("google_places"), fetchImpl }),
     (error) => error.code === "provider_not_configured"
   );
   assert.equal(calls, 0);
@@ -204,7 +190,7 @@ test("provider error responses fail closed without leaking provider response tex
     searchSerper({
       apiKey: "test-key",
       query: "cybersecurity MSPs in Boston",
-      approval: await await approval("serper"),
+      approval: await approval("serper"),
       fetchImpl: async () => jsonResponse({ secret: "must-not-leak" }, { status: 429 })
     }),
     (error) => error.code === "provider_http_error" && !error.message.includes("must-not-leak")
