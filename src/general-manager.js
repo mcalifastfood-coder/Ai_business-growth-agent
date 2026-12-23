@@ -11,7 +11,7 @@ const COMMAND_NAME = "compare_us_staffing_msp";
 const MAX_AGE_MS = 15 * 60 * 1000;
 
 export function extractBearerToken(authorization) {
-  return typeof authorization === "string" ? authorization.replace(/^Bearer\\s+/i, "").trim() : "";
+  return typeof authorization === "string" ? authorization.replace(/^Bearer\s+/i, "").trim() : "";
 }
 
 function decodeBase64Url(value) {
@@ -134,7 +134,7 @@ export async function handleGithubCommand(request, env) {
 
 export async function handleGithubCommandStatus(request, env, commandId) {
   if (request.method !== "GET") return Response.json({ ok: false, error: "method_not_allowed" }, { status: 405 });
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   const claims = await verifyGithubOidc(token);
   if (!claims || !/^[0-9]{1,24}$/.test(String(commandId || ""))) {
     return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
