@@ -87,7 +87,7 @@ export async function handleGithubCommand(request, env) {
   if (!env?.DB || !env?.GROWTH_AGENT) return Response.json({ ok: false, error: "command_runtime_unavailable" }, { status: 503 });
   const raw = await request.text();
   if (raw.length > 16000) return Response.json({ ok: false, error: "payload_too_large" }, { status: 413 });
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const token = extractBearerToken(request.headers.get("authorization"));
   const claims = await verifyGithubOidc(token);
   if (!claims) return Response.json({ ok: false, error: "invalid_github_identity_token" }, { status: 401 });
 
