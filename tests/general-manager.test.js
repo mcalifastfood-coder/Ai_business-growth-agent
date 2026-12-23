@@ -5,6 +5,7 @@ import { buildAgentSectorEvidence, extractBearerToken, handleGithubCommand, live
 
 const source = await readFile(new URL("../src/general-manager.js", import.meta.url), "utf8");
 const migration = await readFile(new URL("../migrations/0010_general_manager_commands.sql", import.meta.url), "utf8");
+const agentSource = await readFile(new URL("../src/growth-ops-agent.js", import.meta.url), "utf8");
 const workflow = await readFile(new URL("../.github/workflows/scaleflow-general-manager.yml", import.meta.url), "utf8");
 const durable = await readFile(new URL("../src/growth-ops-agent.js", import.meta.url), "utf8");
 
@@ -150,7 +151,7 @@ test("provider readiness reveals configured names only and never activates unimp
 
 test("General Manager command schema bounds automatic recovery retries", () => {
   assert.match(migration, /recovery_attempts INTEGER NOT NULL DEFAULT 0 CHECK \(recovery_attempts BETWEEN 0 AND 3\)/);
-  assert.match(source, /recovery_attempts < 3/);
+  assert.match(agentSource, /recovery_attempts < 3/);
 });
 
 test("Bearer token extraction accepts standard authorization headers", () => {
