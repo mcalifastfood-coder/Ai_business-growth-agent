@@ -5,6 +5,7 @@
  * domain and MX verification. Every result keeps its source page URL.
  */
 import { verifyEmail, isValidSyntax, normalizeEmail } from "./email-address-verification.js";
+import { isRoleBasedEmail } from "./email-verification.js";
 import { DISCOVERY_USER_AGENT, findContactPage } from "./discovery-sources.js";
 
 const MAX_HTML_BYTES = 200000;
@@ -69,7 +70,15 @@ export function extractPublishedEmails(html) {
   while ((match = mailto.exec(source)) !== null) add(match[1], "mailto");
   const plain = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
   while ((match = plain.exec(source)) !== null) add(match[0], "text");
-  return [...found.values()].sort((a, b) => (a.kind === "mailto" ? 0 : 1) - (b.kind === "mailto" ? 0 : 1) || a.email.localeCompare(b.email));
+  return [...found.values()].sort((a, b) => {
+    const aRole = isRoleBasedEmail(a.email) ? 1 : 0;
+    const bRole = isRoleBasedEmail(b.email) ? 1 : 0;
+    if (aRole !== bRole) return aRole - bRole; // person emails first
+    const aMailto = a.kind === "mailto" ? 0 : 1;
+    const bMailto = b.kind === "mailto" ? 0 : 1;
+    if (aMailto !== bMailto) return aMailto - bMailto;
+    return a.email.localeCompare(b.email);
+  });
 }
 
 function cleanName(raw) {

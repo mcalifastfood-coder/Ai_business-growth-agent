@@ -1,18 +1,27 @@
 /**
  * Explainable lead qualification (0-100) for SCALEFLOW.
  *
- * Factors (each capped, total 100):
- *   companyActivityFit   20  size band (employees) + rating/review activity + operating status
- *   domainNeedFit        20  industry fit for SCALEFLOW + live HTTPS website
- *   decisionMaker        20  known decision maker (name + senior role) vs role-only contact
- *   contactDataQuality   20  email validity class and role vs personal address
- *   buyingSignals        20  documented, dated signals with a source URL
- *
- * Email validity and buying intent are reported separately. A valid email is
- * never treated as purchase intent, and a high score never authorizes outreach.
+ * Niche focus (B2B marketing/consulting agencies, 5-100 employees, USA/UK/CA/AU):
+ *   - Industry/description must match the niche keywords.
+ *   - Company website must be a real company domain (not gmail/yahoo/hotmail/blog).
+ *   - Contact/About page evidence is tracked.
+ *   - Email must be valid via EmailVerify and on the company domain.
+ *   - Personal blogs, personal email domains, small individual stores are excluded.
+ *   - B2B match is the primary scoring factor, not just email validity.
  */
 
+const PERSONAL_EMAIL_DOMAINS = new Set([
+  "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "live.com", "msn.com",
+  "aol.com", "icloud.com", "mail.com", "protonmail.com", "ymail.com", "hotmail.co.uk",
+  "googlemail.com"
+]);
+
+const NICHE_PATTERN = /\b(b2b|marketing agency|digital agency|lead generation|b2b consulting|sales consulting)\b/i;
+
+const EXCLUDED_ACTIVITY_PATTERN = /\b(homestead|personal blog|youtube channel|bakery|cafe|restaurant|salon|spa|homesteading)\b/i;
+
 const INDUSTRY_FIT = Object.freeze([
+  { key: "b2b_niche", label: "B2B marketing / consulting agency (niche)", points: 20, pattern: NICHE_PATTERN },
   { key: "agency_services", label: "Agency / professional services", points: 16, pattern: /\b(agency|marketing|advertis\w*|seo|media|consult\w*|professional services|accounting|legal|staffing|recruit\w*|design|branding|public relations|pr)\b/i },
   { key: "b2b_tech", label: "B2B software / technology", points: 16, pattern: /\b(software|saas|technology|tech|it services|information technology|cloud|data|analytics|fintech|platform|hosting|cyber\w*|ai|artificial intelligence)\b/i },
   { key: "ecommerce_retail", label: "E-commerce / retail", points: 12, pattern: /\b(e-?commerce|retail\w*|wholesale|online shop|consumer goods|fashion|furniture|store)\b/i },
@@ -25,19 +34,11 @@ const INDUSTRY_FIT = Object.freeze([
 ]);
 
 const SENIOR_TITLE = /(founder|co-?founder|chief|ceo|owner|president|managing director|partner|general manager|head of|cmo|coo|cto|vp\b|vice president|director)/i;
-const BUYING_SIGNAL_POINTS = Object.freeze({
-  funding: 10, expansion: 8, hiring: 8, product_launch: 7, partnership: 6, award: 4, general_news: 3
-});
+const BUYING_SIGNAL_POINTS = Object.freeze({ funding: 10, expansion: 8, hiring: 8, product_launch: 7, partnership: 6, award: 4, general_news: 3 });
 
-function text(value) {
-  return typeof value === "string" ? value.trim() : "";
-}
+function text(value) { return typeof value === "string" ? value.trim() : ""; }
+function lower(value) { return text(value).toLowerCase(); }
 
-function lower(value) {
-  return text(value).toLowerCase();
-}
-
-/** Parse employee counts like "51-200", "1,000+", 45 into a numeric upper bound. */
 export function parseEmployeeCount(value) {
   if (typeof value === "number" && Number.isFinite(value)) return Math.max(0, value);
   const raw = text(value).toLowerCase().replace(/,/g, "");
@@ -62,6 +63,49 @@ export function employeeBandPoints(employeeCount) {
   if (n >= 11) return 8;
   if (n >= 1) return 4;
   return 0;
+}
+
+export function isNicheMatch(value) {
+  const t = typeof value === "string" ? value : (value && typeof value === "object" ? `${value.industry || ""} ${value.description || ""}` : "");
+  if (!t || !t.trim()) return false;
+  return NICHE_PATTERN.test(t);
+}
+
+export function isPersonalEmailDomain(email) {
+  if (typeof email !== "string" || !email.includes("@")) return false;
+  const domain = email.split("@")[1].toLowerCase().trim();
+  return PERSONAL_EMAIL_DOMAINS.has(domain);
+}
+
+export function isCompanyDomain(website, email) {
+  if (typeof website !== "string" || !website.trim()) return false;
+  if (typeof email !== "string" || !email.includes("@")) return false;
+  let site;
+  try { site = new URL(website).hostname.replace(/^www\./i, "").toLowerCase(); } catch { return false; }
+  if (!site || !site.includes(".")) return false;
+  const emailDomain = email.split("@")[1].toLowerCase().trim();
+  if (PERSONAL_EMAIL_DOMAINS.has(site)) return false;
+  if (PERSONAL_EMAIL_DOMAINS.has(emailDomain)) return false;
+  if (/\b(blog|wordpress|wix|squarespace|medium|tumblr|blogspot|weebly)\b/i.test(site)) return false;
+  return emailDomain === site || emailDomain.endsWith(`.${site}`) || site.endsWith(`.${emailDomain}`);
+}
+
+export function isExcludedActivity(text, website) {
+  const t = `${typeof text === "string" ? text : ""} ${typeof website === "string" ? website : ""}`.toLowerCase();
+  return EXCLUDED_ACTIVITY_PATTERN.test(t);
+}
+
+export function qualifyProspect({ company = {}, contact = {} } = {}) {
+  const reasons = [];
+  const industryText = `${company.industry || ""} ${company.description || ""}`.trim();
+  if (!isNicheMatch(industryText)) reasons.push("niche_mismatch");
+  if (isExcludedActivity(industryText, company.website)) reasons.push("excluded_activity");
+  if (isPersonalEmailDomain(contact.email)) reasons.push("personal_email_domain");
+  if (!isCompanyDomain(company.website, contact.email)) reasons.push("company_domain_mismatch");
+  if (!contact.email) reasons.push("missing_email");
+  const emailStatus = typeof contact.emailStatus === "string" ? contact.emailStatus.toLowerCase() : "";
+  if (contact.email && emailStatus && emailStatus !== "valid") reasons.push("email_not_valid");
+  return { qualified: reasons.length === 0, reasons };
 }
 
 function domainMatchesEmail(website, email) {
@@ -106,10 +150,6 @@ export function scoreBuyingSignals(signals = [], now = new Date()) {
   return { points, max: 20, level, signalCount: list.length, evidence };
 }
 
-/**
- * Score a lead from documented facts. Every input is optional; missing evidence
- * scores 0 and is listed in missingEvidence.
- */
 export function scoreLead({
   company = {}, contact = {}, signals = [], identityVerified = false, now = new Date()
 } = {}) {
@@ -137,7 +177,7 @@ export function scoreLead({
     satisfied: activityTotal >= 8, evidence: activityEvidence
   });
 
-  // 2. Domain fit / need (20)
+  // 2. Domain fit / need (20) — B2B niche match is primary
   const industryText = `${text(company.industry)} ${text(company.description)}`.trim();
   let industryMatch = null;
   if (industryText) {
@@ -147,9 +187,13 @@ export function scoreLead({
   const domainPoints = Math.min(20, (industryMatch?.points ?? 0) + (https ? 4 : (text(company.website) ? 2 : 0)));
   if (!industryMatch) missing.push("Industry / need fit evidence");
   if (!text(company.website)) missing.push("Official website");
+  // Niche-specific missing evidence
+  if (industryText && !isNicheMatch(industryText)) missing.push("Niche fit (B2B marketing/consulting agency)");
+  if (isPersonalEmailDomain(contact.email)) missing.push("Personal email domain");
+  if (contact.email && !isCompanyDomain(company.website, contact.email)) missing.push("Company domain mismatch");
   factors.push({
     key: "domainNeedFit", label: "Domain fit and need for SCALEFLOW", points: domainPoints, maximum: 20,
-    satisfied: domainPoints >= 12,
+    satisfied: domainPoints >= 12 && isNicheMatch(industryText || ""),
     evidence: [industryMatch ? `${industryMatch.label} (${industryText.slice(0, 80)})` : (industryText || null), https ? "HTTPS website" : null].filter(Boolean).join("; ") || null
   });
 
@@ -177,6 +221,9 @@ export function scoreLead({
   if (contact.email) {
     if (emailStatus === "valid") {
       qualityPoints = roleBased ? 14 : (domainMatchesEmail(company.website, contact.email) ? 20 : 18);
+      // Penalize personal email domains and non-company domains.
+      if (isPersonalEmailDomain(contact.email)) qualityPoints = Math.min(qualityPoints, 4);
+      if (!isCompanyDomain(company.website, contact.email)) qualityPoints = Math.min(qualityPoints, 8);
     } else if (emailStatus === "catch_all") qualityPoints = roleBased ? 6 : 8;
     else if (emailStatus === "unknown") qualityPoints = 4;
     else qualityPoints = 0;
@@ -203,6 +250,10 @@ export function scoreLead({
   const score = Math.max(0, Math.min(100, factors.reduce((sum, factor) => sum + factor.points, 0)));
   const band = score >= 75 ? "high" : score >= 50 ? "medium" : "low";
   const emailValid = emailStatus === "valid" && Boolean(contact.email);
+  const nicheMatch = isNicheMatch(industryText);
+  const personalEmail = isPersonalEmailDomain(contact.email);
+  const companyDomain = isCompanyDomain(company.website, contact.email);
+  const excluded = isExcludedActivity(industryText, company.website);
   return {
     score,
     band,
@@ -216,7 +267,7 @@ export function scoreLead({
     },
     buyingIntent,
     identityVerified: Boolean(identityVerified),
-    qualifiedForReview: emailValid && score >= 50,
+    qualifiedForReview: emailValid && score >= 50 && nicheMatch && !personalEmail && companyDomain && !excluded,
     outreachAuthorized: false,
     nextStep: emailValid
       ? "Human review required before any outreach"
@@ -227,8 +278,15 @@ export function scoreLead({
 export default {
   INDUSTRY_FIT,
   SENIOR_TITLE,
+  NICHE_PATTERN,
+  PERSONAL_EMAIL_DOMAINS,
   parseEmployeeCount,
   employeeBandPoints,
+  isNicheMatch,
+  isPersonalEmailDomain,
+  isCompanyDomain,
+  isExcludedActivity,
+  qualifyProspect,
   scoreBuyingSignals,
   scoreLead
 };

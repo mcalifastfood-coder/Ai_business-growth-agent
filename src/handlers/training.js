@@ -3,7 +3,7 @@ import { requireSession, requireAction } from "../session-guard.js";
 import { getOrgSettings } from "../store.js";
 import { newId } from "../http.js";
 import { verifyEmailWithProviders } from "../email-verification.js";
-import { scoreLead } from "../lead-qualification.js";
+import { scoreLead, isNicheMatch, isPersonalEmailDomain, isCompanyDomain, isExcludedActivity } from "../lead-qualification.js";
 
 const MAX_TRAINING = 5;
 
@@ -11,7 +11,17 @@ function isRealEmail(email) {
   if (typeof email !== "string" || !email.trim()) return false;
   const e = email.trim().toLowerCase();
   if (e.includes("example.com") || e.includes("guerrillamail") || e.includes("test")) return false;
+  if (isPersonalEmailDomain(e)) return false;
   return /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(e);
+}
+
+function isQualifiedTrainingCandidate(row) {
+  const industryText = String(row?.industry || "");
+  if (isExcludedActivity(industryText, row?.website)) return false;
+  if (!isNicheMatch(industryText)) return false;
+  if (isPersonalEmailDomain(row?.email)) return false;
+  if (!isCompanyDomain(row?.website, row?.email)) return false;
+  return true;
 }
 
 export async function handleTrainingRun(request, env) {
@@ -36,7 +46,7 @@ export async function handleTrainingRun(request, env) {
     ORDER BY COALESCE(p.score, 0) DESC, p.created_at ASC
     LIMIT ?
   `).bind(orgId, requested * 4).all();
-  const candidates = (rowsResult?.results ?? []).filter((r) => isRealEmail(r.email)).slice(0, requested);
+  const candidates = (rowsResult?.results ?? []).filter((r) => isRealEmail(r.email) && isQualifiedTrainingCandidate(r)).slice(0, requested);
 
   const nowIso = new Date().toISOString();
   const errors = [];

@@ -1,7 +1,7 @@
 import { isHttpUrl, isIsoTimestamp, newId, normalizeEmail, utcMonth } from "./http.js";
 import { isValidSyntax, verifyEmail } from "./email-address-verification.js";
 import { scoreProspect } from "./lead-scoring.js";
-import { scoreLead } from "./lead-qualification.js";
+import { scoreLead, isNicheMatch, isPersonalEmailDomain, isCompanyDomain, isExcludedActivity } from "./lead-qualification.js";
 import { consumeUsage, getUsageMap, listSuppressedEmails } from "./store.js";
 import { quotasForPlan } from "./plan-catalog.js";
 import { resolveEffectivePlan } from "./entitlements.js";
@@ -299,6 +299,13 @@ export async function evaluateDiscoveredCandidates(candidates, {
       }
       record.emailVerified = true;
 
+      // Niche qualification gate (B2B marketing/consulting agencies only).
+      const legacyNicheText = [record.industry].filter(Boolean).join("; ");
+      if (isExcludedActivity(legacyNicheText, record.website)) { reject("excluded_activity"); continue; }
+      if (!isNicheMatch(legacyNicheText)) { reject("niche_mismatch"); continue; }
+      if (isPersonalEmailDomain(record.publishedEmail)) { reject("personal_email_domain"); continue; }
+      if (!isCompanyDomain(record.website, record.publishedEmail)) { reject("company_domain_mismatch"); continue; }
+
       if (record.gleifLei) {
         try {
           const gleif = await verifyLeiImpl(record.gleifLei);
@@ -471,6 +478,13 @@ export async function evaluateDiscoveredCandidates(candidates, {
       continue;
     }
     record.emailVerified = true;
+
+    // Niche qualification gate (B2B marketing/consulting agencies only).
+    const nicheText = [record.industry, rawEnrichment?.industry].filter(Boolean).join("; ");
+    if (isExcludedActivity(nicheText, record.website)) { reject("excluded_activity"); continue; }
+    if (!isNicheMatch(nicheText)) { reject("niche_mismatch"); continue; }
+    if (isPersonalEmailDomain(bestEmail)) { reject("personal_email_domain"); continue; }
+    if (!isCompanyDomain(record.website, bestEmail)) { reject("company_domain_mismatch"); continue; }
 
     // Buying signals: from enrichment (Serper news) or a supplied lookup.
     let signals = Array.isArray(rawEnrichment?.buyingSignals) ? rawEnrichment.buyingSignals : [];

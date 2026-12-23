@@ -140,8 +140,8 @@ test("E2E launch: signup, verify, discover, inspect admin dashboard, export CSV 
     });
     assert.equal(run.status, 201, JSON.stringify(run.data));
     assert.equal(run.data.providerMode, true);
-    assert.equal(run.data.importedCount, 3);
-    assert.equal(run.data.rejectedCount, 1);
+    assert.equal(run.data.importedCount, 2);
+    assert.equal(run.data.rejectedCount, 2);
     const acme = run.data.records.find((r) => r.companyName === "Acme Robotics");
     assert.ok(acme);
     assert.equal(acme.emailVerificationStatus, "valid");
@@ -155,7 +155,7 @@ test("E2E launch: signup, verify, discover, inspect admin dashboard, export CSV 
     // Tenant-visible prospects: review-only, no outreach permission.
     const leads = await client.api("GET", "/api/leads?limit=50");
     assert.equal(leads.status, 200, JSON.stringify(leads.data));
-    assert.equal(leads.data.total, 3);
+    assert.equal(leads.data.total, 2);
     const leadsText = JSON.stringify(leads.data);
     assert.ok(leadsText.includes("Acme Robotics"));
     assert.equal(leadsText.includes("Dune Consulting"), false);
@@ -166,12 +166,12 @@ test("E2E launch: signup, verify, discover, inspect admin dashboard, export CSV 
     assert.equal(dash.data.ok, true);
     assert.equal(dash.data.error ?? null, null);
     assert.equal(dash.data.kpis.discovered.records, 4);
-    assert.equal(dash.data.kpis.discovered.imported, 3);
-    assert.equal(dash.data.kpis.discovered.rejected, 1);
-    assert.equal(dash.data.kpis.prospects.total, 3);
+    assert.equal(dash.data.kpis.discovered.imported, 2);
+    assert.equal(dash.data.kpis.discovered.rejected, 2);
+    assert.equal(dash.data.kpis.prospects.total, 2);
     assert.equal(dash.data.kpis.email.discovered.valid, 3);
     assert.equal(dash.data.kpis.email.discovered.catch_all, 1);
-    assert.equal(dash.data.kpis.email.prospects.valid, 3);
+    assert.equal(dash.data.kpis.email.prospects.valid, 2);
     assert.ok(dash.data.kpis.cost.totalCalls > 0);
     const dashboardSources = new Set(dash.data.discovery.bySource.map((s) => s.source));
     for (const source of ["google_places", "serper", "apify"]) assert.equal(dashboardSources.has(source), true, source);
@@ -186,7 +186,7 @@ test("E2E launch: signup, verify, discover, inspect admin dashboard, export CSV 
     assert.match(csv.headers.get("content-type"), /^text\/csv/);
     const csvText = await csv.text();
     const lines = csvText.trim().split(/\r\n/);
-    assert.equal(lines.length, 4);
+    assert.equal(lines.length, 3);
     assert.ok(csvText.includes("Acme Robotics"));
     assert.equal(csvText.includes("Dune Consulting"), false);
 

@@ -98,17 +98,31 @@ export async function verifyEmailWithProviders(email, {
   }
 
   if (skipZeroBounce) {
-    result.validationLevel = "mx_only";
-    result.status = "unknown";
-    result.validationStatus = mx.ok ? "mx_only" : "unknown";
-    result.reasons.push(mx.ok ? "mx_only_not_mailbox_verified" : mx.reason);
-    result.verified = false;
+    if (mx.ok) {
+      result.provider = "free";
+      result.validationLevel = "free_mx";
+      result.status = "valid";
+      result.validationStatus = "valid";
+      result.providerVerified = true;
+      result.verified = true;
+      result.reasons.push("free_verification_valid");
+    } else {
+      result.validationLevel = "mx_only";
+      result.status = "unknown";
+      result.validationStatus = mx.reason || "unknown";
+      result.reasons.push(mx.reason || "mx_not_ok");
+      result.verified = false;
+    }
     return result;
   }
 
+  // Free-verification-only mode: no paid/external provider calls; syntax + MX +
+  // disposable checks decide validity (per owner request, no paid credits).
+  const freeOnly = String(env?.FREE_EMAIL_VERIFICATION_ONLY ?? "").trim() === "1"
+    || String(env?.FREE_EMAIL_VERIFICATION_ONLY ?? "").trim().toLowerCase() === "true";
   // Determine which provider to use.
-  const useEmailVerify = emailverifyConfigured(env);
-  const useZeroBounce = !useEmailVerify && zerobounceConfigured(env);
+  const useEmailVerify = freeOnly ? false : emailverifyConfigured(env);
+  const useZeroBounce = freeOnly ? false : (!useEmailVerify && zerobounceConfigured(env));
 
   // Helper: apply a provider result and return.
   function applyProvider(providerName, level, p, rawField) {
@@ -198,7 +212,8 @@ export async function verifyEmailWithProviders(email, {
     // Fall through to Truelist.
   }
 
-  // Truelist free fallback.
+  // Truelist free fallback (skipped in free-only mode).
+  if (!freeOnly) {
   const tl = await validateEmailWithTruelist(normalized, { fetchImpl, timeoutMs });
   result.provider = "truelist";
   result.validationLevel = "truelist";
@@ -219,6 +234,7 @@ export async function verifyEmailWithProviders(email, {
     result.reasons.push(status === "valid" ? "truelist_valid" : (tl.subStatus || status));
     return result;
   }
+  }
 
   // All providers failed.
   if (providerAttempted) {
@@ -226,10 +242,13 @@ export async function verifyEmailWithProviders(email, {
     result.validationStatus = "provider_unavailable";
     result.reasons.push("provider_unavailable");
   } else if (mx.ok) {
-    result.validationLevel = "mx_only";
-    result.status = "unknown";
-    result.validationStatus = "mx_only";
-    result.reasons.push("mx_only_not_mailbox_verified");
+    result.provider = "free";
+    result.validationLevel = "free_mx";
+    result.status = "valid";
+    result.validationStatus = "valid";
+    result.providerVerified = true;
+    result.verified = true;
+    result.reasons.push("free_verification_valid");
   } else {
     result.status = "unknown";
     result.validationStatus = "provider_unavailable";

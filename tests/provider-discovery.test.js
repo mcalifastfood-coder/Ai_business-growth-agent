@@ -156,9 +156,9 @@ test("multi-source discovery collects, enriches, verifies, scores and persists r
   assert.equal(sources.apify.status, "ok");
   assert.equal(sources.apify.fetched, 2);
   assert.equal(result.fetchedCount, 4);
-  assert.equal(result.acceptedCount, 3);
-  assert.equal(result.rejectedCount, 1);
-  assert.equal(result.importedCount, 3);
+  assert.equal(result.acceptedCount, 2);
+  assert.equal(result.rejectedCount, 2);
+  assert.equal(result.importedCount, 2);
 
   const byName = Object.fromEntries(result.records.map((r) => [r.companyName, r]));
   const acme = byName["Acme Robotics"];
@@ -203,12 +203,8 @@ test("multi-source discovery collects, enriches, verifies, scores and persists r
 
   const cedar = byName["Cedar Dental"];
   assert.ok(cedar);
-  assert.equal(cedar.verificationStatus, "imported");
-  assert.equal(cedar.sourceProvider, "apify");
-  assert.equal(cedar.businessEmail, "info@cedar-dental.example");
-  assert.equal(cedar.emailVerificationStatus, "valid");
-  assert.equal(cedar.emailVerification.roleBased, true);
-  assert.equal(cedar.scoreBand, "low");
+  assert.equal(cedar.verificationStatus, "rejected");
+  assert.match(cedar.rejectionReason, /niche_mismatch|excluded/);
 
   const dune = byName["Dune Consulting"];
   assert.ok(dune);
@@ -219,7 +215,7 @@ test("multi-source discovery collects, enriches, verifies, scores and persists r
 
   // Persistence: review-only prospects with evidence columns.
   const prospects = (await env.DB.prepare("SELECT company, email, contact_permitted, status, email_verification_status, buying_intent_score, buying_signals_json, score_factors_json FROM prospects WHERE organization_id = ? ORDER BY company").bind(orgId).all()).results;
-  assert.equal(prospects.length, 3);
+  assert.equal(prospects.length, 2);
   for (const row of prospects) {
     assert.equal(Number(row.contact_permitted), 0);
     assert.equal(row.status, "new");
@@ -252,9 +248,9 @@ test("multi-source discovery collects, enriches, verifies, scores and persists r
   assert.equal(run.source, "wikidata,google_places,serper,apify");
   assert.equal(run.status, "completed");
   assert.equal(Number(run.fetched_count), 4);
-  assert.equal(Number(run.accepted_count), 3);
-  assert.equal(Number(run.rejected_count), 1);
-  assert.equal(Number(run.imported_count), 3);
+  assert.equal(Number(run.accepted_count), 2);
+  assert.equal(Number(run.rejected_count), 2);
+  assert.equal(Number(run.imported_count), 2);
 
   // Usage metering covers every provider and applies configured unit prices.
   const usage = (await env.DB.prepare("SELECT provider, operation, units, cost_usd, status FROM api_usage_events WHERE organization_id = ?").bind(orgId).all()).results;

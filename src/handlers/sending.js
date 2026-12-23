@@ -6,6 +6,7 @@ import {
   isSuppressed, outreachSendingStatus, isRecipientAllowed, utcDay, parseTestAllowlist
 } from "../sending-engine.js";
 import { chooseProvider } from "../email-providers/index.js";
+import { isNicheMatch, isPersonalEmailDomain, isCompanyDomain, isExcludedActivity } from "../lead-qualification.js";
 import { requireSession, requireAction, requireRole } from "../session-guard.js";
 import {
   enrollProspectForFollowUps, listSequenceEnrollments, processFollowUpSequences, stopSequencesForProspect
@@ -149,7 +150,8 @@ export async function handleCampaignSend(request, env, campaignId) {
 
   const messages = await db.prepare(`
     SELECT m.id, m.prospect_id, m.recipient_email, m.subject, m.body,
-           p.contact_permitted, p.status AS prospect_status, p.email AS prospect_email
+           p.contact_permitted, p.status AS prospect_status, p.email AS prospect_email,
+           p.industry AS prospect_industry, p.website AS prospect_website
     FROM campaign_messages m
     INNER JOIN prospects p ON p.id = m.prospect_id AND p.organization_id = m.organization_id
     WHERE m.organization_id = ? AND m.campaign_id = ? AND m.status = 'approved'
@@ -170,6 +172,16 @@ export async function handleCampaignSend(request, env, campaignId) {
     if (await isSuppressed(db, membership.tenantId, row.recipient_email)) {
       skippedSuppressed += 1;
       await db.prepare("UPDATE campaign_messages SET status = 'excluded', exclusion_reason = 'suppressed at send' WHERE organization_id = ? AND id = ?")
+        .bind(membership.tenantId, row.id).run();
+      continue;
+    }
+    // Niche qualification gate: never send to unqualified (non-B2B-niche) prospects.
+    const nicheText = String(row.prospect_industry || "");
+    const qualifiedNiche = isNicheMatch(nicheText) && !isExcludedActivity(nicheText, row.prospect_website)
+      && !isPersonalEmailDomain(row.recipient_email) && isCompanyDomain(row.prospect_website, row.recipient_email);
+    if (!qualifiedNiche) {
+      skippedUnpermitted += 1;
+      await db.prepare("UPDATE campaign_messages SET status = 'excluded', exclusion_reason = 'not qualified for B2B niche' WHERE organization_id = ? AND id = ?")
         .bind(membership.tenantId, row.id).run();
       continue;
     }

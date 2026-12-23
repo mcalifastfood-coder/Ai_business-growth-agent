@@ -4,6 +4,9 @@ compatibility_date = "2026-12-21"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
+[vars]
+FREE_EMAIL_VERIFICATION_ONLY = "1"
+
 [observability]
 enabled = true
 

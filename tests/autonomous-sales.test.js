@@ -40,7 +40,7 @@ async function createProspect(client, overrides = {}) {
     contactName: "Jane Doe",
     email: "lead@alpha.example",
     website: "https://alpha.example",
-    industry: "software",
+    industry: "B2B marketing agency",
     country: "United States",
     needSummary: "Looking to improve outbound pipeline",
     source: "Public business website",
@@ -118,7 +118,7 @@ test("discovery enriches a real published candidate with decision-maker and veri
       companyLabel: { value: "Gamma Systems Inc" },
       website: { value: "https://gamma.example/" },
       email: { value: "mailto:info@gamma.example" },
-      industryLabel: { value: "software industry" }
+      industryLabel: { value: "B2B marketing agency" }
     }] }
   };
   const siteHtml = `<html><body><h2>Leadership</h2><div>Carlos Vega</div><div>Chief Executive Officer</div>
@@ -388,7 +388,7 @@ test("scheduled automation runs real discovery once per 24h, enqueues sequences 
       companyLabel: { value: "Delta Robotics Inc" },
       website: { value: "https://delta.example/" },
       email: { value: "mailto:hello@delta.example" },
-      industryLabel: { value: "robotics" }
+      industryLabel: { value: "B2B marketing agency" }
     }] }
   };
   const fakeFetch = async (url) => {
