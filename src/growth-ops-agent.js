@@ -262,8 +262,9 @@ export class GrowthOpsAgent extends Agent {
         } catch {
           // Keep the command recoverable; its updated_at timestamp applies a
           // ten-minute backoff before another bounded recovery attempt.
+          this.sql`UPDATE growth_task_runs SET status = 'enqueue_failed', error_code = 'queue_unavailable' WHERE task_id = ${taskId}`;
           await this.env.DB.prepare(
-            "UPDATE general_manager_commands SET error_code = 'recovery_enqueue_failed' WHERE id = ? AND status IN ('queued','running')"
+            "UPDATE general_manager_commands SET error_code = 'recovery_enqueue_failed' WHERE id = ? AND status IN ('queued','running','failed')"
           ).bind(command.id).run();
           skipped += 1;
         }
