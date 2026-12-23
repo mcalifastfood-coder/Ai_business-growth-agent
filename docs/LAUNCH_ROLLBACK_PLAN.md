@@ -6,7 +6,8 @@
 |---|---|
 | Production Worker | `ai-business-growth-agent` |
 | Production version (rollback target) | **`8c6f14db-b0ef-49fc-afd2-d17ef3d72159`** (100% traffic, deployed 2026-12-23T00:18:26Z) |
-| Launch candidate version | **`b74bf143-7d97-4151-bc94-12ec049d607f`** (uploaded, 0% production traffic) |
+| Current production version (after QuickEnrich hotfix) | **`da0f2e8b-24aa-414c-8e8b-8612f6406346`** (100% traffic since 2026-12-23T01:43Z) |
+| Launch candidate version | `b74bf143-7d97-4151-bc94-12ec049d607f` (deployed 01:29Z, superseded by the 47da7ad hotfix) |
 | Code commit | `cdc77ae` (branch `feature/scale-customer-acquisition-execution-plan`, PR #6) |
 | D1 backup before migration 0011 | `backups/d1-pre-0011-2026-12-23.sql` (2.6 MB, local only, gitignored, chmod 700 dir) |
 | Migration applied to remote D1 | `0011_scale_flow_launch.sql` (additive columns, `api_usage_events`, `founding_offer_payments` CHECK rebuilt to `provider='polar'`) |
