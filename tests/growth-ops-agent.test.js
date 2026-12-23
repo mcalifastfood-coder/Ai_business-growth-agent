@@ -34,9 +34,9 @@ test("agent executes resumable AI workflow steps through the shared workflow eng
 test("General Manager command recovery is scheduled and re-enqueues stale checkpointed commands", () => {
   assert.match(source, /scheduleEvery\(300, "recoverStalledGeneralManagerCommands"\)/);
   assert.match(source, /async recoverStalledGeneralManagerCommands\(\)/);
-  assert.match(source, /FROM general_manager_commands WHERE status IN \\('queued','running','failed'\\)/);
+  assert.ok(source.includes("FROM general_manager_commands WHERE status IN ('queued','running','failed')"));
   assert.match(source, /ORDER BY updated_at ASC LIMIT 20/);
-  assert.match(source, /UPDATE general_manager_commands SET updated_at = \\?, recovery_attempts = recovery_attempts \\+ 1 WHERE id = \\? AND status = \\? AND updated_at = \\? AND recovery_attempts < 3/);
+  assert.ok(source.includes("UPDATE general_manager_commands SET updated_at = ?, recovery_attempts = recovery_attempts + 1 WHERE id = ? AND status = ? AND updated_at = ? AND recovery_attempts < 3"));
   assert.match(source, /Number\(claim\?\.meta\?\.changes \|\| 0\) !== 1/);
   assert.match(source, /runGeneralManagerCommand/);
   assert.match(source, /command: "compare_us_staffing_msp"/);
