@@ -46,6 +46,13 @@ test("only the exact first comparison command on issue 7 is accepted", () => {
   assert.match(source, /SELECT id, status FROM general_manager_commands/);
 });
 
+test("first command passes only verified company evidence to the six agents", () => {
+  assert.match(source, /sectorEvidence/);
+  assert.match(source, /record\?\.verificationStatus === "qualified"/);
+  assert.match(source, /sourceUrl: record\.sourceUrl/);
+  assert.doesNotMatch(source.slice(source.indexOf("const sectorEvidence"), source.indexOf("const snapshot")), /publishedEmail|businessEmail/);
+});
+
 test("first command is no-send and does not import prospects into the CRM", () => {
   assert.match(source, /importResults: false/);
   assert.match(source, /emailsSent: 0/);
