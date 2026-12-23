@@ -11,6 +11,8 @@ function approval(provider, overrides = {}) {
   return {
     approvalId: "owner-approval-2026-001",
     ownerApproved: true,
+    verifiedByServer: true,
+    source: "d1_owner_approval_ledger",
     provider,
     scope: "company_research",
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
