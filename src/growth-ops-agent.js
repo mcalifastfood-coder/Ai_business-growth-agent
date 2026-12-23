@@ -54,11 +54,14 @@ export class GrowthOpsAgent extends Agent {
       CREATE INDEX IF NOT EXISTS idx_growth_task_runs_tenant_created
       ON growth_task_runs (tenant_id, created_at DESC)
     `;
-    // Periodic recovery: re-queues workflows left queued/running after a restart.
+    // Periodic recovery for both tenant workflows and platform General Manager commands.
+    // Each recovery method uses a conditional D1 update to avoid enqueueing the same
+    // stale command repeatedly during overlapping scheduler invocations.
     try {
       await this.scheduleEvery(300, "recoverStalledWorkflows");
+      await this.scheduleEvery(300, "recoverStalledGeneralManagerCommands");
     } catch {
-      // Scheduling is best-effort; queue tasks still survive on their own.
+      // Scheduling is best-effort; durable queue items remain persisted by the SDK.
     }
   }
 
@@ -212,6 +215,62 @@ export class GrowthOpsAgent extends Agent {
       return { queued };
     } catch {
       return { queued: 0 };
+    }
+  }
+
+  /**
+   * Recover General Manager commands whose durable queue callback exhausted its
+   * retries or was interrupted by an isolate/DO restart. Checkpoints in D1 make
+   * a re-enqueued command resume completed sector/agent stages.
+   *
+   * The conditional status+timestamp update is the recovery claim: concurrent
+   * scheduler invocations can only claim a given stale row once per interval.
+   * We deliberately wait ten minutes before recovery to avoid racing a healthy
+   * long-running discovery or specialist stage.
+   */
+  async recoverStalledGeneralManagerCommands() {
+    if (!this.env?.DB || typeof this.env.DB.prepare !== "function") {
+      return { scanned: 0, queued: 0, skipped: 0 };
+    }
+    const cutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const now = new Date().toISOString();
+    try {
+      const result = await this.env.DB.prepare(
+        "SELECT id, status, updated_at FROM general_manager_commands WHERE status IN ('queued','running') AND updated_at < ? ORDER BY updated_at ASC LIMIT 20"
+      ).bind(cutoff).all();
+      const rows = Array.isArray(result?.results) ? result.results : [];
+      let queued = 0;
+      let skipped = 0;
+      for (const command of rows) {
+        // Compare-and-set prevents duplicate claims by overlapping scheduler runs.
+        const claim = await this.env.DB.prepare(
+          "UPDATE general_manager_commands SET updated_at = ? WHERE id = ? AND status = ? AND updated_at = ?"
+        ).bind(now, command.id, command.status, command.updated_at).run();
+        if (Number(claim?.meta?.changes || 0) !== 1) {
+          skipped += 1;
+          continue;
+        }
+        const taskId = this.createTaskRun("platform", "general_manager.command");
+        try {
+          await this.queue("runGeneralManagerCommand", {
+            taskId,
+            commandId: command.id,
+            command: "compare_us_staffing_msp"
+          }, { retry: QUEUE_RETRY });
+          this.sql`UPDATE growth_task_runs SET queue_id = ${null} WHERE task_id = ${taskId}`;
+          queued += 1;
+        } catch {
+          // Keep the command recoverable; its updated_at timestamp applies a
+          // ten-minute backoff before another bounded recovery attempt.
+          await this.env.DB.prepare(
+            "UPDATE general_manager_commands SET error_code = 'recovery_enqueue_failed' WHERE id = ? AND status IN ('queued','running')"
+          ).bind(command.id).run();
+          skipped += 1;
+        }
+      }
+      return { scanned: rows.length, queued, skipped };
+    } catch {
+      return { scanned: 0, queued: 0, skipped: 0 };
     }
   }
 
