@@ -588,3 +588,18 @@ Lead Scoring يعتمد على نشاط الشركة وحجمها ومجالها
 | 14 — البريد وPolar واللوحة | مكتمل | 4709e6c | polar-checkout + admin-dashboard + founding-payments | 2026-12-23 |
 | 15 — الاختبارات والأمان | مكتمل | cdc77ae | 371/371 pass, npm audit 0 | 2026-12-23 |
 | 16 — Preview والجاهزية | جاهز — بانتظار موافقة النشر | cdc77ae | docs/LAUNCH_ROLLBACK_PLAN.md | 2026-12-23 |
+
+---
+
+## تقرير ما بعد النشر الإنتاجي — 2026-12-23 (بتفويض المالك)
+
+- **النشر:** تم نشر `b74bf143-7d97-4151-bc94-12ec049d607f` إلى 100% من حركة الإنتاج في `2026-12-23T01:29:56Z` (أمر `wrangler versions deploy`). النسخة السابقة `8c6f14db` محفوظة للرجوع.
+- **Health:** `GET /api/health` → HTTP 200، `ok:true`، database/kv/durableAgent/auth = configured، AI = `cloudflare_workers_ai` configured، email = configured، payments = `polar_live_automatic`.
+- **الصفحات:** `GET /`، `/login`، `/admin`، `/assets/admin.js` → HTTP 200.
+- **Cron:** جدول `*/5 * * * *` مُفعّل ومؤكد عبر Cloudflare API.
+- **المزودات (سطح عام):** `GET /api/agents/prospect-discovery` → HTTP 200، الحالة `ready`، وكل المصادر مهيأة (Wikidata، Google Places، Serper، Apify، QuickEnrich، ZeroBounce) دون أي قيم مفاتيح.
+- **D1 بعد النشر:** discovered 106، prospects 55، send_queue 608 (0 مفتوح للإرسال)، inbound 3، campaigns 0، payments 0، api_usage_events 0، audit_logs 113. لم تُفقد أي بيانات.
+- **لوحة الإدارة والتشخيص الحي:** `/api/admin/dashboard` و`/api/admin/data-providers/diagnostics` أعادا 401 لأن `ADMIN_API_KEY` في Cloudflare تغيّر الساعة 00:18Z والقيمة الحالية لم تصل إلى بيئة الوكيل رغم محاولتين لحفظها في Project settings. لذلك **لم يُنفَّذ** بعد الفحص الحي للوحة الإدارة ولا استدعاء المزودات الخمسة الحقيقية عبر التشخيص؛ يلزم تنفيذه من المالك أو إتاحة المفتاح للوكيل.
+- **الاختبارات قبل النشر:** 371/371 ناجحة، npm audit 0، wrangler dry-run ناجح. اختبار E2E يشمل التسجيل والتفعيل والاكتشاف واللوحة وتصدير CSV والتشخيص (بمحاكاة HTTP).
+- **حدود معروفة:** لم تُختبر صناديق Gmail/Outlook الحقيقية (لا حسابات seed)؛ لم يُراجع تبويب Dashboard بصريًا؛ لم يُرسل أي بريد أو حملة ولم تُنفذ أي عملية دفع حقيقية.
+- **Rollback:** خطة جاهزة في `docs/LAUNCH_ROLLBACK_PLAN.md`؛ لم يُطلب التراجع لأن الخدمات الأساسية سليمة.
