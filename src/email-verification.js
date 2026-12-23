@@ -12,6 +12,7 @@ import {
   normalizeEmail, isValidSyntax, extractDomain, isDisposableDomain, checkMx
 } from "./email-address-verification.js";
 import { zerobounceConfigured, validateEmailWithZeroBounce } from "./data-providers/zerobounce.js";
+import { validateEmailWithTruelist } from "./data-providers/truelist.js";
 import { canSpendProviderBudget, recordApiUsage } from "./api-usage.js";
 
 export const EMAIL_STATUSES = Object.freeze(["valid", "invalid", "catch_all", "unknown", "risky"]);
@@ -92,13 +93,40 @@ export async function verifyEmailWithProviders(email, {
     return result;
   }
 
-  if (skipZeroBounce || !zerobounceConfigured(env)) {
+  if (skipZeroBounce) {
     result.validationLevel = "mx_only";
     result.status = "unknown";
     result.validationStatus = mx.ok ? "mx_only" : "unknown";
     result.reasons.push(mx.ok ? "mx_only_not_mailbox_verified" : mx.reason);
-    // `verified` is never set from MX alone in the provider pipeline.
     result.verified = false;
+    return result;
+  }
+  // If ZeroBounce is not configured, try the free Truelist verifier.
+  if (!zerobounceConfigured(env)) {
+    const tl = await validateEmailWithTruelist(normalized, { fetchImpl, timeoutMs });
+    result.provider = "truelist";
+    result.validationLevel = "truelist";
+    if (tl.ok) {
+      const status = normalizeEmailStatus(tl.status);
+      result.status = status;
+      result.validationStatus = status;
+      result.rawStatus = tl.rawStatus;
+      result.subStatus = tl.subStatus;
+      result.providerVerified = status === "valid";
+      result.verified = status === "valid";
+      result.reasons.push(status === "valid" ? "truelist_valid" : (tl.subStatus || status));
+      return result;
+    }
+    if (mx.ok) {
+      result.validationLevel = "mx_only";
+      result.status = "unknown";
+      result.validationStatus = "mx_only";
+      result.reasons.push("truelist_unavailable", "mx_only_not_mailbox_verified");
+    } else {
+      result.status = "unknown";
+      result.validationStatus = "provider_unavailable";
+      result.reasons.push(tl.reason || "truelist_unavailable");
+    }
     return result;
   }
 
@@ -122,14 +150,51 @@ export async function verifyEmailWithProviders(email, {
       env, now, costUsd: zb.ok ? undefined : 0
     });
   }
-  result.provider = "zerobounce";
-  result.validationLevel = "zerobounce";
-  if (!zb.ok) {
-    result.status = "unknown";
-    result.validationStatus = "provider_unavailable";
-    result.reasons.push(zb.reason || "zerobounce_unavailable");
+  if (zb.ok) {
+    result.provider = "zerobounce";
+    result.validationLevel = "zerobounce";
+    result.rawStatus = zb.rawStatus;
+    result.subStatus = zb.subStatus;
+    result.providerResult = {
+      status: zb.status, rawStatus: zb.rawStatus, subStatus: zb.subStatus,
+      freeEmail: zb.freeEmail, didYouMean: zb.didYouMean, mxFound: zb.mxFound,
+      smtpProvider: zb.smtpProvider, processedAt: zb.processedAt
+    };
+    const status = normalizeEmailStatus(zb.status);
+    if (status === "valid" && mx.reason === "no_mx_records") {
+      result.status = "invalid";
+      result.validationStatus = "no_mx";
+      result.reasons.push("no_mx_records");
+      return result;
+    }
+    result.status = status;
+    result.validationStatus = status;
+    result.providerVerified = status === "valid";
+    result.verified = status === "valid";
+    if (status === "valid") result.reasons.push("zerobounce_valid");
+    else result.reasons.push(zb.subStatus || status);
     return result;
   }
+  // ZeroBounce failed: fall back to free Truelist verifier.
+  const tl = await validateEmailWithTruelist(normalized, { fetchImpl, timeoutMs });
+  result.provider = "truelist";
+  result.validationLevel = "truelist";
+  if (tl.ok) {
+    const status = normalizeEmailStatus(tl.status);
+    result.status = status;
+    result.validationStatus = status;
+    result.rawStatus = tl.rawStatus;
+    result.subStatus = tl.subStatus;
+    result.providerVerified = status === "valid";
+    result.verified = status === "valid";
+    if (status === "valid") result.reasons.push("truelist_valid");
+    else result.reasons.push(tl.subStatus || status);
+    return result;
+  }
+  result.status = "unknown";
+  result.validationStatus = "provider_unavailable";
+  result.reasons.push(zb.reason || "zerobounce_unavailable", tl.reason || "truelist_unavailable");
+  return result;
   result.rawStatus = zb.rawStatus;
   result.subStatus = zb.subStatus;
   result.providerResult = {

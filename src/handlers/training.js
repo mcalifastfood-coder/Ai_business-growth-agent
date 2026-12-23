@@ -2,7 +2,6 @@ import { ApiError, json, readJson } from "../http.js";
 import { requireSession, requireAction } from "../session-guard.js";
 import { getOrgSettings } from "../store.js";
 import { newId } from "../http.js";
-import { createCampaignDraft } from "../campaign-drafts.js";
 import { verifyEmailWithProviders } from "../email-verification.js";
 import { scoreLead } from "../lead-qualification.js";
 
@@ -34,11 +33,6 @@ export async function handleTrainingRun(request, env) {
     FROM prospects p
     WHERE p.organization_id = ?
       AND p.email IS NOT NULL
-      AND NOT EXISTS (
-        SELECT 1 FROM campaign_messages m
-        WHERE m.organization_id = p.organization_id AND m.prospect_id = p.id
-          AND m.status IN ('draft','approved')
-      )
     ORDER BY COALESCE(p.score, 0) DESC, p.created_at ASC
     LIMIT ?
   `).bind(orgId, requested * 4).all();
@@ -54,9 +48,16 @@ export async function handleTrainingRun(request, env) {
     return json({ ok: true, processed: 0, generated: 0, errors: ["no_eligible_real_prospects"], campaignId: null, samples: [] }, 200);
   }
 
-  const valueProposition = (typeof settings.value_proposition === "string" && settings.value_proposition.trim())
+  let valueProposition = (typeof settings.value_proposition === "string" && settings.value_proposition.trim())
     ? settings.value_proposition.trim()
-    : "We help teams grow with practical, data-backed outreach.";
+    : "ScaleFlow uses 6 AI agents to automate prospect discovery, email verification, qualification, and follow-up — so you spend time closing, not searching.";
+  // Persist a default value proposition if the workspace had none.
+  if (!(typeof settings.value_proposition === "string" && settings.value_proposition.trim())) {
+    try {
+      await db.prepare("INSERT OR IGNORE INTO organization_settings (organization_id, timezone, automation_paused, updated_at) VALUES (?, 'UTC', 0, ?)").bind(orgId, nowIso).run();
+      await db.prepare("UPDATE organization_settings SET value_proposition = ?, updated_at = ? WHERE organization_id = ?").bind(valueProposition, nowIso, orgId).run();
+    } catch (e) { /* non-fatal */ }
+  }
 
   const campaignId = newId("cmp");
   const statements = [
@@ -99,19 +100,36 @@ export async function handleTrainingRun(request, env) {
       // scoring failure is non-fatal for training
     }
 
-    // Generate draft email (never sent).
-    let draft;
-    try {
-      draft = createCampaignDraft({
-        prospect: { company: row.company, contactName: row.contact_name || "there", contactEmail: email },
-        observedNeed: `${row.company} is a ${row.industry || "business"} based in ${row.country || "its market"}.`,
-        valueProposition,
-        callToAction: "Reply to this message if you would like a short call."
-      });
-    } catch (e) {
-      errors.push(`${row.company}: draft_generation_failed`);
-      continue;
-    }
+    // Generate a rich, personalized draft email (never sent).
+    const polarUrl = (typeof env?.POLAR_CHECKOUT_URL === "string" && env.POLAR_CHECKOUT_URL.trim())
+      ? env.POLAR_CHECKOUT_URL.trim()
+      : "https://polar.sh/checkout";
+    const origin = "https://ai-business-growth-agent.mcali-fastfood1.workers.dev";
+    const pricingUrl = `${origin}/pricing`;
+    const unsubscribeUrl = `${origin}/unsubscribe`;
+    const contactName = row.contact_name && String(row.contact_name).trim() ? String(row.contact_name).trim() : "there";
+    const industry = row.industry && String(row.industry).trim() ? String(row.industry).trim() : "your industry";
+    const subject = `A possible way to support ${row.company}`;
+    const body = [
+      `Hello ${contactName},`,
+      "",
+      `I came across ${row.company} and noted your work in ${industry}. Many teams in this space spend too much time searching for prospects instead of talking to them.`,
+      "",
+      `ScaleFlow is an AI business growth agent with 6 specialized agents that automate the full outreach pipeline: prospect discovery, email verification, lead qualification, personalized email generation, and follow-up scheduling. It finds real, verified business contacts and prepares review-ready drafts — you stay in control of every send.`,
+      "",
+      valueProposition,
+      "",
+      `Founding access: USD 149 one-time for 365 days (first 100 companies). No auto-renew.`,
+      `Buy now: ${polarUrl}`,
+      `Pricing and plans: ${pricingUrl}`,
+      "",
+      `If this is not relevant to ${row.company}, please disregard this message.`,
+      "",
+      `Legal basis: This message is sent based on publicly published business contact data for B2B research. Contact is not permitted until you opt in.`,
+      "",
+      `Unsubscribe: ${unsubscribeUrl}`
+    ].join("\n");
+    const draft = { subject, body, status: "draft", humanReviewRequired: true, outreachAuthorized: false, recipient: email };
 
     statements.push(db.prepare(
       `INSERT INTO campaign_messages (id, organization_id, campaign_id, prospect_id, recipient_email, subject, body, status, created_at)
