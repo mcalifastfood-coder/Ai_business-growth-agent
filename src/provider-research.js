@@ -32,6 +32,8 @@ export class ProviderResearchError extends Error {
 
 function requireApproval(approval, provider, scope) {
   if (!approval || approval.ownerApproved !== true ||
+      approval.verifiedByServer !== true ||
+      approval.source !== "d1_owner_approval_ledger" ||
       approval.provider !== provider ||
       approval.scope !== scope ||
       typeof approval.approvalId !== "string" ||
