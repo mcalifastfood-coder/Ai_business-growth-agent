@@ -7,19 +7,39 @@ import {
   providerResearchPolicy
 } from "../src/provider-research.js";
 
-function approval(provider, overrides = {}) {
-  return {
-    approvalId: "owner-approval-2026-001",
-    ownerApproved: true,
-    verifiedByServer: true,
-    source: "d1_owner_approval_ledger",
+import { consumeProviderApproval } from "../src/provider-approval-ledger.js";
+
+async function approval(provider, overrides = {}) {
+  const row = {
+    approval_id: "owner-approval-2026-001",
     provider,
     scope: "company_research",
-    expiresAt: new Date(Date.now() + 60_000).toISOString(),
-    maxRequests: 1,
-    saasRightsConfirmed: true,
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+    max_requests: 1,
+    saas_rights_confirmed: 1,
     ...overrides
   };
+  let consumed = false;
+  const db = {
+    prepare(sql) {
+      assert.match(sql, /^UPDATE provider_approval_ledger SET consumed_at = \?/);
+      assert.match(sql, /consumed_at IS NULL/);
+      assert.match(sql, /RETURNING approval_id/);
+      return {
+        bind(...values) {
+          return {
+            async first() {
+              if (consumed || row.expires_at <= values[4] || row.provider !== values[2] ||
+                  row.scope !== values[3] || row.max_requests !== 1 || row.saas_rights_confirmed !== 1) return null;
+              consumed = true;
+              return row;
+            }
+          };
+        }
+      };
+    }
+  };
+  return consumeProviderApproval({ db, approvalId: row.approval_id, provider, scope: "company_research" });
 }
 
 function jsonResponse(value, { status = 200, contentType = "application/json" } = {}) {
@@ -64,7 +84,7 @@ test("Google Places refuses unconfirmed SaaS rights before any network call", as
     searchGooglePlaces({
       apiKey: "test-key",
       query: "staffing agencies in Chicago",
-      approval: approval("google_places", { saasRightsConfirmed: false }),
+      approval: await approval("google_places", { saasRightsConfirmed: false }),
       fetchImpl: async () => { calls += 1; return jsonResponse({ places: [] }); }
     }),
     (error) => error.code === "saas_rights_unconfirmed"
@@ -125,7 +145,7 @@ test("Serper refuses expired approval and invalid request limits", async () => {
       searchSerper({
         apiKey: "test-key",
         query: "managed IT services in Austin",
-        approval: approval("serper", override),
+        approval: await approval("serper", override),
         fetchImpl: async () => { calls += 1; return jsonResponse({ organic: [] }); }
       }),
       ProviderResearchError
