@@ -200,7 +200,7 @@ export function parseWikidataRows(bindings, { countryName = null, collectedAt = 
  * Fetch real business entities from Wikidata for one country.
  * Returns candidate records; never throws on empty results.
  */
-export async function fetchWikidataCompanies({ country, limit = 10, fetchImpl = fetch, timeoutMs = 25000, now = new Date() } = {}) {
+export async function fetchWikidataCompanies({ country, limit = 10, fetchImpl = fetch, timeoutMs = 30000, now = new Date() } = {}) {
   const resolved = typeof country === "string" ? resolveDiscoveryCountry(country) : country;
   if (!resolved || !resolved.qid) throw new DiscoverySourceError("unsupported_country", "Country must be USA, UK, Canada, or Australia.");
   const requested = Math.max(1, Math.min(MAX_DISCOVERY_LIMIT, Math.trunc(Number(limit)) || 10));
@@ -218,10 +218,10 @@ export async function fetchWikidataCompanies({ country, limit = 10, fetchImpl = 
   ];
   let bindings = null;
   let lastFailure = "unreachable";
-  // Retry with a short backoff so a transient Wikidata/QLever timeout does not
-  // fail the whole discovery run on the first attempt.
-  for (let attempt = 0; attempt < 2 && bindings === null; attempt += 1) {
-    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 400));
+  // Retry with backoff so a transient Wikidata/QLever timeout does not fail the
+  // whole discovery run on the first attempt. Try up to 3 times.
+  for (let attempt = 0; attempt < 3 && bindings === null; attempt += 1) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, attempt === 1 ? 500 : 1000));
     for (const url of endpoints) {
       let response;
       try {

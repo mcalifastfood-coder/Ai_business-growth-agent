@@ -110,6 +110,7 @@ export async function runAutoDraftCampaigns(env, db, { now = new Date(), maxWork
     WHERE COALESCE(s.automation_paused, 0) = 0
       AND s.value_proposition IS NOT NULL AND TRIM(s.value_proposition) <> ''
       AND o.plan IN ('starter', 'pro', 'agency')
+      AND lower(o.name) NOT LIKE '%e2e%'
     ORDER BY o.created_at ASC LIMIT ?
   `).bind(Math.max(1, Math.min(10, Number(maxWorkspaces) || 2))).all();
   const results = [];

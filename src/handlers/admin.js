@@ -8,8 +8,8 @@ import { requireSession } from "../session-guard.js";
 import { aiStatus } from "../ai-client.js";
 import { billingStatus } from "../plan-catalog.js";
 
-const TEST_ORG_NAME_FILTER = "lower(name) LIKE '%gm live e2e%'";
-const TEST_ORG_ID_SUBQUERY = "SELECT id FROM organizations WHERE lower(name) LIKE '%gm live e2e%'";
+const TEST_ORG_NAME_FILTER = "lower(name) LIKE '%e2e%'";
+const TEST_ORG_ID_SUBQUERY = "SELECT id FROM organizations WHERE lower(name) LIKE '%e2e%'";
 
 const REQUIRED_TABLES = [
   "users", "organizations", "organization_memberships", "organization_invitations", "auth_sessions",
@@ -353,7 +353,7 @@ export async function handleAdminDiscoveryRuns(request, env, url) {
   await requireAdmin(request, env);
   const limit = clampLimit(url, 100, 500);
   const result = await env.DB.prepare(
-    "SELECT dr.id, dr.organization_id AS organizationId, o.name AS organizationName, dr.source, dr.country, dr.industry, dr.requested_limit AS requestedLimit, dr.fetched_count AS fetchedCount, dr.accepted_count AS acceptedCount, dr.rejected_count AS rejectedCount, dr.imported_count AS importedCount, dr.status, dr.error_code AS errorCode, dr.started_at AS startedAt, dr.completed_at AS completedAt, dr.trigger_source AS triggerSource FROM discovery_runs dr LEFT JOIN organizations o ON o.id = dr.organization_id ORDER BY dr.started_at DESC LIMIT ?"
+    "SELECT dr.id, dr.organization_id AS organizationId, o.name AS organizationName, dr.source, dr.country, dr.industry, dr.requested_limit AS requestedLimit, dr.fetched_count AS fetchedCount, dr.accepted_count AS acceptedCount, dr.rejected_count AS rejectedCount, dr.imported_count AS importedCount, dr.status, dr.error_code AS errorCode, dr.started_at AS startedAt, dr.completed_at AS completedAt, dr.trigger_source AS triggerSource FROM discovery_runs dr LEFT JOIN organizations o ON o.id = dr.organization_id WHERE dr.organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ") ORDER BY dr.started_at DESC LIMIT ?"
   ).bind(limit).all();
   return json({ runs: (result?.results ?? []).map((r) => ({ ...r, requestedLimit: Number(r.requestedLimit ?? 0), fetchedCount: Number(r.fetchedCount ?? 0), acceptedCount: Number(r.acceptedCount ?? 0), rejectedCount: Number(r.rejectedCount ?? 0), importedCount: Number(r.importedCount ?? 0) })) });
 }
@@ -362,7 +362,7 @@ export async function handleAdminLeads(request, env, url) {
   await requireAdmin(request, env);
   const limit = clampLimit(url, 100, 500);
   const result = await env.DB.prepare(
-    "SELECT p.id, p.organization_id AS organizationId, o.name AS organizationName, p.company, p.contact_name AS contactName, p.email, p.website, p.industry, p.country, p.contact_permitted AS contactPermitted, p.status, p.score, p.score_factors_json AS scoreFactorsJson, p.source, p.source_url AS sourceUrl, p.collected_at AS collectedAt, p.created_at AS createdAt FROM prospects p LEFT JOIN organizations o ON o.id = p.organization_id ORDER BY p.created_at DESC LIMIT ?"
+    "SELECT p.id, p.organization_id AS organizationId, o.name AS organizationName, p.company, p.contact_name AS contactName, p.email, p.website, p.industry, p.country, p.contact_permitted AS contactPermitted, p.status, p.score, p.score_factors_json AS scoreFactorsJson, p.source, p.source_url AS sourceUrl, p.collected_at AS collectedAt, p.created_at AS createdAt FROM prospects p LEFT JOIN organizations o ON o.id = p.organization_id WHERE p.organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ") ORDER BY p.created_at DESC LIMIT ?"
   ).bind(limit).all();
   return json({ leads: (result?.results ?? []).map((r) => ({ ...r, contactPermitted: Number(r.contactPermitted) === 1, score: r.score === null ? null : Number(r.score), scoreFactors: parseMetadata(r.scoreFactorsJson) })) });
 }
@@ -371,7 +371,7 @@ export async function handleAdminCampaigns(request, env, url) {
   await requireAdmin(request, env);
   const limit = clampLimit(url, 100, 500);
   const result = await env.DB.prepare(
-    "SELECT gc.id, gc.organization_id AS organizationId, o.name AS organizationName, gc.name, gc.status, gc.created_at AS createdAt, gc.updated_at AS updatedAt, (SELECT COUNT(*) FROM campaign_messages cm WHERE cm.campaign_id = gc.id) AS messageCount, (SELECT COUNT(*) FROM campaign_messages cm WHERE cm.campaign_id = gc.id AND cm.status = 'sent') AS sentCount FROM growth_campaigns gc LEFT JOIN organizations o ON o.id = gc.organization_id ORDER BY gc.created_at DESC LIMIT ?"
+    "SELECT gc.id, gc.organization_id AS organizationId, o.name AS organizationName, gc.name, gc.status, gc.created_at AS createdAt, gc.updated_at AS updatedAt, (SELECT COUNT(*) FROM campaign_messages cm WHERE cm.campaign_id = gc.id) AS messageCount, (SELECT COUNT(*) FROM campaign_messages cm WHERE cm.campaign_id = gc.id AND cm.status = 'sent') AS sentCount FROM growth_campaigns gc LEFT JOIN organizations o ON o.id = gc.organization_id WHERE gc.organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ") ORDER BY gc.created_at DESC LIMIT ?"
   ).bind(limit).all();
   return json({ campaigns: (result?.results ?? []).map((r) => ({ ...r, messageCount: Number(r.messageCount ?? 0), sentCount: Number(r.sentCount ?? 0) })) });
 }
@@ -380,7 +380,7 @@ export async function handleAdminSendingQueue(request, env, url) {
   await requireAdmin(request, env);
   const limit = clampLimit(url, 100, 500);
   const result = await env.DB.prepare(
-    "SELECT q.id, q.organization_id AS organizationId, o.name AS organizationName, q.prospect_id AS prospectId, q.campaign_id AS campaignId, q.to_email AS toEmail, q.subject, q.status, q.attempts, q.created_at AS createdAt, q.sent_at AS sentAt, q.provider_message_id AS providerMessageId, q.error FROM send_queue q LEFT JOIN organizations o ON o.id = q.organization_id ORDER BY q.created_at DESC LIMIT ?"
+    "SELECT q.id, q.organization_id AS organizationId, o.name AS organizationName, q.prospect_id AS prospectId, q.campaign_id AS campaignId, q.to_email AS toEmail, q.subject, q.status, q.attempts, q.created_at AS createdAt, q.sent_at AS sentAt, q.provider_message_id AS providerMessageId, q.error FROM send_queue q LEFT JOIN organizations o ON o.id = q.organization_id WHERE q.organization_id NOT IN (" + TEST_ORG_ID_SUBQUERY + ") ORDER BY q.created_at DESC LIMIT ?"
   ).bind(limit).all();
   return json({ queue: (result?.results ?? []).map((r) => ({ ...r, attempts: Number(r.attempts ?? 0) })) });
 }

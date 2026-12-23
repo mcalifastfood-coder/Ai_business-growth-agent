@@ -258,7 +258,7 @@ export async function handleTrainingRun(request, env) {
             body: row.body,
             prospectId: row.prospect_id,
             campaignId,
-            idempotencyKey: `campaign:${campaignId}:${row.id}`,
+            idempotencyKey: `outreach:${orgId}:${row.prospect_id}`,
             baseUrl,
             provider: null
           });

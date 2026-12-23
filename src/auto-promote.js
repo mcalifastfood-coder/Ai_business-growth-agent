@@ -38,6 +38,7 @@ export async function runAutoPromote(env, { now = new Date(), fetchImpl = fetch 
     FROM organizations o
     LEFT JOIN organization_settings s ON s.organization_id = o.id
     WHERE COALESCE(s.automation_paused, 0) = 0
+      AND lower(o.name) NOT LIKE '%e2e%'
   `).all();
   const rows = workspaces?.results ?? [];
   const results = [];
@@ -72,6 +73,12 @@ export async function runAutoPromote(env, { now = new Date(), fetchImpl = fetch 
         AND p.need_summary IS NOT NULL AND trim(p.need_summary) <> ''
         AND p.status <> 'suppressed' AND s.id IS NULL
         AND (p.email_verification_status IS NULL OR p.email_verification_status = 'valid')
+        AND NOT EXISTS (
+          SELECT 1 FROM send_queue q
+          WHERE q.organization_id = p.organization_id
+            AND (q.prospect_id = p.id OR lower(q.to_email) = lower(p.email))
+            AND q.status IN ('queued', 'sending', 'sent')
+        )
       ORDER BY p.created_at ASC LIMIT ?
     `).bind(orgId, MAX_PROSPECTS_PER_CAMPAIGN).all();
     const leads = eligible?.results ?? [];
@@ -171,7 +178,7 @@ export async function runAutoPromote(env, { now = new Date(), fetchImpl = fetch 
         body: row.body,
         prospectId: row.prospect_id,
         campaignId,
-        idempotencyKey: `campaign:${campaignId}:${row.id}`,
+        idempotencyKey: `outreach:${orgId}:${row.prospect_id}`,
         baseUrl
       });
       if (result.queued) { enqueued += 1; enqueuedProspects.push(row.prospect_id); }

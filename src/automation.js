@@ -29,6 +29,7 @@ export async function runAutonomousDiscovery(env, { now = new Date(), maxWorkspa
     FROM organizations o
     LEFT JOIN organization_settings s ON s.organization_id = o.id
     WHERE COALESCE(s.discovery_enabled, 1) = 1 AND COALESCE(s.automation_paused, 0) = 0
+      AND lower(o.name) NOT LIKE '%e2e%'
       AND NOT EXISTS (
         SELECT 1 FROM discovery_runs r
         WHERE r.organization_id = o.id AND r.started_at >= ? AND r.status <> 'failed'

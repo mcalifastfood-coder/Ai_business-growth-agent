@@ -159,7 +159,7 @@ export async function isSuppressed(db, organizationId, email) {
 
 async function deliverViaProvider(env, status, row) {
   if (status.provider === "capture" || row.provider === "capture") {
-    if (!Array.isArray(env.EMAIL_CAPTURE)) return { delivered: false, reason: "capture_unavailable", messageId: null };
+          if (!Array.isArray(env.EMAIL_CAPTURE)) return { delivered: false, reason: "capture_unavailable", detail: null, messageId: null };
     env.EMAIL_CAPTURE.push({ to: row.to_email, subject: row.subject, text: row.body });
     return { delivered: true, reason: "captured", messageId: null };
   }
@@ -174,8 +174,8 @@ async function deliverViaProvider(env, status, row) {
   const unsub = /(https?:\/\/\S+\/unsubscribe\?token=\S+)/.exec(row.body || "");
   if (unsub) message.headers = { "List-Unsubscribe": `<${unsub[1]}>` };
   if (typeof env.EMAIL_REPLY_TO === "string" && env.EMAIL_REPLY_TO) message.replyTo = env.EMAIL_REPLY_TO;
-  const result = await sendViaProvider(env, providerId, message);
-  return { delivered: result.delivered, reason: result.reason, messageId: result.messageId };
+      const result = await sendViaProvider(env, providerId, message);
+    return { delivered: result.delivered, reason: result.reason, detail: result.detail ?? null, messageId: result.messageId };
 }
 
 /**
@@ -197,9 +197,11 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
     orgFilter = " AND organization_id = ?";
     params.push(organizationId);
   }
+  // Never send for test/E2E workspaces.
+  const testOrgFilter = " AND organization_id NOT IN (SELECT id FROM organizations WHERE lower(name) LIKE '%e2e%')";
   params.push(batchLimit);
   const due = await db.prepare(
-    `SELECT * FROM send_queue WHERE status = 'queued' AND next_attempt_at <= ?${orgFilter} ORDER BY created_at ASC LIMIT ?`
+    `SELECT * FROM send_queue WHERE status = 'queued' AND next_attempt_at <= ?${orgFilter}${testOrgFilter} ORDER BY created_at ASC LIMIT ?`
   ).bind(...params).all();
   const rows = due?.results ?? [];
 
@@ -269,7 +271,8 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
       const attempts = (Number(row.attempts) || 0) + 1;
       const terminal = attempts >= 5;
       const critical = /auth|401|403|unauthorized|forbidden/i.test(String(result.reason || ""));
-      if (providerId !== "capture") await recordProviderFailure(db, providerId, result.reason, { critical, threshold: failureThreshold(env) });
+      const failureMessage = result.detail ? `${result.reason}: ${result.detail}` : result.reason;
+      if (providerId !== "capture") await recordProviderFailure(db, providerId, failureMessage, { critical, threshold: failureThreshold(env) });
       await db.prepare("UPDATE send_queue SET status = ?, attempts = ?, next_attempt_at = ?, error = ? WHERE id = ?")
         .bind(terminal ? "failed" : "queued", attempts, nextAttemptAt(attempts, now), result.reason, row.id).run();
       failed += 1;
