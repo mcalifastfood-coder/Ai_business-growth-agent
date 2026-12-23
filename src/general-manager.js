@@ -53,20 +53,27 @@ async function verifyGithubOidc(token) {
 export function liveProviderReadiness(env = {}) {
   const spendApproved = env.SCALEFLOW_LIVE_PROVIDER_SPEND_APPROVED === "true";
   const globallyEnabled = env.SCALEFLOW_LIVE_PROVIDERS_ENABLED === "true";
-  const enabled = spendApproved && globallyEnabled;
+  const provider = (configured, extraApproval = true) => ({
+    configured,
+    approvalGranted: spendApproved && globallyEnabled && extraApproval,
+    integrationImplemented: false,
+    active: false
+  });
   return {
-    executionEnabled: enabled,
     spendApproved,
+    globallyEnabled,
     providers: {
-      googlePlaces: { configured: typeof env.GOOGLE_PLACES_API_KEY === "string" && env.GOOGLE_PLACES_API_KEY.length > 0, enabled },
-      serper: { configured: typeof env.SERPER_API_KEY === "string" && env.SERPER_API_KEY.length > 0, enabled },
-      quickEnrich: { configured: typeof env.QUICKENRICH_API_KEY === "string" && env.QUICKENRICH_API_KEY.length > 0, enabled },
-      apify: { configured: typeof env.APIFY_API_TOKEN === "string" && env.APIFY_API_TOKEN.length > 0, enabled: enabled && typeof env.APIFY_DISCOVERY_ACTOR_ID === "string" && env.APIFY_DISCOVERY_ACTOR_ID.length > 0 },
-      zeroBounce: {
-        configured: typeof env.ZEROBOUNCE_API_KEY === "string" && env.ZEROBOUNCE_API_KEY.length > 0,
-        externalUseApproved: env.ZEROBOUNCE_EXTERNAL_USE_APPROVED === "true",
-        enabled: enabled && env.ZEROBOUNCE_EXTERNAL_USE_APPROVED === "true"
-      }
+      googlePlaces: provider(typeof env.GOOGLE_PLACES_API_KEY === "string" && env.GOOGLE_PLACES_API_KEY.length > 0),
+      serper: provider(typeof env.SERPER_API_KEY === "string" && env.SERPER_API_KEY.length > 0),
+      quickEnrich: provider(typeof env.QUICKENRICH_API_KEY === "string" && env.QUICKENRICH_API_KEY.length > 0),
+      apify: provider(
+        typeof env.APIFY_API_TOKEN === "string" && env.APIFY_API_TOKEN.length > 0 &&
+        typeof env.APIFY_DISCOVERY_ACTOR_ID === "string" && env.APIFY_DISCOVERY_ACTOR_ID.length > 0
+      ),
+      zeroBounce: provider(
+        typeof env.ZEROBOUNCE_API_KEY === "string" && env.ZEROBOUNCE_API_KEY.length > 0,
+        env.ZEROBOUNCE_EXTERNAL_USE_APPROVED === "true"
+      )
     }
   };
 }
