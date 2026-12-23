@@ -649,3 +649,4 @@ Lead Scoring يعتمد على نشاط الشركة وحجمها ومجالها
 - `migrations/0012_general_manager.sql`: جدول `manager_commands` + عمود `ai_workflows.paused_at` (غير مُطبَّق على D1 البعيد بعد).
 - الاختبارات: `tests/general-manager.test.js` (5/5) — الإجمالي 376/376، `wrangler deploy --dry-run` ناجح.
 - الحالة: جاهز للنشر، بانتظار موافقة المالك. التقرير الكامل: `docs/FINAL_DELIVERY_REPORT.md`.
+- **بعد موافقة المالك (2026-12-23):** طُبّق الترحيل 0012 على D1 البعيد، ونُشر `3b38030` ثم `a4d1e52` (الإصدار الحالي `2d02b75d-8a11-410e-8829-cad72b1e88d9`)، وأُرسلت رسالة اختبار Resend إلى صندوقي Gmail وOutlook المملوكين (`accepted_by_provider`). التفاصيل في `docs/FINAL_DELIVERY_REPORT.md` القسم 10.

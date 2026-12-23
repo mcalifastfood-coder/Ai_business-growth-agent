@@ -112,3 +112,12 @@
 3. نشر Commit `1bf0913` عبر `wrangler deploy`.
 4. التحقق: health 200، admin dashboard 200 مع `agents`، أمر مدير عام فعلي، إيقاف/استئناف/إلغاء، ثم فحص أن البيانات القديمة سليمة (الاكتشاف 116/11/22، العملاء 56، الردود 3).
 5. عند أي خطأ: `wrangler rollback` إلى `da0f2e8b-24aa-414c-8e8b-8612f6406346`؛ الترحيل الإضافي لا يكسر الكود القديم.
+
+## 10. تنفيذ ما بعد موافقة المالك (2026-12-23)
+
+- **نسخة احتياطية قبل الترحيل:** `backups/d1-pre-0012-2026-12-23.sql` (2.8MB، غير مرفوعة إلى Git).
+- **الترحيل:** طُبّق `0012_general_manager.sql` على D1 البعيد بنجاح (`wrangler d1 migrations list --remote` → لا ترحيلات متبقية).
+- **النشر:** نُشر الإصدار `e3a46972-7808-4252-b35e-1ded0e0ef2fc` (Commit `3b38030`)، ثم تحديث صغير `a4d1e52` (تمكين `/api/admin/email/test` من إرسال اختبار إلى 1–5 عناوين يحددها الأدمن) ونُشر بالإصدار الحالي `2d02b75d-8a11-410e-8829-cad72b1e88d9`.
+- **التحقق الحي بعد النشر:** `/api/health` = 200 (outreachSending=enabled، mode=live، aiWorkflows=durable_agent_queue)، الصفحة الرئيسية = 200، `/api/ai/manager/commands` دون جلسة = 403 (المسار موجود)، `/api/admin/dashboard` = 200 ويحتوي قسم `agents` (3 workflows مكتملة، 6 وكلاء مسجلين في `ai_agent_runs`، أوامر المدير 0 قبل الاختبار)، البيانات القديمة سليمة (الاكتشاف 176، العملاء 56، الردود 3، المدفوعات 0).
+- **اختبار البريد (بموافقة المالك):** أُرسلت رسالة اختبار واحدة عبر Resend إلى `adsinfo1986@gmail.com` و`Poloreyo123@gmail.com` عبر `POST /api/admin/email/test`. النتيجة: `accepted_by_provider` للعنوانين (`delivered:true, reason:"sent"`). سُجل حدث `admin.email_test_sent` في سجل التدقيق. **موضع الرسالة (Inbox/Spam/Promotions) لم يُتحقق منه آليًا** ويحتاج تأكيد المالك من الصندوقين؛ جدول `inbox_seed_results` بقي فارغًا لأن التصنيف يحتاج مراجعة بشرية.
+- **الرجوع عند الحاجة:** `wrangler rollback` إلى `e3a46972-7808-4252-b35e-1ded0e0ef2fc` أو `da0f2e8b-24aa-414c-8e8b-8612f6406346`؛ الترحيل 0012 إضافي ولا يكسر الإصدارات الأقدم.
