@@ -207,6 +207,36 @@ export function sanitizeEnrichmentEvidence(enrichment) {
 }
 
 /**
+ * Build the complete, bounded company-evidence payload sent to AI specialists.
+ * This is an allowlist, not a blacklist: contact fields and unknown nested data
+ * are never forwarded, even if a future discovery adapter adds them.
+ */
+export function buildAgentSectorEvidence(discoveries) {
+  if (!Array.isArray(discoveries)) return [];
+  return discoveries.slice(0, 2).map((discovery) => ({
+    sector: typeof discovery?.sector === "string" ? discovery.sector.slice(0, 80) : "unknown",
+    records: (Array.isArray(discovery?.records) ? discovery.records : []).slice(0, 10).map((record) => ({
+      companyName: typeof record?.companyName === "string" ? record.companyName.slice(0, 200) : null,
+      contactName: typeof record?.contactName === "string" ? record.contactName.slice(0, 120) : null,
+      jobTitle: typeof record?.jobTitle === "string" ? record.jobTitle.slice(0, 120) : null,
+      website: typeof record?.website === "string" ? record.website.slice(0, 2048) : null,
+      contactPageUrl: typeof record?.contactPageUrl === "string" ? record.contactPageUrl.slice(0, 2048) : null,
+      industry: typeof record?.industry === "string" ? record.industry.slice(0, 120) : null,
+      country: typeof record?.country === "string" ? record.country.slice(0, 80) : null,
+      source: typeof record?.source === "string" ? record.source.slice(0, 120) : null,
+      sourceUrl: typeof record?.sourceUrl === "string" ? record.sourceUrl.slice(0, 2048) : null,
+      collectedAt: typeof record?.collectedAt === "string" ? record.collectedAt.slice(0, 40) : null,
+      verifiedAt: typeof record?.verifiedAt === "string" ? record.verifiedAt.slice(0, 40) : null,
+      emailVerified: record?.emailVerified === true,
+      gleifVerified: record?.gleifVerified === true,
+      score: Number.isFinite(record?.score) ? record.score : null,
+      scoreBand: typeof record?.scoreBand === "string" ? record.scoreBand.slice(0, 40) : null,
+      enrichment: sanitizeEnrichmentEvidence(record?.enrichment)
+    }))
+  }));
+}
+
+/**
  * Execute the allowlisted, no-send General Manager comparison command.
  * Each sector and specialist result is checkpointed in D1 so queue retries
  * resume from completed work rather than repeating discovery or model calls.
@@ -289,7 +319,7 @@ export async function executeGeneralManagerCommand(env, commandId) {
     await saveCommandCheckpoint(db, commandId, checkpoint);
   }
 
-  const sectorEvidence = checkpoint.discoveries.map(({ sector, records = [] }) => ({ sector, records }));
+  const sectorEvidence = buildAgentSectorEvidence(checkpoint.discoveries);
   const snapshot = await buildWorkspaceSnapshot(db, owner.organization_id);
   const prior = Object.fromEntries(checkpoint.agentResults.map((item) => [item.agentKey, item.output]));
   for (const agentKey of WORKFLOW_AGENT_KEYS) {
