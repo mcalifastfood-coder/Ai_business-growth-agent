@@ -183,8 +183,8 @@ export async function executeGeneralManagerCommand(env, commandId) {
   ).bind(new Date().toISOString(), new Date().toISOString(), commandId).run();
 
   const sectors = [
-    { key: "staffing_recruitment", industry: "staffing", limit: 30 },
-    { key: "msp_it_services", industry: "information technology", limit: 30 }
+    { key: "staffing_recruitment", industry: "staffing", limit: 10 },
+    { key: "msp_it_services", industry: "information technology", limit: 10 }
   ];
   const discoveries = [];
   for (const sector of sectors) {
