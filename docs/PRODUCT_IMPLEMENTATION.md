@@ -20,17 +20,17 @@ This document describes the implemented multi-tenant SaaS application and separa
 | Inbox reply logging and opt-out suppression | Implemented | Keyword classification; opt-out suppresses immediately and excludes drafts/follow-ups. |
 | Reports and recommendations | Implemented | Computed from tenant rows in a bounded range with definitions in responses. |
 | Plans and usage metering | Implemented | Starter, Pro, Agency with monthly quotas for prospects, campaign drafts, reports, and AI runs. Effective plan uses active Founding 100 entitlement. |
-| Founding 100 payments and invoices | Implemented (manual verification) | $149 one-time / 365 days / first 100 verified companies / no auto-renew via PayPal.Me. Claim → merchant verification → atomic seat assignment + paid invoice; refund/reversal/dispute releases seat and voids invoice. |
+| Founding 100 payments and invoices | Implemented (Polar automatic + manual fallback) | $149 one-time / 365 days / first 100 verified companies / no auto-renew via Polar Checkout. Verified `order.paid` webhook → atomic seat assignment + paid invoice; refund releases seat and voids invoice. Manual claim → operator verification remains available when automatic checkout is unavailable. |
 | Super Admin panel (`/admin`) | Implemented | `ADMIN_API_KEY` only. Overview counts, organizations + plan change, users, payments verify/release, AI usage/errors, pause controls, audit log. |
 | Observability | Implemented | Structured JSON request logs, request ids, error names, latency, per-call AI usage rows; `[observability] enabled = true`. |
 | Account export and deletion | Implemented | Owner delete requires sole active member; workspace data cascade-deleted; audit rows kept without user id. Accounts with payment records cannot self-delete (financial retention) and receive a clear 409 message. |
 | Outbound email sending (outreach) | Implemented (gated) | Resend delivery for approved campaigns with unsubscribe links and `List-Unsubscribe` headers. Requires `EMAIL_PROVIDER=resend`, `EMAIL_API_KEY`, `EMAIL_FROM`, `OUTREACH_ENABLED=true`. Global 100 emails/day ceiling reserved atomically in D1 before delivery. Test allowlist mode holds non-allowlisted recipients. |
 | Monthly self-serve billing | Not enabled | Monthly plan prices are reference limits; only the Founding 100 offer is purchasable. |
-| Automatic PayPal checkout / webhooks | Implemented (live ready) | Founding 100 uses PayPal Orders API v2: `POST /api/billing/paypal/orders` creates a USD 149.00 order bound to the owner workspace, `POST /api/billing/paypal/orders/{orderId}/capture` captures it after an ownership check, and `POST /api/webhooks/paypal` verifies signatures via the official PayPal API, deduplicates events, and handles `PAYMENT.CAPTURE.COMPLETED`, `PAYMENT.CAPTURE.DENIED`, `PAYMENT.CAPTURE.REFUNDED`, and `PAYMENT.CAPTURE.REVERSED`. A seat and 365-day access activate only after a confirmed USD 149.00 capture. Requires `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`, and `PAYPAL_API_BASE=https://api-m.paypal.com` secrets. `GET /api/admin/paypal/status` and `POST /api/admin/paypal/webhook` are admin-key endpoints for readiness checks and idempotent webhook registration. |
-| Autonomous prospect discovery + enrichment | Implemented | Daily scheduler + on-demand `POST /api/agents/prospect-discovery`: Wikidata SPARQL, GLEIF LEI verification, DNS-over-HTTPS MX checks. Website enrichment extracts publicly listed decision-maker names/titles and MX-verified published emails from the company's own pages. No invented contacts; discovered records are review-only (`contact_permitted = 0`). |
+| Automatic Polar checkout / webhooks | Implemented (live ready) | Founding 100 uses Polar Checkout: `POST /api/billing/polar/checkout` creates a USD 149.00 checkout bound to the owner workspace (`external_customer_id` + metadata), and `POST /api/webhooks/polar` verifies Standard Webhooks signatures with `POLAR_WEBHOOK_SECRET`, deduplicates event ids, and handles `order.paid`, `order.refunded`, and paid `order.updated`/`checkout.updated`. A seat and 365-day access activate only after a verified USD 149.00 paid order. Requires `POLAR_API_KEY`, `POLAR_WEBHOOK_SECRET`, and `POLAR_PRODUCT_ID` (optional; looked up if absent). `GET /api/admin/polar/status` and `POST /api/admin/polar/webhook` are admin-key endpoints for readiness checks and idempotent webhook registration. |
+| Autonomous prospect discovery + enrichment | Implemented | Daily scheduler + on-demand `POST /api/agents/prospect-discovery`: Wikidata SPARQL plus configured providers (Google Places, Serper, Apify) for company discovery; QuickEnrich for decision makers and business emails; ZeroBounce for independent mailbox verification; GLEIF LEI verification; DNS-over-HTTPS MX checks. Each provider runs isolated under a daily budget and is metered in `api_usage_events`. Every accepted record keeps provenance (source, URL, license, collection time) and verification evidence. Only ZeroBounce `valid` counts as valid email; MX-only is `unknown`. Lead scoring separates email validity from buying intent. Discovered records are review-only (`contact_permitted = 0`); auto-draft campaign preparation only creates drafts for already-permitted prospects with verified emails and never sends. |
 | Automated inbound email / reply processing | Implemented | `POST /api/webhooks/inbound` verifies Resend/Svix signatures or HMAC-SHA256 (`INBOUND_WEBHOOK_SECRET`/`RESEND_WEBHOOK_SECRET`), deduplicates events, fetches Resend received-email bodies, classifies replies, logs them to the timeline, creates human review tasks, and suppresses opt-outs/bounces/complaints. |
 | Autonomous follow-up sequences | Implemented | Approved-campaign recipients are enrolled; deterministic follow-ups at 72 hours and 7 days are queued only if the initial message was sent and the contact is permitted/not suppressed. Any reply, opt-out, bounce, complaint or suppression stops the sequence. |
-| Provider webhooks / unsubscribe links | Implemented | Resend/Svix + HMAC inbound webhook, PayPal webhook, tokenized public `/unsubscribe` endpoint with suppression. |
+| Provider webhooks / unsubscribe links | Implemented | Resend/Svix + HMAC inbound webhook (replies, bounces, complaints, delivered, deferred, opened, clicked), Polar webhook, tokenized public `/unsubscribe` endpoint with suppression. |
 
 ## Workspace dashboard
 
@@ -53,19 +53,20 @@ Authenticated (session cookie + CSRF on unsafe methods):
 - Account/workspace: `GET /api/me`, `GET/PATCH /api/workspace`, `PATCH /api/workspace/settings`, `POST /api/workspace/automation`, `POST /api/workspace/switch`, `GET /api/workspace/members`, `PATCH /api/workspace/members/:userId`, `GET/POST /api/workspace/invitations`, `POST /api/workspace/invitations/:id/revoke`, `POST /api/invitations/accept`, `POST /api/account/export`, `POST /api/account/delete`
 - Dashboard: `GET /api/overview`, `GET /api/reports`, `GET /api/usage`, `GET /api/integrations`
 - AI: `GET/POST /api/ai/workflows`, `GET /api/ai/workflows/:id`, `POST /api/ai/workflows/:id/resume`, `POST /api/ai/extract`
-- Billing: `GET /api/billing`, `POST /api/billing/payments/claim` (owner only), `POST /api/billing/paypal/orders`, `POST /api/billing/paypal/orders/:id/capture`
+- Billing: `GET /api/billing`, `POST /api/billing/payments/claim` (owner only), `POST /api/billing/polar/checkout`
 - Prospects: `GET/POST /api/leads`, `POST /api/leads/import`, `GET /api/leads/export`, `GET/PATCH/DELETE /api/leads/:id`, `POST /api/leads/:id/notes`, `POST /api/leads/:id/score`, `POST /api/leads/:id/suppress`
 - Tasks: `GET/POST /api/tasks`, `PATCH /api/tasks/:id`, `GET /api/follow-ups`
 - Campaigns: `GET/POST /api/campaigns`, `GET /api/campaigns/:id`, `POST /api/campaigns/:id/submit`, `POST /api/campaigns/:id/approve`, `POST /api/campaigns/:id/pause`, `POST /api/campaigns/:id/resume`
 - Inbox: `GET /api/inbox`, `POST /api/inbox/replies`
-- Discovery and automation: `GET/POST /api/agents/prospect-discovery`, `POST /api/campaigns/:id/send`, `GET /api/sending/quota`, `GET /api/sequences`, `POST /api/sequences/:id/stop`, `POST /api/sequences/process`
-- Webhooks: `POST /api/webhooks/paypal`, `POST /api/webhooks/inbound` (Resend/Svix or HMAC signed), `GET/POST /unsubscribe`
+- Discovery and automation: `GET/POST /api/agents/prospect-discovery`, `GET /api/data-providers`, `POST /api/campaigns/:id/send`, `GET /api/sending/quota`, `GET /api/sequences`, `POST /api/sequences/:id/stop`, `POST /api/sequences/process`
+- Webhooks: `POST /api/webhooks/polar`, `POST /api/webhooks/inbound` (Resend/Svix or HMAC signed), `GET/POST /unsubscribe`
 
 Admin (`ADMIN_API_KEY` via `x-admin-key` or `Authorization: Bearer`):
 
 - `GET /api/admin/overview`, `GET /api/admin/organizations`, `GET /api/admin/users`, `GET /api/admin/audit`
 - `GET/POST /api/admin/controls`, `POST /api/admin/users/:userId/verify-email`
 - `PATCH /api/admin/organizations/:id/plan`, `GET /api/admin/payments`, `POST /api/admin/payments/:id/verify`, `POST /api/admin/payments/:id/release`, `GET /api/admin/ai-usage`
+- `GET /api/admin/dashboard`, `GET /api/admin/dashboard/export`, `POST /api/admin/data-providers/diagnostics`, `GET /api/admin/polar/status`, `POST /api/admin/polar/webhook`
 
 ## Tenant isolation model
 
@@ -88,8 +89,8 @@ Admin (`ADMIN_API_KEY` via `x-admin-key` or `Authorization: Bearer`):
 ## AI, email, and payments modes
 
 - AI: Cloudflare Workers AI through the `AI` binding (`@cf/meta/llama-3.1-8b-instruct-fast` by default). If the binding is missing, AI endpoints return 503 `ai_not_configured` and deterministic rule features (lead scoring, template drafts, reply classification, recommendations) continue to work. See [AI_AGENTS.md](AI_AGENTS.md).
-- Email: `EMAIL_PROVIDER=capture` stores messages in memory for tests; `resend` sends transactional account email only when explicitly configured with `EMAIL_API_KEY` and `EMAIL_FROM`; otherwise status is `not_configured`. No outreach is sent under any configuration.
-- Payments: automatic PayPal Live Orders API v2 create/capture plus signature-verified webhooks for completed/denied/refunded/reversed captures. Only a confirmed completed USD 149.00 capture activates a seat and 365 days. Manual claim remains as a fallback only when automatic checkout is unavailable.
+- Email: `EMAIL_PROVIDER=capture` stores messages in memory for tests; `resend` sends transactional and approved campaign email only when explicitly configured with `EMAIL_API_KEY` and `EMAIL_FROM`; otherwise status is `not_configured`. Outreach requires `OUTREACH_ENABLED=true` and an owner/admin Send action; global ceiling 100 emails/day.
+- Payments: automatic Polar Checkout creation plus signature-verified webhooks for paid/refunded orders. Only a verified paid USD 149.00 order activates a seat and 365 days. Manual claim remains as a fallback only when automatic checkout is unavailable. PayPal is removed.
 
 ## Security controls
 

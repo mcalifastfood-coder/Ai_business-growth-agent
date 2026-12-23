@@ -24,7 +24,7 @@ This document is the operator guide for the AI Business Growth Agent SaaS. No pr
 
 ## Costs and limits (verify in the Cloudflare dashboard before enabling)
 
-No new paid service, subscription, or API key (OpenAI, Gemini, PayPal API, email provider) is required for the implemented code. Potential costs:
+The implemented code uses Cloudflare, Polar (payments), Resend (email) and the configured data providers. Potential costs:
 
 1. **Workers AI** (the only AI engine): Cloudflare includes **10,000 Neurons per day free** on both Free and Paid Workers plans. Above that, Workers AI costs **$0.011 per 1,000 Neurons** and requires the Workers Paid plan. If the free daily allocation is exhausted on the Free plan, model calls fail until the daily reset (00:00 UTC), which surfaces to users as `ai_provider_error`/workflow failure and can be resumed later. Source: https://developers.cloudflare.com/workers-ai/platform/pricing/ — check per-model Neuron prices on the model page.
    - Rough sizing: one six-step workflow makes six model calls. The AI Agents history and `ai_agent_runs` show estimated tokens (`characters / 4`), not billed Neurons; use the Workers AI dashboard for actual Neuron usage. Plan quotas cap customer usage (Starter 100 / Pro 1,000 / Agency 5,000 AI runs per month), but they are per-workspace application limits, not a global Neuron cap.
@@ -32,7 +32,8 @@ No new paid service, subscription, or API key (OpenAI, Gemini, PayPal API, email
 3. **Observability / Workers Logs**: `[observability] enabled = true` uses Cloudflare Workers Logs. Check the current free allowance and retention in the Cloudflare plan before heavy traffic; logs are low-volume JSON lines.
 4. **D1, KV, Durable Objects**: each has free allowances; overage is usage-based on Workers Paid. Check the Cloudflare pricing pages for current numbers. AI usage logs and workflow steps grow with usage; the admin panel shows counts.
 5. **Email delivery** (optional): account verification and password-reset emails require an operator-approved provider. `EMAIL_PROVIDER=resend` needs `EMAIL_API_KEY` and `EMAIL_FROM` (a paid third-party service, owner decision). Without it, account flows still work and report `not_configured`.
-6. **Payments**: PayPal.Me charges the merchant according to the owner's PayPal account terms. No PayPal API credentials are stored or required by this app. No automated charges are made by the app.
+6. **Payments**: Polar charges according to the owner's Polar account terms. No automated charges are made by the app; checkout sessions are created only when a workspace owner clicks Buy Now. The app never stores card details.
+7. **Data providers** (optional, each isolated under a daily budget): Google Places, Serper, Apify, QuickEnrich and ZeroBounce. Usage and cost per provider are recorded in `api_usage_events` and shown on the admin dashboard. Daily limits can be set with `GOOGLE_PLACES_DAILY_LIMIT`, `SERPER_DAILY_LIMIT`, `APIFY_DAILY_LIMIT`, `QUICKENRICH_DAILY_LIMIT`, `ZEROBOUNCE_DAILY_LIMIT`, `EMAIL_DAILY_LIMIT`. Unit prices can be set with `<PROVIDER>_COST_PER_CALL_USD` (Apify: `APIFY_COST_PER_RESULT_USD`, Resend: `EMAIL_COST_PER_SEND_USD`); without overrides, dashboard costs are labelled default estimates, not invoices. A missing provider key disables only that provider.
 
 ## Owner settings and secrets required before launch
 
@@ -47,7 +48,7 @@ Owner actions (cannot be completed by code):
 1. Approve applying migrations `0005_founding_offer_payments.sql` and `0006_ai_workflows.sql` to live D1 after a verified backup.
 2. Approve deploying the Worker (adds the `AI` binding, Observability, AI agents UI, Founding 100 payments, admin payments/AI usage).
 3. Optionally configure an email provider (`EMAIL_PROVIDER=resend`, `EMAIL_API_KEY`, `EMAIL_FROM`) and `wrangler secret put` values for real verification/reset emails.
-4. After deploy, verify the PayPal.Me link and merchant account, and run one manual verification end-to-end with a real or refunded transaction.
+4. After deploy, verify the Polar product/checkout configuration and webhook status, then run one end-to-end checkout with a real or refunded transaction. Never run bulk real campaigns.
 5. Confirm Cloudflare plan/billing before usage exceeds the free Workers AI allocation.
 
 ## Backup and restore procedure
@@ -88,8 +89,8 @@ If the D1 migrations table on the live database records `0004_founding_offer_pay
 
 ## Post-deploy live verification checklist
 
-1. `GET /api/health` → `ok: true`, `integrations.ai: "configured"`, `integrations.aiModel` set, `payments: "paypal_live_automatic"` (with `paypalMode: "live"` and `liveChargesEnabled: true` when PayPal Live secrets and the webhook ID are configured), `durableAgent: "configured"`, `version: "0.4.0"`.
-2. Anonymous `GET /app` → 303 to `/login`; `/admin` loads; `/pricing` shows USD 149, 365 days, first 100, no auto-renew, and the PayPal.Me link.
+1. `GET /api/health` → `ok: true`, `integrations.ai: "configured"`, `integrations.aiModel` set, `payments: "polar_live_automatic"` (with `polarMode: "live"` and `liveChargesEnabled: true` when Polar Live credentials and webhook secret are configured), `durableAgent: "configured"`.
+2. Anonymous `GET /app` → 303 to `/login`; `/admin` loads; `/pricing` shows USD 149, 365 days, first 100, no auto-renew, and Polar Checkout.
 3. Sign up a temporary account (email capture is not active in production, so verification email reports `not_configured` unless an email provider is set; an admin can mark the test email verified).
 4. Open **AI Agents**, run a small workflow → six steps complete using Workers AI; open the results; check `/admin` → AI usage for runs, latency, estimated tokens, and model.
 5. Extraction preview: paste short text, verify usable/invalid records, import one usable record with a lawful basis; confirm it appears under Leads with contact permission not granted and provenance saved.
