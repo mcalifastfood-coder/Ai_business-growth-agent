@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { handleGithubCommand, liveProviderReadiness } from "../src/general-manager.js";
+import { extractBearerToken, handleGithubCommand, liveProviderReadiness } from "../src/general-manager.js";
 
 const source = await readFile(new URL("../src/general-manager.js", import.meta.url), "utf8");
 const workflow = await readFile(new URL("../.github/workflows/scaleflow-general-manager.yml", import.meta.url), "utf8");
@@ -92,4 +92,11 @@ test("provider readiness reveals configured names only and never activates unimp
   }
   assert.equal(status.providers.zeroBounce.approvalGranted, false);
   assert.doesNotMatch(JSON.stringify(status), /present/);
+});
+
+
+test("Bearer token extraction accepts standard authorization headers", () => {
+  assert.equal(extractBearerToken("Bearer eyJhbGciOiJSUzI1NiJ9.signature"), "eyJhbGciOiJSUzI1NiJ9.signature");
+  assert.equal(extractBearerToken("bearer token-value"), "token-value");
+  assert.equal(extractBearerToken(null), "");
 });
