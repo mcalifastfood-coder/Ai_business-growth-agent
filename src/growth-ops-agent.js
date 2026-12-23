@@ -252,12 +252,12 @@ export class GrowthOpsAgent extends Agent {
         }
         const taskId = this.createTaskRun("platform", "general_manager.command");
         try {
-          await this.queue("runGeneralManagerCommand", {
+          const queueId = await this.queue("runGeneralManagerCommand", {
             taskId,
             commandId: command.id,
             command: "compare_us_staffing_msp"
           }, { retry: QUEUE_RETRY });
-          this.sql`UPDATE growth_task_runs SET queue_id = ${null} WHERE task_id = ${taskId}`;
+          this.sql`UPDATE growth_task_runs SET queue_id = ${queueId} WHERE task_id = ${taskId}`;
           queued += 1;
         } catch {
           // Keep the command recoverable; its updated_at timestamp applies a
