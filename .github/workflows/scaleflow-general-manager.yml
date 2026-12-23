@@ -1,0 +1,49 @@
+name: SCALEFLOW General Manager command
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  dispatch:
+    if: >-
+      github.event.issue.number == 7 &&
+      github.event.comment.body == '!scaleflow compare-us' &&
+      github.event.sender.id == fromJSON(secrets.SCALEFLOW_OWNER_GITHUB_ID)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sign and dispatch the allowlisted command
+        env:
+          COMMAND_HMAC_KEY: ${{ secrets.SCALEFLOW_COMMAND_HMAC }}
+          OWNER_ID: ${{ secrets.SCALEFLOW_OWNER_GITHUB_ID }}
+          EVENT_JSON: ${{ toJSON(github.event) }}
+          COMMAND_URL: https://ai-business-growth-agent.mcali-fastfood1.workers.dev/api/github/commands
+        run: |
+          node --input-type=module <<'NODE'
+          import { createHmac } from 'node:crypto';
+          const event = JSON.parse(process.env.EVENT_JSON);
+          if (!process.env.COMMAND_HMAC_KEY || process.env.COMMAND_HMAC_KEY.length < 32) {
+            throw new Error('SCALEFLOW_COMMAND_HMAC must be configured (32+ characters).');
+          }
+          if (!/^\\d{1,24}$/.test(process.env.OWNER_ID || '') ||
+              String(event.sender?.id) !== process.env.OWNER_ID ||
+              event.repository?.full_name !== 'mcalifastfood-coder/Ai_business-growth-agent' ||
+              event.issue?.number !== 7 ||
+              event.comment?.body?.trim() !== '!scaleflow compare-us') {
+            throw new Error('Command did not pass the workflow allowlist.');
+          }
+          const body = JSON.stringify(event);
+          const signature = createHmac('sha256', process.env.COMMAND_HMAC_KEY).update(body).digest('hex');
+          const response = await fetch(process.env.COMMAND_URL, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-scaleflow-signature': 'sha256=' + signature },
+            body
+          });
+          const result = await response.text();
+          process.stdout.write(result.slice(0, 2000) + '\\n');
+          if (!response.ok) throw new Error('Worker command ingress returned HTTP ' + response.status);
+          NODE
