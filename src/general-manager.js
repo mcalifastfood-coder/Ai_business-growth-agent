@@ -8,6 +8,7 @@ const OWNER_GITHUB_ID = "371616578";
 const OIDC_AUDIENCE = "scaleflow-general-manager";
 const WORKFLOW_REF = REPOSITORY + "/.github/workflows/scaleflow-general-manager.yml@refs/heads/main";
 const COMMAND_NAME = "compare_us_staffing_msp";
+const MAX_AGE_MS = 15 * 60 * 1000;
 
 function decodeBase64Url(value) {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
@@ -97,6 +98,33 @@ export async function handleGithubCommand(request, env) {
     ).bind(new Date().toISOString(), commandId).run();
     return Response.json({ ok: false, error: "queue_unavailable", commandId }, { status: 503 });
   }
+}
+
+export async function handleGithubCommandStatus(request, env, commandId) {
+  if (request.method !== "GET") return Response.json({ ok: false, error: "method_not_allowed" }, { status: 405 });
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const claims = await verifyGithubOidc(token);
+  if (!claims || !/^[0-9]{1,24}$/.test(String(commandId || ""))) {
+    return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  }
+  const row = await env.DB.prepare(
+    "SELECT id, status, result_json, error_code, created_at, updated_at, completed_at FROM general_manager_commands WHERE id = ? AND repository = ? AND issue_number = ? AND actor_id = ? LIMIT 1"
+  ).bind(commandId, REPOSITORY, ISSUE_NUMBER, OWNER_GITHUB_ID).first();
+  if (!row) return Response.json({ ok: false, error: "not_found" }, { status: 404 });
+  let result = null;
+  if (row.result_json) {
+    try { result = JSON.parse(row.result_json); } catch { result = null; }
+  }
+  return Response.json({
+    ok: true,
+    commandId: row.id,
+    status: row.status,
+    errorCode: row.error_code,
+    result,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    completedAt: row.completed_at
+  }, { headers: { "cache-control": "no-store" } });
 }
 
 /**
