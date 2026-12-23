@@ -80,3 +80,12 @@ The feature branch `feature/scaleflow-general-manager` adds one platform-level G
 - The owner workspace ID in `wrangler.toml` was read from the existing D1 user/workspace relationship for the platform owner account; do not copy it into public logs or customer-facing data.
 
 **Important limits:** the first implementation currently reuses the existing Wikidata discovery adapter and the existing website/email-verification enrichment path. It does not yet integrate the newly mentioned Google Places, Serper, Apify, QuickEnrich, or ZeroBounce credentials into this manager path. Those integrations must be validated and cost-gated separately before claiming that all configured live providers are used. The six AI agents currently provide analysis and drafting outputs; this first command does not yet authorize or execute external sales actions.
+
+
+### Live data provider readiness and cost/compliance gates
+
+The Worker currently has the following secret bindings configured (names only were checked; secret values were never read or printed): `GOOGLE_PLACES_API_KEY`, `SERPER_API_KEY`, `QUICKENRICH_API_KEY`, `APIFY_API_TOKEN`, and `ZEROBOUNCE_API_KEY`. Their presence does not mean that the current discovery path uses them. The first General Manager comparison still uses the existing free Wikidata/GLEIF/DNS/official-website path.
+
+The General Manager now reports provider readiness as separate fields: `configured`, `approvalGranted`, `integrationImplemented`, and `active`. All five adapters remain inactive until their integration is implemented and reviewed. Paid calls must also be explicitly enabled and approved; no provider credits or Google billing calls are consumed by the current command. Apify additionally requires a reviewed actor ID and explicit actor-cost approval.
+
+**ZeroBounce restriction:** its current official documentation says external use within a third-party product/platform/service requires prior approval and may be subject to additional commercial requirements. Do not enable ZeroBounce for customer data in this multi-tenant SaaS until the owner has obtained and recorded that approval. Internal-only testing is a separate use case and must still be reviewed against the applicable agreement.
