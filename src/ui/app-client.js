@@ -896,20 +896,29 @@ export const APP_JS = String.raw`
   };
 
   views.agents = async function (view) {
-    var data = await api("/api/ai/workflows");
+    var results = await Promise.all([api("/api/ai/workflows"), api("/api/ai/manager/commands")]);
+    var data = results[0];
+    var managerList = (results[1] && results[1].commands) || [];
     var ai = data.ai || {};
     var list = data.workflows || [];
     var banner = ai.configured
-      ? '<div class="alert alert-ok">Workers AI is connected (' + esc(ai.model) + '). Each workflow runs six agents in order: market analysis, prospect discovery, data extraction, growth strategy, campaign copy, and follow-up planning. Current plan: ' + esc(data.plan.key) + ' (' + esc(data.plan.source) + ').</div>'
+      ? '<div class="alert alert-ok">Workers AI is connected (' + esc(ai.model) + '). The General Manager receives your command, assigns all six specialist agents (market analysis, prospect discovery, data extraction, growth strategy, campaign copy, follow-up planning), then collects their results here. Results are advisory; no message is sent. Current plan: ' + esc(data.plan.key) + ' (' + esc(data.plan.source) + ').</div>'
       : '<div class="alert alert-warn">The Workers AI binding is not available on this deployment yet. Agent runs need the AI binding to be deployed by the owner.</div>';
+    var managerRows = managerList.length ? '<div class="table-wrap"><table><thead><tr><th>Created</th><th>Command</th><th>Status</th><th>Agents</th><th></th></tr></thead><tbody>' + managerList.map(function (m) {
+      return '<tr><td>' + esc(fmtDate(m.createdAt)) + '</td><td>' + esc(m.command) + '</td><td>' + statusBadge(m.status) + '</td><td>' + m.agentsCompleted + ' / ' + m.agentsTotal + '</td><td><button class="btn btn-secondary btn-small" type="button" data-gm-open="' + esc(m.id) + '">Open</button></td></tr>';
+    }).join('') + '</tbody></table></div>' : '<p class="muted">No General Manager commands yet.</p>';
     var rows = list.length ? '<div class="table-wrap"><table><thead><tr><th>Created</th><th>Goal</th><th>Status</th><th>Progress</th><th></th></tr></thead><tbody>' + list.map(function (w) {
       return '<tr><td>' + esc(fmtDate(w.createdAt)) + '</td><td>' + esc(w.goal) + '</td><td>' + statusBadge(w.status) + '</td><td>' + w.completedSteps + ' / ' + w.totalSteps + '</td><td><button class="btn btn-secondary btn-small" type="button" data-ai-open="' + esc(w.id) + '">Open</button></td></tr>';
     }).join('') + '</tbody></table></div>' : '<p class="muted">No workflows yet.</p>';
-    view.innerHTML = '<div class="page-head"><div><h1>AI Agents</h1><p>Six specialized agents on Cloudflare Workers AI, coordinated as a durable workflow. Results are advisory; no message is sent.</p></div></div>' + banner +
+    view.innerHTML = '<div class="page-head"><div><h1>General Manager and AI Agents</h1><p>The General Manager leads six specialized agents on Cloudflare Workers AI. Commands are tracked from planning to results; no message is sent.</p></div></div>' + banner +
       '<div id="ai-msg"></div>' +
-      '<div class="grid grid-2" style="margin-bottom:16px">' +
-      '<section class="panel"><h3>Start a growth workflow</h3><form id="ai-workflow-form"><div class="field"><label for="ai-goal">Business goal</label><textarea id="ai-goal" maxlength="1000" required placeholder="Example: Find B2B dental clinics in Australia that need a new patient-booking offer and draft a first campaign."></textarea><span class="hint">5 to 1000 characters. The workflow uses your workspace profile, real pipeline counts, and up to five eligible prospects. It consumes 6 AI runs from your monthly plan.</span></div><button class="btn" type="submit"' + (ai.configured ? '' : ' disabled') + '>Run AI workflow</button></form></section>' +
-      '<section class="panel"><h3>Data extraction preview</h3><p class="muted small">Paste notes from a lawful source. The extraction agent structures records; the server validates each field. Nothing is saved to Leads until you confirm an import with a lawful basis and contact permission.</p><form id="ai-extract-form"><div class="field"><label for="ai-raw">Source text</label><textarea id="ai-raw" maxlength="8000" required placeholder="Paste company notes, directory text, or a lawful research excerpt..."></textarea></div><div class="field"><label for="ai-source">Default source name</label><input id="ai-source" maxlength="200" placeholder="Example: Public business directory"></div><div class="field"><label for="ai-source-url">Source URL</label><input id="ai-source-url" type="url" placeholder="https://..."></div><div class="field"><label for="ai-lawful">Lawful basis (needed to import usable records)</label><input id="ai-lawful" maxlength="300" placeholder="Example: Publicly published business contact information"></div><button class="btn btn-secondary" type="submit"' + (ai.configured ? '' : ' disabled') + '>Extract and validate</button></form><div id="ai-extract-result" style="margin-top:10px"></div></section></div>' +
+      '<section class="panel" style="margin-bottom:16px"><h3>Send a command to the General Manager</h3><form id="gm-command-form"><div class="field"><label for="gm-command">Command</label><textarea id="gm-command" maxlength="1000" required placeholder="Example: Research dental clinics in Australia, prepare a review-only campaign, and tell me what to review first."></textarea><span class="hint">5 to 1000 characters. The General Manager plans the command and assigns the six agents. It consumes 7 AI runs from your monthly plan (1 manager plan + 6 agent steps). You can pause, resume, or cancel commands at any time.</span></div><button class="btn" type="submit"' + (ai.configured ? '' : ' disabled') + '>Send command</button></form></section>' +
+      '<section class="panel"><h3>General Manager commands</h3>' + managerRows + '</section>' +
+      '<section id="gm-detail" style="margin-top:16px"></section>' +
+      '<section class="panel" style="margin-top:16px"><h3>Direct growth workflow</h3><form id="ai-workflow-form"><div class="field"><label for="ai-goal">Business goal</label><textarea id="ai-goal" maxlength="1000" required placeholder="Example: Find B2B dental clinics in Australia that need a new patient-booking offer and draft a first campaign."></textarea><span class="hint">5 to 1000 characters. Runs the six agents directly without a General Manager plan. It consumes 6 AI runs from your monthly plan.</span></div><button class="btn btn-secondary" type="submit"' + (ai.configured ? '' : ' disabled') + '>Run AI workflow</button></form></section>' +
+      '<div class="grid grid-2" style="margin:16px 0">' +
+      '<section class="panel"><h3>Data extraction preview</h3><p class="muted small">Paste notes from a lawful source. The extraction agent structures records; the server validates each field. Nothing is saved to Leads until you confirm an import with a lawful basis and contact permission.</p><form id="ai-extract-form"><div class="field"><label for="ai-raw">Source text</label><textarea id="ai-raw" maxlength="8000" required placeholder="Paste company notes, directory text, or a lawful research excerpt..."></textarea></div><div class="field"><label for="ai-source">Default source name</label><input id="ai-source" maxlength="200" placeholder="Example: Public business directory"></div><div class="field"><label for="ai-source-url">Source URL</label><input id="ai-source-url" type="url" placeholder="https://..."></div><div class="field"><label for="ai-lawful">Lawful basis (needed to import usable records)</label><input id="ai-lawful" maxlength="300" placeholder="Example: Publicly published business contact information"></div><button class="btn btn-secondary" type="submit"' + (ai.configured ? '' : ' disabled') + '>Extract and validate</button></form><div id="ai-extract-result" style="margin-top:10px"></div></section>' +
+      '<section class="panel"><h3>Recent commands and workflows</h3><p class="muted small">Every command and workflow is saved in D1. Open a row to see each agent result, or pause, resume, and cancel running work.</p></section></div>' +
       '<section class="panel"><h3>Workflow history</h3>' + rows + '</section>' +
       '<section id="ai-detail" style="margin-top:16px"></section>';
     var lastExtract = null;
@@ -920,8 +929,11 @@ export const APP_JS = String.raw`
       try {
         var detail = await api("/api/ai/workflows/" + encodeURIComponent(workflowId));
         var wf = detail.workflow;
-        var resume = (wf.status === "failed" || wf.status === "queued" || wf.status === "running") && ai.configured ? '<button class="btn btn-secondary btn-small" type="button" id="ai-resume-btn" data-ai-resume="' + esc(wf.id) + '">Resume workflow</button>' : '';
-        box.innerHTML = '<section class="panel"><div class="row-between"><h3>' + esc(wf.goal) + '</h3><div>' + statusBadge(wf.status) + ' ' + resume + '</div></div><p class="muted small">Workflow ' + esc(wf.id) + ' &middot; created ' + esc(fmtDate(wf.createdAt)) + ' &middot; ' + wf.currentStep + ' / ' + wf.totalSteps + ' steps' + (wf.errorCode ? ' &middot; error: ' + esc(wf.errorCode) : '') + '</p>' +
+        var controls = '';
+        if (ai.configured && (wf.status === "failed" || wf.status === "queued" || wf.status === "running" || wf.status === "paused")) controls += '<button class="btn btn-secondary btn-small" type="button" id="ai-resume-btn" data-ai-resume="' + esc(wf.id) + '">Resume workflow</button> ';
+        if (wf.status === "queued" || wf.status === "running") controls += '<button class="btn btn-secondary btn-small" type="button" id="ai-pause-btn" data-ai-pause="' + esc(wf.id) + '">Pause</button> ';
+        if (wf.status === "queued" || wf.status === "running" || wf.status === "failed" || wf.status === "paused") controls += '<button class="btn btn-secondary btn-small" type="button" id="ai-cancel-btn" data-ai-cancel="' + esc(wf.id) + '">Cancel</button>';
+        box.innerHTML = '<section class="panel"><div class="row-between"><h3>' + esc(wf.goal) + '</h3><div>' + statusBadge(wf.status) + ' ' + controls + '</div></div><p class="muted small">Workflow ' + esc(wf.id) + ' &middot; created ' + esc(fmtDate(wf.createdAt)) + ' &middot; ' + wf.currentStep + ' / ' + wf.totalSteps + ' steps' + (wf.errorCode ? ' &middot; error: ' + esc(wf.errorCode) : '') + '</p>' +
           detail.steps.map(function (s) {
             var out = s.output ? '<pre class="code-box" style="white-space:pre-wrap;max-height:280px;overflow:auto;margin-top:8px">' + esc(JSON.stringify(s.output, null, 2)) + '</pre>' : '';
             return '<div class="panel" style="margin-top:10px"><div class="row-between"><strong>' + esc((s.stepIndex + 1) + '. ' + s.title) + '</strong>' + statusBadge(s.status) + '</div>' + (s.errorCode ? '<p class="muted small">Error code: ' + esc(s.errorCode) + '</p>' : '') + out + '</div>';
@@ -932,13 +944,83 @@ export const APP_JS = String.raw`
             resumeBtn.disabled = true;
             var res = await api("/api/ai/workflows/" + encodeURIComponent(workflowId) + "/resume", { method: "POST", body: {} });
             state.aiMessage = { text: "Workflow resumed (" + res.execution + ").", kind: "ok" };
+            state.lastAiWorkflow = workflowId;
             await views.agents(view);
           } catch (err) { showMessage("ai-msg", err.message, "error"); resumeBtn.disabled = false; }
         });
+        var pauseBtn = byId("ai-pause-btn");
+        if (pauseBtn) pauseBtn.addEventListener("click", async function () {
+          try {
+            pauseBtn.disabled = true;
+            await api("/api/ai/workflows/" + encodeURIComponent(workflowId) + "/pause", { method: "POST", body: {} });
+            state.aiMessage = { text: "Workflow paused.", kind: "ok" };
+            state.lastAiWorkflow = workflowId;
+            await views.agents(view);
+          } catch (err) { showMessage("ai-msg", err.message, "error"); pauseBtn.disabled = false; }
+        });
+        var cancelBtn = byId("ai-cancel-btn");
+        if (cancelBtn) cancelBtn.addEventListener("click", async function () {
+          try {
+            cancelBtn.disabled = true;
+            await api("/api/ai/workflows/" + encodeURIComponent(workflowId) + "/cancel", { method: "POST", body: {} });
+            state.aiMessage = { text: "Workflow cancelled. It cannot be resumed.", kind: "ok" };
+            state.lastAiWorkflow = workflowId;
+            await views.agents(view);
+          } catch (err) { showMessage("ai-msg", err.message, "error"); cancelBtn.disabled = false; }
+        });
+      } catch (err) { box.innerHTML = '<div class="alert alert-danger">' + esc(err.message) + '</div>'; }
+    }
+    async function loadManagerDetail(managerId) {
+      var box = byId("gm-detail");
+      if (!box) return;
+      box.innerHTML = '<p class="muted">Loading General Manager command…</p>';
+      try {
+        var detail = await api("/api/ai/manager/commands/" + encodeURIComponent(managerId));
+        var m = detail.manager || {};
+        var wf2 = detail.workflow || {};
+        var controls = '';
+        if (m.status === "queued" || m.status === "running") controls += '<button class="btn btn-secondary btn-small" type="button" id="gm-pause-btn">Pause</button> ';
+        if (ai.configured && (m.status === "paused" || m.status === "failed")) controls += '<button class="btn btn-secondary btn-small" type="button" id="gm-resume-btn">Resume</button> ';
+        if (m.status !== "completed" && m.status !== "cancelled") controls += '<button class="btn btn-secondary btn-small" type="button" id="gm-cancel-btn">Cancel</button>';
+        var plan = m.plan || {};
+        var planHtml = plan.command_summary ? '<div class="panel" style="margin-top:10px"><strong>Plan</strong><p>' + esc(plan.command_summary) + '</p>' + (plan.assignments || []).map(function (a) { return '<p class="muted small"><strong>' + esc(a.agent_key) + ':</strong> ' + esc(a.instruction) + '</p>'; }).join('') + '</div>' : '';
+        var stepsHtml = (detail.steps || []).map(function (s) {
+          var out = s.output ? '<pre class="code-box" style="white-space:pre-wrap;max-height:240px;overflow:auto;margin-top:8px">' + esc(JSON.stringify(s.output, null, 2)) + '</pre>' : '';
+          return '<div class="panel" style="margin-top:10px"><div class="row-between"><strong>' + esc((s.stepIndex + 1) + '. ' + s.title) + '</strong>' + statusBadge(s.status) + '</div>' + out + '</div>';
+        }).join('');
+        box.innerHTML = '<section class="panel"><div class="row-between"><h3>General Manager: ' + esc(m.command || '') + '</h3><div>' + statusBadge(m.status) + ' ' + controls + '</div></div><p class="muted small">Command ' + esc(m.id) + ' &middot; created ' + esc(fmtDate(m.createdAt)) + (m.completedAt ? ' &middot; completed ' + esc(fmtDate(m.completedAt)) : '') + (m.errorCode ? ' &middot; error: ' + esc(m.errorCode) : '') + (wf2.totalSteps ? ' &middot; agents ' + (wf2.currentStep || 0) + ' / ' + wf2.totalSteps : '') + '</p>' + planHtml + stepsHtml + '</section>';
+        async function managerAction(action) {
+          try {
+            var res = await api("/api/ai/manager/commands/" + encodeURIComponent(managerId) + "/" + action, { method: "POST", body: {} });
+            state.aiMessage = { text: "Command " + action + "d.", kind: "ok" };
+            state.lastAiManager = managerId;
+            await views.agents(view);
+          } catch (err) { showMessage("ai-msg", err.message, "error"); }
+        }
+        var gmPause = byId("gm-pause-btn");
+        if (gmPause) gmPause.addEventListener("click", function () { managerAction("pause"); });
+        var gmResume = byId("gm-resume-btn");
+        if (gmResume) gmResume.addEventListener("click", function () { managerAction("resume"); });
+        var gmCancel = byId("gm-cancel-btn");
+        if (gmCancel) gmCancel.addEventListener("click", function () { managerAction("cancel"); });
       } catch (err) { box.innerHTML = '<div class="alert alert-danger">' + esc(err.message) + '</div>'; }
     }
     var openButtons = view.querySelectorAll("[data-ai-open]");
     for (var i = 0; i < openButtons.length; i++) openButtons[i].addEventListener("click", function (ev) { loadDetail(ev.currentTarget.getAttribute("data-ai-open")); });
+    var gmOpenButtons = view.querySelectorAll("[data-gm-open]");
+    for (var j = 0; j < gmOpenButtons.length; j++) gmOpenButtons[j].addEventListener("click", function (ev) { loadManagerDetail(ev.currentTarget.getAttribute("data-gm-open")); });
+    byId("gm-command-form").addEventListener("submit", async function (ev) {
+      ev.preventDefault();
+      var button = ev.currentTarget.querySelector("button[type=submit]");
+      button.disabled = true;
+      showMessage("ai-msg", "The General Manager is planning the command and assigning the six agents. This can take up to a minute.", "warn");
+      try {
+        var res = await api("/api/ai/manager/commands", { method: "POST", body: { command: byId("gm-command").value } });
+        state.aiMessage = { text: res.execution === "durable_agent" ? "Command queued on the durable General Manager workflow." : (res.manager.status === "completed" ? "General Manager completed the command with six agent results." : "Command finished with status: " + res.manager.status + (res.manager.errorCode ? " (" + res.manager.errorCode + ")" : "")), kind: "ok" };
+        state.lastAiManager = res.manager.id;
+        await views.agents(view);
+      } catch (err) { showMessage("ai-msg", err.message, "error"); button.disabled = false; }
+    });
     byId("ai-workflow-form").addEventListener("submit", async function (ev) {
       ev.preventDefault();
       var button = ev.currentTarget.querySelector("button[type=submit]");
@@ -982,6 +1064,7 @@ export const APP_JS = String.raw`
       } catch (err) { out.innerHTML = '<div class="alert alert-danger">' + esc(err.message) + '</div>'; }
     });
     if (state.aiMessage) { showMessage("ai-msg", state.aiMessage.text, state.aiMessage.kind); state.aiMessage = null; }
+    if (state.lastAiManager) { var wantedManager = state.lastAiManager; state.lastAiManager = null; loadManagerDetail(wantedManager); }
     if (state.lastAiWorkflow) { var wanted = state.lastAiWorkflow; state.lastAiWorkflow = null; loadDetail(wanted); }
   };
 

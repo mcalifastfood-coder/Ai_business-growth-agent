@@ -4,6 +4,21 @@
  * agent system prompt. No network access is performed.
  */
 export const DEFAULT_AGENT_OUTPUTS = {
+  general_manager: {
+    command_summary: "Plan a focused growth push with the six specialist agents.",
+    priority: "normal",
+    assignments: [
+      { agent_key: "market_analyst", instruction: "Summarize the market and risks." },
+      { agent_key: "prospect_discovery", instruction: "Define the ideal customer profile and lawful queries." },
+      { agent_key: "data_extraction", instruction: "Extract and validate supplied records." },
+      { agent_key: "growth_strategy", instruction: "Propose positioning and weekly plan." },
+      { agent_key: "campaign_copywriter", instruction: "Draft one review-only campaign template." },
+      { agent_key: "followup_analyst", instruction: "Recommend follow-up priorities." }
+    ],
+    success_metrics: ["Qualified review-ready prospects"],
+    risks: ["No outreach until human approval"],
+    next_review: "After the six agents finish"
+  },
   market_analyst: {
     summary: "B2B service firms in the supplied market need clearer outreach evidence.",
     market_trends: ["Buyers expect shorter, specific messages"],

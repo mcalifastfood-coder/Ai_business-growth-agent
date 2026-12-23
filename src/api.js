@@ -121,10 +121,24 @@ async function route(request, env, url, method, path) {
   // ---- AI agents and durable workflows (Cloudflare Workers AI + Agents SDK) ----
   if (method === "POST" && path === "/api/ai/workflows") return aiHandlers.handleAiWorkflowCreate(request, env);
   if (method === "GET" && path === "/api/ai/workflows") return aiHandlers.handleAiWorkflowsList(request, env);
+  const aiPauseId = matchId(path, /^\/api\/ai\/workflows\/([^/]+)\/pause$/);
+  if (method === "POST" && aiPauseId !== null) return aiHandlers.handleAiWorkflowPause(request, env, aiPauseId);
+  const aiCancelId = matchId(path, /^\/api\/ai\/workflows\/([^/]+)\/cancel$/);
+  if (method === "POST" && aiCancelId !== null) return aiHandlers.handleAiWorkflowCancel(request, env, aiCancelId);
   const aiResumeId = matchId(path, /^\/api\/ai\/workflows\/([^/]+)\/resume$/);
   if (method === "POST" && aiResumeId !== null) return aiHandlers.handleAiWorkflowResume(request, env, aiResumeId);
   const aiWorkflowId = matchId(path, /^\/api\/ai\/workflows\/([^/]+)$/);
   if (method === "GET" && aiWorkflowId !== null) return aiHandlers.handleAiWorkflowDetail(request, env, aiWorkflowId);
+  if (method === "POST" && path === "/api/ai/manager/commands") return aiHandlers.handleManagerCommandCreate(request, env);
+  if (method === "GET" && path === "/api/ai/manager/commands") return aiHandlers.handleManagerCommandList(request, env);
+  const managerPauseId = matchId(path, /^\/api\/ai\/manager\/commands\/([^/]+)\/pause$/);
+  if (method === "POST" && managerPauseId !== null) return aiHandlers.handleManagerCommandPause(request, env, managerPauseId);
+  const managerResumeId = matchId(path, /^\/api\/ai\/manager\/commands\/([^/]+)\/resume$/);
+  if (method === "POST" && managerResumeId !== null) return aiHandlers.handleManagerCommandResume(request, env, managerResumeId);
+  const managerCancelId = matchId(path, /^\/api\/ai\/manager\/commands\/([^/]+)\/cancel$/);
+  if (method === "POST" && managerCancelId !== null) return aiHandlers.handleManagerCommandCancel(request, env, managerCancelId);
+  const managerId = matchId(path, /^\/api\/ai\/manager\/commands\/([^/]+)$/);
+  if (method === "GET" && managerId !== null) return aiHandlers.handleManagerCommandDetail(request, env, managerId);
   if (method === "POST" && path === "/api/ai/extract") return aiHandlers.handleAiExtractionPreview(request, env);
 
   // ---- Billing: Founding 100 offer, payment claims, invoices ----

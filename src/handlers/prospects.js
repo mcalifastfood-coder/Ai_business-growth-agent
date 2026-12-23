@@ -1019,6 +1019,29 @@ export async function handleOverview(request, env, url) {
   } catch {
     recommendations = [];
   }
+  let manager = { latest: null, counts: [] };
+  try {
+    const [latestManager, managerCounts] = await Promise.all([
+      env.DB.prepare("SELECT id, command, status, workflow_id, plan_json, result_json, error_code, created_at, completed_at FROM manager_commands WHERE organization_id = ? ORDER BY created_at DESC LIMIT 1").bind(orgId).first(),
+      env.DB.prepare("SELECT status, COUNT(*) AS total FROM manager_commands WHERE organization_id = ? GROUP BY status").bind(orgId).all()
+    ]);
+    const parseJson = (value) => { try { return value ? JSON.parse(value) : null; } catch { return null; } };
+    manager = {
+      latest: latestManager ? {
+        id: latestManager.id,
+        command: latestManager.command,
+        status: latestManager.status,
+        workflowId: latestManager.workflow_id ?? null,
+        errorCode: latestManager.error_code ?? null,
+        planSummary: parseJson(latestManager.plan_json)?.command_summary ?? null,
+        agentsCompleted: parseJson(latestManager.result_json)?.agentsCompleted ?? 0,
+        agentsTotal: parseJson(latestManager.result_json)?.agentsTotal ?? 6,
+        createdAt: latestManager.created_at,
+        completedAt: latestManager.completed_at ?? null
+      } : null,
+      counts: (managerCounts?.results ?? []).map((row) => ({ status: row.status, total: Number(row.total ?? 0) }))
+    };
+  } catch { /* manager_commands table arrives with migration 0012 */ }
   return json({
     metrics: {
       prospectsTotal: Number(totals?.total ?? 0),
@@ -1040,6 +1063,7 @@ export async function handleOverview(request, env, url) {
     },
     recentActivity: (recentResult?.results ?? []).map((row) => ({ id: row.id, type: row.type, detail: row.detail, createdAt: row.createdAt })),
     dashboard,
+    manager,
     recommendations,
     automationPaused: flags.outreachPaused || !flags.available || Number(settings.automation_paused) === 1,
     platformOutreachPaused: flags.outreachPaused || !flags.available,

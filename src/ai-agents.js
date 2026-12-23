@@ -155,7 +155,10 @@ const COMMON_RULES = (key) => [
 ].join("\n");
 
 function factsBlock(input) {
-  return "Business goal:\n" + text(input?.goal, 1000) + "\n\nWorkspace facts (JSON, real tenant data only):\n" + JSON.stringify(input?.snapshot ?? {});
+  const plan = input?.managerPlan
+    ? "\n\nGeneral Manager plan (JSON):\n" + JSON.stringify(input.managerPlan).slice(0, 4000)
+    : "";
+  return "Business goal:\n" + text(input?.goal, 1000) + "\n\nWorkspace facts (JSON, real tenant data only):\n" + JSON.stringify(input?.snapshot ?? {}) + plan;
 }
 
 function priorBlock(input, keys) {
@@ -165,7 +168,42 @@ function priorBlock(input, keys) {
   return Object.keys(subset).length ? "\n\nEarlier agent results (JSON):\n" + JSON.stringify(subset) : "";
 }
 
+const WORKFLOW_AGENT_KEYS_FOR_MANAGER = Object.freeze([
+  "market_analyst", "prospect_discovery", "data_extraction",
+  "growth_strategy", "campaign_copywriter", "followup_analyst"
+]);
+
 export const AGENT_DEFINITIONS = Object.freeze({
+  general_manager: {
+    key: "general_manager",
+    title: "General Manager command planning and result review",
+    system: COMMON_RULES("general_manager") + "\nYou are the General Manager who leads six specialist agents: market_analyst, prospect_discovery, data_extraction, growth_strategy, campaign_copywriter, followup_analyst. Turn the user command into a clear plan and assign one concrete objective to every one of the six agents. Return JSON keys: command_summary (string), priority (one of high, normal, low), assignments (array of exactly six objects {agent_key, instruction}), success_metrics (array of strings), risks (array of strings), next_review (string). Never claim any email was sent or any charge was made.",
+    userPrompt(input) { return factsBlock(input); },
+    validate(raw) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new AiAgentError("ai_invalid_output", "The AI response must be a JSON object.");
+      const commandSummary = requiredText(raw, "command_summary", 1200);
+      const supplied = new Map();
+      for (const item of Array.isArray(raw.assignments) ? raw.assignments.slice(0, 20) : []) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+        const key = text(item.agent_key ?? item.agentKey, 60);
+        const instruction = text(item.instruction, 600);
+        if (WORKFLOW_AGENT_KEYS_FOR_MANAGER.includes(key) && instruction && !supplied.has(key)) supplied.set(key, instruction);
+      }
+      const assignments = WORKFLOW_AGENT_KEYS_FOR_MANAGER.map((agentKey) => ({
+        agent_key: agentKey,
+        instruction: supplied.get(agentKey) || ("Apply the " + agentKey + " specialty to the user command: " + commandSummary).slice(0, 600)
+      }));
+      return {
+        command_summary: commandSummary,
+        priority: ["high", "normal", "low"].includes(raw.priority) ? raw.priority : "normal",
+        assignments,
+        success_metrics: stringArray(raw.success_metrics, 8, 240),
+        risks: stringArray(raw.risks, 8, 240),
+        next_review: requiredText(raw, "next_review", 200)
+      };
+    }
+  },
+
   market_analyst: {
     key: "market_analyst",
     title: "Market and competitor analysis",
@@ -327,14 +365,9 @@ export const AGENT_DEFINITIONS = Object.freeze({
   }
 });
 
-export const WORKFLOW_AGENT_KEYS = Object.freeze([
-  "market_analyst",
-  "prospect_discovery",
-  "data_extraction",
-  "growth_strategy",
-  "campaign_copywriter",
-  "followup_analyst"
-]);
+export const WORKFLOW_AGENT_KEYS = WORKFLOW_AGENT_KEYS_FOR_MANAGER;
+
+export const SIX_AGENT_KEYS = WORKFLOW_AGENT_KEYS_FOR_MANAGER;
 
 /**
  * Execute one specialized agent through Workers AI, validate its JSON output,

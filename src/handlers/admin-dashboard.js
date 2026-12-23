@@ -458,6 +458,21 @@ export async function handleAdminDashboard(request, env) {
     emailVerificationStatus: row.email_verification_status ?? null, buyingIntentScore: row.buying_intent_score ?? null,
     country: row.country ?? null, industry: row.industry ?? null
   }));
+  const [workflowStatusRows, managerStatusRows, recentManagerRows, agentRunRows] = await Promise.all([
+    all(db, "SELECT CASE WHEN paused_at IS NOT NULL AND status IN ('queued','running') THEN 'paused' ELSE status END AS status, COUNT(*) AS total FROM ai_workflows GROUP BY status ORDER BY total DESC"),
+    all(db, "SELECT status, COUNT(*) AS total FROM manager_commands GROUP BY status ORDER BY total DESC"),
+    all(db, "SELECT id, organization_id, status, error_code, created_at, completed_at, substr(command, 1, 160) AS command FROM manager_commands ORDER BY created_at DESC LIMIT 10"),
+    all(db, "SELECT agent_key AS agentKey, COUNT(*) AS runs, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed FROM ai_agent_runs GROUP BY agent_key ORDER BY agent_key")
+  ]);
+  dashboard.agents = {
+    workflowsByStatus: workflowStatusRows.map((row) => ({ status: row.status, total: n(row.total) })),
+    managerCommandsByStatus: managerStatusRows.map((row) => ({ status: row.status, total: n(row.total) })),
+    recentManagerCommands: recentManagerRows.map((row) => ({
+      id: row.id, organizationId: row.organization_id, organizationIdRedacted: true, command: row.command,
+      status: row.status, errorCode: row.error_code ?? null, createdAt: row.created_at, completedAt: row.completed_at ?? null
+    })),
+    agentRuns: agentRunRows.map((row) => ({ agentKey: row.agentKey, runs: n(row.runs), failed: n(row.failed) }))
+  };
   dashboard.discovery.failedRunsInRange = n(discoveryMeta?.failedRuns);
   dashboard.discovery.lastCompletedAt = discoveryMeta?.lastCompletedAt ?? null;
   dashboard.payments.recentPayments = recentPayments.map((row) => ({

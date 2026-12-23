@@ -59,7 +59,7 @@ test("all migrations apply cleanly in order on a fresh SQLite database", () => {
   assert.deepEqual(files, [
     "0001_schema_baseline.sql", "0002_auth_sessions.sql", "0003_organizations.sql", "0004_application.sql",
     "0005_founding_offer_payments.sql", "0006_ai_workflows.sql", "0007_sales_engine.sql", "0008_prospect_discovery.sql",
-    "0009_autonomous_sales.sql", "0010_email_providers.sql", "0011_scale_flow_launch.sql"
+    "0009_autonomous_sales.sql", "0010_email_providers.sql", "0011_scale_flow_launch.sql", "0012_general_manager.sql"
   ]);
   // Migration numbers are unique and ordered (no conflicting duplicate 0004/0005 files).
   assert.equal(new Set(files.map((name) => name.slice(0, 4))).size, files.length);
@@ -70,7 +70,7 @@ test("all migrations apply cleanly in order on a fresh SQLite database", () => {
   // Unified account token mechanism: only auth_tokens exists, no second token table.
   assert.ok(tables.has("auth_tokens"));
   assert.equal(tables.has("account_tokens"), false);
-  for (const name of ["users", "organizations", "organization_memberships", "organization_invitations", "auth_sessions", "prospects", "growth_campaigns", "campaign_messages", "follow_up_tasks", "suppressions", "organization_usage", "auth_tokens", "audit_logs", "organization_settings", "founding_offer_payments", "billing_invoices", "ai_workflows", "ai_workflow_steps", "ai_agent_runs", "send_queue", "daily_send_totals", "inbound_emails", "unsubscribe_tokens", "discovery_runs", "discovered_prospects", "sequence_enrollments", "api_usage_events"]) {
+  for (const name of ["users", "organizations", "organization_memberships", "organization_invitations", "auth_sessions", "prospects", "growth_campaigns", "campaign_messages", "follow_up_tasks", "suppressions", "organization_usage", "auth_tokens", "audit_logs", "organization_settings", "founding_offer_payments", "billing_invoices", "ai_workflows", "ai_workflow_steps", "ai_agent_runs", "send_queue", "daily_send_totals", "inbound_emails", "unsubscribe_tokens", "discovery_runs", "discovered_prospects", "sequence_enrollments", "api_usage_events", "manager_commands"]) {
     assert.ok(tables.has(name), `missing migrated table ${name}`);
   }
   const paymentSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'founding_offer_payments'").get()?.sql ?? "";

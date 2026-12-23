@@ -428,7 +428,15 @@ export async function handleAdminAiAgents(request, env) {
   const discovery = await env.DB.prepare(
     "SELECT status, COUNT(*) AS n FROM discovery_runs GROUP BY status"
   ).all();
-  const agentNames = ["Discovery Agent","Verification Agent","Qualification Agent","Personalization Agent","Sending Agent","Inbox Agent","Follow-up Agent","Analytics Agent","Supervisor / Orchestrator"];
+  let managerStatuses = { results: [] };
+  let recentManager = { results: [] };
+  try {
+    managerStatuses = await env.DB.prepare("SELECT status, COUNT(*) AS n FROM manager_commands GROUP BY status").all();
+    recentManager = await env.DB.prepare(
+      "SELECT id, organization_id, status, error_code, created_at, completed_at, substr(command, 1, 160) AS command FROM manager_commands ORDER BY created_at DESC LIMIT 10"
+    ).all();
+  } catch { /* manager_commands table arrives with migration 0012 */ }
+  const agentNames = ["General Manager","Market Analyst","Prospect Discovery","Data Extraction","Growth Strategy","Campaign Copywriter","Follow-up Analyst","Discovery Agent","Verification Agent","Qualification Agent","Personalization Agent","Sending Agent","Inbox Agent","Follow-up Agent","Analytics Agent","Supervisor / Orchestrator"];
   const rows = (result?.results ?? []).map((r) => ({
     agentKey: r.agentKey,
     runs: Number(r.runs ?? 0),
@@ -453,6 +461,11 @@ export async function handleAdminAiAgents(request, env) {
     }),
     aiAgentRuns: rows,
     workflows: (workflows?.results ?? []).map((r) => ({ status: r.status, count: Number(r.n ?? 0) })),
+    managerCommands: (managerStatuses?.results ?? []).map((r) => ({ status: r.status, count: Number(r.n ?? 0) })),
+    recentManagerCommands: (recentManager?.results ?? []).map((r) => ({
+      id: r.id, organizationId: r.organization_id, command: r.command, status: r.status,
+      errorCode: r.error_code ?? null, createdAt: r.created_at, completedAt: r.completed_at ?? null
+    })),
     discoveryRuns: (discovery?.results ?? []).map((r) => ({ status: r.status, count: Number(r.n ?? 0) }))
   });
 }
