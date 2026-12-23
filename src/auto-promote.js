@@ -13,6 +13,7 @@
  */
 import { newId } from "./http.js";
 import { createCampaignDraft } from "./campaign-drafts.js";
+import { validateOutreachDraft } from "./message-quality.js";
 import { isSuppressed, enqueueSend, processSendQueue } from "./sending-engine.js";
 import { enrollProspectForFollowUps } from "./follow-up-sequences.js";
 
@@ -104,6 +105,11 @@ export async function runAutoPromote(env, { now = new Date(), fetchImpl = fetch 
           siteHighlights,
           baseUrl: "https://ai-business-growth-agent.mcali-fastfood1.workers.dev"
         });
+        const quality = validateOutreachDraft(draft, { brand: lead.company, contactName: lead.contact_name || (lead.email ? lead.email.split("@")[0] : "") });
+        if (!quality.ok) {
+          excluded.push({ prospectId: lead.id, reason: "quality_check_failed", issues: quality.issues });
+          continue;
+        }
         drafts.push({ lead, draft });
       } catch (e) {
         excluded.push({ prospectId: lead.id, reason: "draft_failed" });

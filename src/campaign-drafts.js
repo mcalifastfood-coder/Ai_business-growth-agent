@@ -66,8 +66,9 @@ export function createCampaignDraft({ prospect, observedNeed, valueProposition, 
 
   const subject = `A possible way to support ${brand}`;
 
+  const greeting = contactName === "there" ? "Hello there," : `Hi ${contactName},`;
   const body = [
-    `Hello ${contactName},`,
+    greeting,
     "",
     `${personalization} ${need !== "your public business presence" && need !== "your public business presence and website" ? `I also noted ${need}.` : ""}`.trim(),
     "",
@@ -78,6 +79,7 @@ export function createCampaignDraft({ prospect, observedNeed, valueProposition, 
     "Founding 100 offer: $149 one-time for 365 days for the first 100 companies. Regular price is $999/month after that. No auto-renew.",
     `Offer page: ${landingUrl}`,
     `Pricing: ${pricingUrl}`,
+    `Meta-Proof: ${base}/#meta-proof-detail`,
     "",
     cta,
     "",
