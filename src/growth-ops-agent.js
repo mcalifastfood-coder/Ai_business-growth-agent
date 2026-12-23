@@ -146,8 +146,7 @@ export class GrowthOpsAgent extends Agent {
     } catch (error) {
       const code = String(error?.message || "general_manager_failed").slice(0, 80);
       await markGeneralManagerCommandFailed(this.env.DB, payload.commandId, code);
-      this.sql`UPDATE growth_task_runs SET status = 'recorded', completed_at = ${new Date().toISOString()}, error_code = ${code} WHERE task_id = ${payload.taskId}`;
-      return { ok: false, errorCode: code };
+      throw error;
     }
   }
 
