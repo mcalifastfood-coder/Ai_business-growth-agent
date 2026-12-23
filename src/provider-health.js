@@ -115,10 +115,23 @@ export async function resetProviderHealth(db, provider) {
   await upsert(db, provider, { status: "healthy", last_error: null, consecutive_failures: 0 });
 }
 
-export async function isProviderHealthy(db, provider) {
+export const DEFAULT_UNHEALTHY_COOLDOWN_MS = 15 * 60 * 1000;
+
+export function unhealthyCooldownMs(env) {
+  const n = Number(env?.PROVIDER_UNHEALTHY_COOLDOWN_MINUTES);
+  if (Number.isFinite(n) && n > 0) return Math.floor(n) * 60 * 1000;
+  return DEFAULT_UNHEALTHY_COOLDOWN_MS;
+}
+
+export async function isProviderHealthy(db, provider, env = undefined) {
   if (!provider) return true;
   const h = await getProviderHealth(db, provider);
-  return h.status !== "unhealthy";
+  if (h.status !== "unhealthy") return true;
+  // Allow a single probe after a cooldown so a transient failure cannot
+  // permanently deadlock the send queue until a manual reset.
+  const updated = h.updated_at ? Date.parse(h.updated_at) : NaN;
+  if (!Number.isFinite(updated)) return false;
+  return (Date.now() - updated) >= unhealthyCooldownMs(env);
 }
 
 /**
@@ -159,6 +172,8 @@ export default {
   recordProviderFailure,
   resetProviderHealth,
   isProviderHealthy,
+  unhealthyCooldownMs,
+  DEFAULT_UNHEALTHY_COOLDOWN_MS,
   providerBounceComplaintCount,
   isProviderBounceOverLimit
 };

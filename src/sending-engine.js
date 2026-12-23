@@ -208,7 +208,7 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
   const healthCache = new Map();
   async function providerOk(pid) {
     if (healthCache.has(pid)) return healthCache.get(pid);
-    const ok = (await isProviderHealthy(db, pid)) && !(await isProviderBounceOverLimit(db, env, pid));
+    const ok = (await isProviderHealthy(db, pid, env)) && !(await isProviderBounceOverLimit(db, env, pid));
     healthCache.set(pid, ok);
     return ok;
   }
