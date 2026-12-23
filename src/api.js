@@ -14,6 +14,7 @@ import * as unsubscribeHandlers from "./handlers/unsubscribe.js";
 import * as sendingHandlers from "./handlers/sending.js";
 import * as prospectDiscoveryHandlers from "./handlers/prospect-discovery.js";
 import { runScheduledCycle } from "./automation.js";
+import { handleGithubCommand, handleGithubCommandStatus } from "./general-manager.js";
 
 function decodeSegment(value) {
   try {
@@ -47,7 +48,7 @@ export async function handleApi(request, env, url) {
       return new Response(null, { status: 204, headers: { allow: "GET, HEAD, POST, PATCH, DELETE, OPTIONS", "cache-control": "no-store" } });
     }
     const isAdminPath = path === "/api/admin" || path.startsWith("/api/admin/");
-    const isWebhookPath = path === "/api/webhooks/paypal" || path.startsWith("/api/webhooks/");
+    const isWebhookPath = path === "/api/webhooks/paypal" || path.startsWith("/api/webhooks/") || path === "/api/github/commands" || path.startsWith("/api/github/commands/");
     const isUnsubscribePath = path === "/unsubscribe" || path === "/api/unsubscribe";
     const isAdminActionPath = path === "/api/sending/process";
     if (!isAdminPath && !isWebhookPath && !isUnsubscribePath && !isAdminActionPath && !["GET", "HEAD"].includes(method)) {
@@ -78,6 +79,10 @@ export async function handleApi(request, env, url) {
 }
 
 async function route(request, env, url, method, path) {
+  // Signed GitHub OIDC command ingress and authenticated status polling.
+  if (method === "POST" && path === "/api/github/commands") return handleGithubCommand(request, env);
+  const generalManagerCommandId = matchId(path, /^\/api\/github\/commands\/([^/]+)$/);
+  if (method === "GET" && generalManagerCommandId !== null) return handleGithubCommandStatus(request, env, generalManagerCommandId);
   // ---- Public authentication ----
   if (method === "POST" && path === "/api/auth/signup") return authHandlers.handleSignup(request, env, url);
   if (method === "POST" && path === "/api/auth/login") return authHandlers.handleLogin(request, env);

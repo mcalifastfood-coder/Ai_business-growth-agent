@@ -1,5 +1,6 @@
 import { Agent } from "agents";
 import { executeNextWorkflowStep, findStalledWorkflows } from "./ai-workflow.js";
+import { executeGeneralManagerCommand, markGeneralManagerCommandFailed } from "./general-manager.js";
 
 const TASK_TYPES = new Set([
   "prospect.import.review",
@@ -110,6 +111,42 @@ export class GrowthOpsAgent extends Agent {
     } catch {
       this.sql`UPDATE growth_task_runs SET status = 'enqueue_failed', error_code = 'queue_unavailable' WHERE task_id = ${taskId} AND tenant_id = ${tenantId}`;
       throw new Error("task_enqueue_failed");
+    }
+  }
+
+  /** Queue a verified GitHub command for the single General Manager. */
+  async enqueueGeneralManagerCommand({ commandId, command } = {}) {
+    if (typeof commandId !== "string" || !ID_PATTERN.test(commandId) || command !== "compare_us_staffing_msp") {
+      throw new Error("invalid_general_manager_command");
+    }
+    const taskId = this.createTaskRun("platform", "general_manager.command");
+    try {
+      const queueId = await this.queue("runGeneralManagerCommand", { taskId, commandId, command }, { retry: QUEUE_RETRY });
+      this.sql`UPDATE growth_task_runs SET queue_id = ${queueId} WHERE task_id = ${taskId}`;
+      return { ok: true, taskId, queueId, status: "queued" };
+    } catch {
+      this.sql`UPDATE growth_task_runs SET status = 'enqueue_failed', error_code = 'queue_unavailable' WHERE task_id = ${taskId}`;
+      throw new Error("task_enqueue_failed");
+    }
+  }
+
+  /** Execute the allowlisted, no-send General Manager comparison command. */
+  async runGeneralManagerCommand(payload, queueItem) {
+    if (!payload || typeof payload.taskId !== "string" || !ID_PATTERN.test(payload.taskId) ||
+        typeof payload.commandId !== "string" || !ID_PATTERN.test(payload.commandId) ||
+        payload.command !== "compare_us_staffing_msp") throw new Error("invalid_queued_payload");
+    const rows = this.sql`SELECT task_id, status FROM growth_task_runs WHERE task_id = ${payload.taskId} AND task_type = 'general_manager.command' LIMIT 1`;
+    if (!rows.length) throw new Error("queued_task_record_missing");
+    if (rows[0].status === "recorded") return { ok: true, duplicate: true };
+    try {
+      const result = await executeGeneralManagerCommand(this.env, payload.commandId);
+      const completedAt = new Date().toISOString();
+      this.sql`UPDATE growth_task_runs SET status = 'recorded', completed_at = ${completedAt}, error_code = NULL WHERE task_id = ${payload.taskId}`;
+      return { ok: true, commandStatus: result.status, queueItemId: queueItem?.id ?? null };
+    } catch (error) {
+      const code = String(error?.message || "general_manager_failed").slice(0, 80);
+      await markGeneralManagerCommandFailed(this.env.DB, payload.commandId, code);
+      throw error;
     }
   }
 

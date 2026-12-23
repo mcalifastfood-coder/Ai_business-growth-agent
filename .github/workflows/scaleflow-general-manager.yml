@@ -1,0 +1,99 @@
+name: SCALEFLOW General Manager command
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  id-token: write
+  issues: write
+
+jobs:
+  dispatch:
+    if: >-
+      github.event.issue.number == 7 &&
+      github.event.comment.body == '!scaleflow compare-us'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch command, wait for durable execution, and report result
+        env:
+          EVENT_JSON: ${{ toJSON(github.event) }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'NODE'
+          const repo = 'mcalifastfood-coder/Ai_business-growth-agent';
+          const worker = 'https://ai-business-growth-agent.mcali-fastfood1.workers.dev';
+          const event = JSON.parse(process.env.EVENT_JSON);
+          if (String(event.sender?.id) !== '371616578' ||
+              event.repository?.full_name !== repo ||
+              event.issue?.number !== 7 ||
+              event.comment?.body?.trim() !== '!scaleflow compare-us') {
+            throw new Error('Command did not pass the owner allowlist.');
+          }
+          async function oidcToken() {
+            const url = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+            url.searchParams.set('audience', 'scaleflow-general-manager');
+            const response = await fetch(url, { headers: { authorization: 'bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN } });
+            if (!response.ok) throw new Error('GitHub OIDC token request failed: ' + response.status);
+            return (await response.json()).value;
+          }
+          async function workerRequest(path, options = {}) {
+            const token = await oidcToken();
+            return fetch(worker + path, {
+              ...options,
+              headers: { ...(options.headers || {}), authorization: 'Bearer ' + token }
+            });
+          }
+          const dispatched = await workerRequest('/api/github/commands', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(event)
+          });
+          const accepted = await dispatched.json();
+          if (!dispatched.ok || !accepted.commandId) throw new Error('Worker rejected command: ' + JSON.stringify(accepted));
+
+          let state = null;
+          for (let attempt = 0; attempt < 25; attempt += 1) {
+            await new Promise(resolve => setTimeout(resolve, 60000));
+            const response = await workerRequest('/api/github/commands/' + encodeURIComponent(accepted.commandId));
+            if (!response.ok) throw new Error('Could not read command status: HTTP ' + response.status);
+            state = await response.json();
+            if (state.status === 'completed' || state.status === 'failed') break;
+          }
+
+          let body;
+          if (state?.status === 'completed' && state.result) {
+            const sectors = (state.result.sectors || []).map(item =>
+              '- ' + item.sector + ': fetched ' + item.fetchedCount +
+              ', matched ' + item.matchedCount + ', verified/qualified ' + item.acceptedCount +
+              ', rejected ' + item.rejectedCount + ', CRM imports ' + item.importedCount
+            ).join('\\n');
+            const agents = (state.result.agents || []).map(item =>
+              '- ' + item.agentKey + ': completed'
+            ).join('\\n');
+            body = '## SCALEFLOW General Manager — completed\\n\\n' +
+              'Command: `' + accepted.commandId + '`\\n\\n' +
+              '### US sector discovery\\n' + (sectors || 'No sector metrics returned.') +
+              '\\n\\n### Existing specialist agents\\n' + (agents || 'No agent results returned.') +
+              '\\n\\nSafety: 0 leads imported, 0 emails sent, 0 campaigns started, $0 external spend. This is a research comparison; it does not authorize outreach.';
+          } else if (state?.status === 'failed') {
+            body = '## SCALEFLOW General Manager — blocked\\n\\nCommand: `' + accepted.commandId +
+              '`\\nError code: `' + (state.errorCode || 'unknown') +
+              '`\\nNo emails were sent and no campaign was started.';
+          } else {
+            body = '## SCALEFLOW General Manager — still running\\n\\nCommand: `' + accepted.commandId +
+              '`\\nThe durable command has not completed within this workflow wait window. It remains recorded for recovery; no email was sent.';
+          }
+
+          const posted = await fetch('https://api.github.com/repos/' + repo + '/issues/7/comments', {
+            method: 'POST',
+            headers: {
+              authorization: 'Bearer ' + process.env.GITHUB_TOKEN,
+              accept: 'application/vnd.github+json',
+              'content-type': 'application/json',
+              'x-github-api-version': '2022-11-28'
+            },
+            body: JSON.stringify({ body })
+          });
+          if (!posted.ok) throw new Error('Could not publish the result to the issue: HTTP ' + posted.status);
+          NODE
