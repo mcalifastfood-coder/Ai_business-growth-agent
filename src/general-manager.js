@@ -206,6 +206,30 @@ export async function executeGeneralManagerCommand(env, commandId) {
     discoveries.push({ sector: sector.key, ...result, records: result.records });
   }
 
+  const sectorEvidence = discoveries.map(({ sector, records = [] }) => ({
+    sector,
+    records: records
+      .filter((record) => record?.verificationStatus === "qualified" && record.companyName && record.website && record.sourceUrl)
+      .slice(0, 10)
+      .map((record) => ({
+        companyName: record.companyName,
+        contactName: record.contactName,
+        jobTitle: record.jobTitle,
+        website: record.website,
+        contactPageUrl: record.contactPageUrl,
+        industry: record.industry,
+        country: record.country,
+        source: record.source,
+        sourceUrl: record.sourceUrl,
+        collectedAt: record.collectedAt,
+        verifiedAt: record.verifiedAt,
+        emailVerified: record.emailVerified === true,
+        gleifVerified: record.gleifVerified === true,
+        score: record.score,
+        scoreBand: record.scoreBand,
+        enrichment: record.enrichment
+      }))
+  }));
   const snapshot = await buildWorkspaceSnapshot(db, owner.organization_id);
   const prior = {};
   const agentResults = [];
@@ -216,8 +240,12 @@ export async function executeGeneralManagerCommand(env, commandId) {
       workflowId: null,
       agentKey,
       input: {
-        goal: "Compare US Staffing & Recruitment agencies with US MSP / IT Services businesses for data-led B2B acquisition. Use only source-backed facts; no outreach.",
-        snapshot: { ...snapshot, verticalComparison: discoveries.map(({ sector, fetchedCount, matchedCount, evaluatedCount, acceptedCount, rejectedCount }) => ({ sector, fetchedCount, matchedCount, evaluatedCount, acceptedCount, rejectedCount })) },
+        goal: "Compare US Staffing & Recruitment agencies with US MSP / IT Services businesses for data-led B2B acquisition. Use the supplied company evidence to distinguish real sector signals from assumptions. Create only human-reviewed draft recommendations; no outreach.",
+        snapshot: {
+          ...snapshot,
+          verticalComparison: discoveries.map(({ sector, fetchedCount, matchedCount, evaluatedCount, acceptedCount, rejectedCount }) => ({ sector, fetchedCount, matchedCount, evaluatedCount, acceptedCount, rejectedCount })),
+          sectorEvidence
+        },
         prior
       }
     });
@@ -232,6 +260,7 @@ export async function executeGeneralManagerCommand(env, commandId) {
       sector, runId, source, fetchedCount, matchedCount, evaluatedCount, acceptedCount, rejectedCount, importedCount, quotaDeferred
     })),
     agents: agentResults,
+    sectorEvidence,
     safety: {
       leadsImported: 0,
       emailsSent: 0,
