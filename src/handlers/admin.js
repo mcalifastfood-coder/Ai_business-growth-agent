@@ -1,5 +1,5 @@
 import {
-  ApiError, clientIp, enforceRateLimit, json, readJson, timingSafeEqualString, utcMonth
+  ApiError, clientIp, enforceRateLimit, json, readJson, normalizeEmail, timingSafeEqualString, utcMonth
 } from "../http.js";
 import { recordAudit } from "../audit.js";
 import { deliverAccountEmail, emailDeliveryStatus } from "../email-provider.js";
@@ -319,16 +319,31 @@ export async function handleAdminEmailTest(request, env) {
   if (!status.configured || status.provider !== "resend") {
     throw new ApiError(503, "email_not_configured", "Resend email is not configured.");
   }
-  const result = await deliverAccountEmail(env, {
-    to: "Jemst7480@gmail.com",
-    subject: "SCALEFLOW — email delivery test",
-    text: "This is a one-time test message from the SCALEFLOW project. No action is required.",
-    html: "<div style='font-family:Inter,Arial,sans-serif;padding:32px;background:#f1f5f9;'><div style='max-width:560px;margin:0 auto;background:#fff;border-radius:14px;padding:32px;'><h1 style='margin:0 0 12px;color:#0f172a;'>Email delivery test</h1><p style='color:#334155;font-size:15px;line-height:1.6;'>This is a one-time test message from the SCALEFLOW project. No action is required.</p><p style='color:#94a3b8;font-size:12px;margin-top:24px;'>&copy; 2026 SCALEFLOW. All rights reserved.</p></div></div>"
-  });
-  if (!result.delivered) {
+  const body = await readJson(request).catch(() => ({}));
+  const requested = Array.isArray(body?.to) ? body.to : (typeof body?.to === "string" ? [body.to] : []);
+  const recipients = requested.length ? [...new Set(requested.map((value) => normalizeEmail(value)))] : ["jemst7480@gmail.com"];
+  if (recipients.length < 1 || recipients.length > 5 || recipients.some((value) => !value)) {
+    throw new ApiError(400, "invalid_recipient", "Provide 1 to 5 valid test recipient email addresses.");
+  }
+  const results = [];
+  for (const recipient of recipients) {
+    const result = await deliverAccountEmail(env, {
+      to: recipient,
+      subject: "SCALEFLOW — email delivery test",
+      text: "This is a one-time test message from the SCALEFLOW project. No action is required.",
+      html: "<div style='font-family:Inter,Arial,sans-serif;padding:32px;background:#f1f5f9;'><div style='max-width:560px;margin:0 auto;background:#fff;border-radius:14px;padding:32px;'><h1 style='margin:0 0 12px;color:#0f172a;'>Email delivery test</h1><p style='color:#334155;font-size:15px;line-height:1.6;'>This is a one-time test message from the SCALEFLOW project. No action is required.</p><p style='color:#94a3b8;font-size:12px;margin-top:24px;'>&copy; 2026 SCALEFLOW. All rights reserved.</p></div></div>"
+    });
+    results.push({ recipient, delivered: result.delivered, reason: result.reason });
+  }
+  const accepted = results.filter((item) => item.delivered).map((item) => item.recipient);
+  if (accepted.length < 1) {
     throw new ApiError(502, "email_test_failed", "The email provider did not accept the test message. Check the Resend sender configuration.");
   }
-  return json({ ok: true, status: "accepted_by_provider", recipient: "Jemst7480@gmail.com" });
+  await recordAudit(env.DB, {
+    organizationId: null, actorType: "admin", action: "admin.email_test_sent", resourceType: "email_test",
+    metadata: { recipients: accepted, failed: results.filter((item) => !item.delivered).map((item) => item.recipient) }
+  }).catch(() => {});
+  return json({ ok: true, status: "accepted_by_provider", recipient: accepted[0], recipients: accepted, results });
 }
 
 export async function handleAdminDiscoveryRuns(request, env, url) {
