@@ -236,7 +236,7 @@ export class GrowthOpsAgent extends Agent {
     const now = new Date().toISOString();
     try {
       const result = await this.env.DB.prepare(
-        "SELECT id, status, updated_at FROM general_manager_commands WHERE status IN ('queued','running') AND updated_at < ? ORDER BY updated_at ASC LIMIT 20"
+        "SELECT id, status, updated_at, recovery_attempts FROM general_manager_commands WHERE status IN ('queued','running','failed') AND recovery_attempts < 3 AND updated_at < ? ORDER BY updated_at ASC LIMIT 20"
       ).bind(cutoff).all();
       const rows = Array.isArray(result?.results) ? result.results : [];
       let queued = 0;
@@ -244,7 +244,7 @@ export class GrowthOpsAgent extends Agent {
       for (const command of rows) {
         // Compare-and-set prevents duplicate claims by overlapping scheduler runs.
         const claim = await this.env.DB.prepare(
-          "UPDATE general_manager_commands SET updated_at = ? WHERE id = ? AND status = ? AND updated_at = ?"
+          "UPDATE general_manager_commands SET updated_at = ?, recovery_attempts = recovery_attempts + 1 WHERE id = ? AND status = ? AND updated_at = ? AND recovery_attempts < 3"
         ).bind(now, command.id, command.status, command.updated_at).run();
         if (Number(claim?.meta?.changes || 0) !== 1) {
           skipped += 1;
