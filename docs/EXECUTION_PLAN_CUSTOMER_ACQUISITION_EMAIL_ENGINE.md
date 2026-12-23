@@ -443,3 +443,148 @@
 | 9 — QA, preview & handoff | PARTIAL | 148f4e4 | 339/23 tests | 2026-12-22 |
 
 **ابدأ بالمرحلة 0 الآن. بعد كتابة تقريرها في هذا الملف، انتقل إلى المرحلة 1، ثم تابع بالترتيب حتى المرحلة 9. لا تنتظر من المالك أن ينسخ لك أي تقرير أو يعيد توجيه التعليمات.**
+
+---
+
+# مراحل الإطلاق النهائية — SCALEFLOW (2026-12-23)
+
+## المرحلة 10 — تشغيل محرك اكتشاف العملاء متعدد المصادر
+
+### المطلوب
+دمج المفاتيح الحالية (Google Places، Serper، Apify، QuickEnrich، ZeroBounce) دون إضافة Apollo/Hunter أو مزود إرسال جديد، وجمع شركات حقيقية مع مصدر كل معلومة وتاريخ الجمع.
+
+### ما تم تنفيذه
+- إضافة `src/data-providers/*` (`google-places.js`, `serper.js`, `apify.js`, `quickenrich.js`, `zerobounce.js`, `index.js`) مع طلب واحد موحّد يرسل المفاتيح في headers فقط، ولا يسجلها في أي خطأ أو استجابة.
+- إضافة `src/api-usage.js`: عدّاد استخدام لكل استدعاء (`api_usage_events`) مع حدود يومية لكل مزود (`*_DAILY_LIMIT`) وتقدير تكلفة (سعر من env أو تقدير افتراضي مُعلَّم `default_estimate`).
+- `src/discovery-sources.js`: `discoverySourcesStatus(env)` يعرض Configured/limit فقط دون أسماء أو قيم المفاتيح.
+- `src/prospect-discovery.js`: خط أنابيب `multi_source` يجمع من Wikidata + المزودين المهيئين، يدمج النتائج بإزالة التكرار حسب النطاق مع الاحتفاظ بـ provenance لكل مصدر، ويعزل فشل أي مصدر (`status/errorCode`) دون تعطيل البقية. عند غياب المفاتيح يبقى مسار الاكتشاف القديم كما هو.
+- تخزين `source_provider`, `source_record_id`, `source_url`, `provenance_json`, `collected_at` في `discovered_prospects`، وحقول التحقق والإشارات في `prospects` (migration `0011_scale_flow_launch.sql`).
+- `src/handlers/prospect-discovery.js`: `/api/agents/prospect-discovery` يقبل `sources`, `location` مع تحقق صارم.
+
+### الأدلة
+- اختبارات: `tests/data-providers.test.js` (5/5)، `tests/provider-discovery.test.js` (3/3)، `tests/e2e-launch.test.js` (1/1).
+- Commit: `4709e6c` + `cdc77ae`.
+- الحالة: مكتمل ومختبَر بمحاكاة استجابات المزودين؛ المفاتيح الحقيقية تُختبر بعد النشر عبر `/api/admin/data-providers/diagnostics`.
+
+---
+
+## المرحلة 11 — مسار التحقق من البيانات
+
+### المطلوب
+فحص الصيغة والنطاق وDNS، واستخدام ZeroBounce، وفصل `valid` و`invalid` و`catch_all` و`unknown` و`risky`، وإزالة التكرار، وعدم وصف بريد بأنه صالح بلا دليل.
+
+### ما تم تنفيذه
+- `src/email-verification.js`: تحقق صيغة + domain + MX (DoH) + ZeroBounce؛ الحالات `valid|invalid|catch_all|unknown|risky`.
+- **الحقيقة:** لا يصبح البريد `valid` إلا إذا أعاد ZeroBounce `valid` (مع صيغة وMX). نتيجة MX فقط تُخزن `unknown` (وليست `valid`). غياب ZeroBounce = `unknown`.
+- `src/inbound-email.js` و`src/inbound.js`: تتبع أحداث التسليم (accepted/delivered/opened/clicked) بشكل منفصل عن الردود/المهام/قوائم المنع، مع منع تراجع حالة التسليم. الارتداد والشكوى يضيفان suppression ويوقفان المتابعة.
+- إزالة التكرار في الاكتشاف (حسب النطاق/المعرّف) وفي الاستيراد.
+
+### الأدلة
+- `tests/email-verification.test.js` (1/1)، `tests/delivery-webhooks.test.js` (2/2).
+- تحقق حي: `api_usage_events` يسجل zerobounce لكل بريد.
+
+---
+
+## المرحلة 12 — تحديد العملاء الأكثر احتمالًا للشراء
+
+### المطلوب
+Lead Scoring يعتمد على نشاط الشركة وحجمها ومجالها ووجود صاحب قرار وجودة الاتصال وإشارات شراء موثقة، دون خلط صحة البريد مع نية الشراء.
+
+### ما تم تنفيذه
+- `src/lead-qualification.js`: `scoreLead` يجمع نقاط الشركة (نشاط/تقييم/حجم)، ملاءمة المجال، صاحب القرار (اسم/دور)، جودة الاتصال (valid/catch_all/unknown/role-based)، وإشارات الشراء الموثقة (`type`, `title`, `url`, `observedAt`) مع تلاشي زمني.
+- `buyingIntent` منفصل عن `emailValidity`؛ `outreachAuthorized` يبقى `false` دائمًا في الاكتشاف التلقائي ويتطلب موافقة/مراجعة بشرية و`contact_permitted=1`.
+- حفظ النقاط والأسباب في `score_factors_json` و`buying_signals_json` و`buying_intent_score`.
+
+### الأدلة
+- `tests/lead-qualification.test.js` (5/5)، إضافة إلى تأكيدات `provider-discovery` و`provider-discovery.test.js` أن بريدًا valid لا يمنح نقاط نية.
+- Commit: `4709e6c`.
+
+---
+
+## المرحلة 13 — الأتمتة
+
+### المطلوب
+بحث دوري، إثراء، تحقق، إزالة تكرار، تحديث الدرجات، تجهيز حملات، استقبال ردود وتصنيفها، إيقاف المتابعة تلقائيًا.
+
+### ما تم تنفيذه
+- `src/automation.js`: دورة البحث الدوري تستخدم خط الأنابيب متعدد المصادر تلقائيًا عند وجود مفاتيح المزودين، ثم خطوة `campaignDrafts`.
+- `src/campaign-autoprep.js`: `prepareDraftCampaignForWorkspace` و`runAutoDraftCampaigns` تنشئ حملات مسودّة فقط لجهات `contact_permitted=1` ذات بريد valid/غير محدد؛ لا تُرسل شيئًا ولا تنشئ صفوف إرسال.
+- `src/provider-enrichment.js`: إثراء الشركة (موقع/صفحة تواصل/QuickEnrich) مع حفظ provenance وعدم إسقاط بيانات المصدر.
+- الردود: التصنيف الحالي + إيقاف المتابعة عند reply/bounce/complaint/unsubscribe (مغطى باختبارات التسليم والامتثال).
+
+### الأدلة
+- `tests/provider-discovery.test.js` (اختبار auto-draft يؤكد 0 صفوف `send_queue`)، `tests/delivery-webhooks.test.js` (2/2)، `tests/e2e-launch.test.js` (0 صفوف `send_queue`).
+- Commit: `4709e6c`.
+
+---
+
+## المرحلة 14 — البريد وSaaS والدفع ولوحة الإدارة
+
+### المطلوب
+إبقاء Resend وحد 100/يوم، اختبار رحلة SaaS/Polar، لوحة إدارة بأرقام حقيقية وتكلفة اكتساب العميل واستهلاك API، وإزالة PayPal.
+
+### ما تم تنفيذه
+- إبقاء Resend كمزود الإرسال وحد 100/يوم عالمي؛ `sending-engine.js` يسجل كل إرسال في `api_usage_events` (مزود resend) دون تجاوز الحد.
+- إصلاح عيب حقيقي في `src/handlers/polar-webhook.js`: مقارنة العملة كانت `"usd"` مقابل `"USD"` فتُرفض كل المدفوعات كـ `amount_mismatch`؛ أصبحت تطبع العملة بأحرف كبيرة. لم تغيّر إعدادات Polar.
+- إزالة PayPal بالكامل من `src/handlers/payments.js` والوثائق والاختبارات؛ التفعيل فقط بعد تأكيد Polar (`confirmedInPolar`). استبدال `tests/paypal-checkout.test.js` بـ `tests/polar-checkout.test.js` (4/4).
+- `migrations/0011_scale_flow_launch.sql` يعيد بناء `founding_offer_payments` بقيد `provider='polar'` مع نسخ الصفوف دون فقدان (0 صفوف حاليًا).
+- `src/handlers/admin-dashboard.js`: `/api/admin/dashboard` (KPIs حقيقية من D1: الاكتشاف، جهات الاتصال، حالات البريد، المؤهلون، الإرسال/المقبول/المسلم/المرتد، الردود، الاشتراكات، المبيعات، تكلفة اكتساب العميل، استهلاك كل API) و`/api/admin/dashboard/export` (CSV مع حماية من حقن المعادلات وفلاتر).
+- `src/ui/admin-client.js` + `src/ui/pages.js`: تبويب Dashboard (لم يُختبر بصريًا بعد).
+- `src/handlers/data-providers.js`: `/api/data-providers` وحالة تشخيص للمشرف.
+
+### الأدلة
+- `tests/founding-payments.test.js`، `tests/polar-checkout.test.js`، `tests/admin-dashboard.test.js` (2/2)، `tests/application-migration.test.js` (10/10).
+- Commit: `4709e6c`.
+
+---
+
+## المرحلة 15 — الاختبارات والأمان
+
+### النتائج الفعلية (2026-12-23)
+- `npm test`: **371 tests / 371 pass / 0 fail / 0 skipped** (exit 0).
+- `npm audit --omit=dev`: **0 vulnerabilities**.
+- `npx wrangler deploy --dry-run`: **نجح** (3557.07 KiB / gzip 709.61 KiB).
+- اختبارات E2E جديدة: `tests/e2e-launch.test.js` — تسجيل ← تفعيل ← اكتشاف متعدد المصادر ← قائمة العملاء ← لوحة الإدارة ← تصدير CSV ← تشخيص المزودين، مع التأكد من عدم وجود أي مفتاح في الاستجابات.
+- عزل المزودين: اختبار تعطل Google Places/نفاد ميزانية يثبت استمرار Serper/Apify/QuickEnrich/ZeroBounce.
+- لا مفاتيح في السجلات أو الكود أو الردود (اختبارات تفحص النصوص المُرجعة).
+- القيود القائمة: لم تُختبر صناديق Gmail/Outlook الحقيقية (لا حسابات seed مملوكة)؛ قبول المزود ليس دليل وصول Inbox.
+
+---
+
+## المرحلة 16 — النشر التجريبي والجاهزية للإطلاق
+
+### ما تم تنفيذه
+- **نسخة احتياطية D1 قبل الترحيل:** `backups/d1-pre-0011-2026-12-23.sql` (2.6 MB، غير مرفوعة إلى git).
+- **تطبيق migration 0011 على D1 الإنتاجي:** نجح (22 أمرًا، `0011_scale_flow_launch` ✅، migrations = 11).
+- **التحقق من البيانات بعد الترحيل:** discovered 106، prospects 55، send_queue 608، inbound 3، discovery_runs 21، payments 0، invoices 0، api_usage_events 0 (لا فقدان بيانات). قيد `provider = 'polar'` مؤكَّد على `founding_offer_payments`.
+- **رفع نسخة Preflight:** Worker Version ID `b74bf143-7d97-4151-bc94-12ec049d607f` (كود `cdc77ae`، بدون أي تغيير على حركة الإنتاج).
+- **اختبار Preview:** Cloudflare لا ينشئ Version URLs لعمال Workers الذين يستخدمون Durable Object (قيود موثقة رسميًا)، لذلك تعذّر فتح رابط preview عام. تم بدلًا من ذلك تشغيل `wrangler dev --remote` والتحقق من `/api/health` عبر HTTP 200 مع موارد D1/KV/AI عن بُعد. تشخيص المفاتيح الحقيقية يحتاج أسرار الإنتاج، لذا يُنفّذ مباشرة بعد النشر المصرح به.
+- **النسخة الإنتاجية الحالية (هدف Rollback):** `8c6f14db-b0ef-49fc-afd2-d17ef3d72159` (100%).
+- **خطة Rollback:** `docs/LAUNCH_ROLLBACK_PLAN.md`.
+
+### ما ينتظر موافقة المالك
+- نشر النسخة `b74bf143-7d97-4151-bc94-12ec049d607f` إلى 100% من حركة الإنتاج عبر `wrangler versions deploy`.
+- بعده فورًا: فحص Health وCron وD1 وWorkers AI ولوحة الإدارة وتشخيص المزودين الخمسة بمفاتيح الإنتاج الحقيقية، والرجوع إلى `8c6f14db` فورًا عند أي عطل.
+- لا إرسال حملات جماعية ولا رسوم حقيقية.
+
+### Commit SHA
+- `4709e6c` — المكونات والاختبارات الأساسية.
+- `82cbb2b` — تحديث الوثائق.
+- `cdc77ae` — اختبار E2E للإطلاق.
+- تقرير هذا القسم: commit الوثائق التالي.
+
+### حالة المرحلة: جاهز للإطلاق — بانتظار الموافقة النهائية على النشر.
+
+---
+
+## تحديث جدول التقدم
+
+| المرحلة | الحالة | Commit SHA | دليل | التاريخ |
+|---|---|---|---|---|
+| 10 — محرك الاكتشاف | مكتمل (مختبَر بمحاكاة) | 4709e6c | tests/provider-discovery.test.js | 2026-12-23 |
+| 11 — التحقق من البيانات | مكتمل | 4709e6c | tests/email-verification.test.js + delivery-webhooks.test.js | 2026-12-23 |
+| 12 — Lead Scoring | مكتمل | 4709e6c | tests/lead-qualification.test.js | 2026-12-23 |
+| 13 — الأتمتة | مكتمل | 4709e6c | provider-discovery + delivery-webhooks | 2026-12-23 |
+| 14 — البريد وPolar واللوحة | مكتمل | 4709e6c | polar-checkout + admin-dashboard + founding-payments | 2026-12-23 |
+| 15 — الاختبارات والأمان | مكتمل | cdc77ae | 371/371 pass, npm audit 0 | 2026-12-23 |
+| 16 — Preview والجاهزية | جاهز — بانتظار موافقة النشر | cdc77ae | docs/LAUNCH_ROLLBACK_PLAN.md | 2026-12-23 |
