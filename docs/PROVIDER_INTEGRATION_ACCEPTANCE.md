@@ -111,7 +111,7 @@ This section records the implementation state separately from credential presenc
 
 - **Google Places:** do not make the first live request until billing status and a hard request ceiling are confirmed. Keep field mask to the Essentials/IDs fields needed for company identity and website; Google documents that field selection determines the highest billed SKU.
 - **Serper:** require an explicit query-count cap and a non-secret credit/spend ceiling. A successful result consumes credits; retries must not duplicate a paid query unless a fresh approval covers it.
-- **QuickEnrich:** prefer the free Contact Finder for a research-only discovery canary. The API can return a `home_page_email` even though it says contact finder omits employee email/phone values; therefore normalize and redact every email/phone-shaped field before storing the agent evidence. Any paid enrichment endpoint requires a separate per-company credit cap and approval.
+- **QuickEnrich:** the API documentation describes Contact Finder as free (`credits_used:0`) and says it returns no email/phone values, but the provider's pricing page distinguishes web-app-only access from a separate data-partner arrangement for reselling data inside a third-party product. Because this platform is a SaaS product, do **not** call or expose QuickEnrich data to customer tenants until written API/data-partner rights for this exact SaaS use are confirmed. A zero-credit endpoint is not proof of redistribution rights. If/when authorized, normalize and recursively redact every email/phone-shaped field before storing agent evidence. Any paid enrichment endpoint requires a separate per-company credit cap and approval.
 - **Apify:** leave disabled until the owner or developer identifies the exact Actor ID and validates the actor's data-use terms and billing behavior. Never infer an Actor ID from an example in provider documentation.
 - **ZeroBounce:** remain disabled. Its third-party SaaS use restriction remains unresolved.
 
@@ -126,3 +126,11 @@ Before any canary, tests must inject a fake `fetch` implementation and prove:
 6. 429/5xx/timeouts are bounded and do not create duplicate paid requests;
 7. raw provider payloads and API keys never reach logs or AI-agent prompts.
 
+
+### SaaS redistribution / terms-of-use gate
+
+- A provider endpoint being technically callable, free of per-request credits, or present as a Cloudflare secret does not establish permission to redistribute its results inside a multi-tenant SaaS product.
+- QuickEnrich must remain disabled until written data-partner/API rights cover this product's tenant-facing use. Its public pricing page advertises a distinct data-partner route for products that resell data.
+- Google Places results must be used only in ways allowed by the applicable Google Maps Platform terms, attribution and storage policies; this integration must not become an unrestricted company-data export or a substitute for Google's required display/attribution experience.
+- Serper results must retain source URLs and snippets as research leads; do not republish full result content or represent a snippet as verified company fact. Review the applicable Serper terms before exposing results to tenant customers.
+- No customer-facing provider connector is considered production-ready until the exact SaaS-use rights, retention/deletion rules, attribution requirements, and any data-processing terms have been documented.
