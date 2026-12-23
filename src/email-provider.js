@@ -64,7 +64,11 @@ export async function deliverAccountEmail(env, { to, subject, text, html }) {
         },
         body: JSON.stringify(payload)
       });
-      if (!response.ok) return { delivered: false, reason: "provider_error" };
+      if (!response.ok) {
+        let detail = "";
+        try { detail = (await response.text()).slice(0, 200); } catch { /* ignore */ }
+        return { delivered: false, reason: `provider_error_${response.status}: ${detail}` };
+      }
       return { delivered: true, reason: "sent" };
     } catch {
       return { delivered: false, reason: "provider_unreachable" };
