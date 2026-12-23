@@ -4,48 +4,66 @@ import { runAgent, WORKFLOW_AGENT_KEYS } from "./ai-agents.js";
 
 const REPOSITORY = "mcalifastfood-coder/Ai_business-growth-agent";
 const ISSUE_NUMBER = 7;
+const OWNER_GITHUB_ID = "371616578";
+const OIDC_AUDIENCE = "scaleflow-general-manager";
+const WORKFLOW_REF = REPOSITORY + "/.github/workflows/scaleflow-general-manager.yml@refs/heads/main";
 const COMMAND_NAME = "compare_us_staffing_msp";
-const MAX_AGE_MS = 5 * 60 * 1000;
 
-function safeEqual(a, b) {
-  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
+function decodeBase64Url(value) {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0));
 }
 
-function hex(bytes) {
-  return [...new Uint8Array(bytes)].map((value) => value.toString(16).padStart(2, "0")).join("");
-}
+async function verifyGithubOidc(token) {
+  if (typeof token !== "string" || token.length > 12000) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  let header, claims;
+  try {
+    header = JSON.parse(new TextDecoder().decode(decodeBase64Url(parts[0])));
+    claims = JSON.parse(new TextDecoder().decode(decodeBase64Url(parts[1])));
+  } catch { return null; }
+  if (header.alg !== "RS256" || typeof header.kid !== "string") return null;
+  if (claims.iss !== "https://token.actions.githubusercontent.com" ||
+      claims.aud !== OIDC_AUDIENCE ||
+      claims.repository !== REPOSITORY ||
+      String(claims.actor_id) !== OWNER_GITHUB_ID ||
+      claims.workflow_ref !== WORKFLOW_REF ||
+      claims.event_name !== "issue_comment" ||
+      !Number.isFinite(claims.exp) || claims.exp * 1000 < Date.now() ||
+      !Number.isFinite(claims.nbf) || claims.nbf * 1000 > Date.now() + 30000) return null;
 
-async function hmacHex(secret, body) {
-  const key = await crypto.subtle.importKey(
-    "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
-  );
-  return hex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
+  const jwksResponse = await fetch("https://token.actions.githubusercontent.com/.well-known/jwks");
+  if (!jwksResponse.ok) return null;
+  const jwks = await jwksResponse.json();
+  const jwk = Array.isArray(jwks.keys) ? jwks.keys.find((key) => key.kid === header.kid && key.kty === "RSA") : null;
+  if (!jwk) return null;
+  try {
+    const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+    const valid = await crypto.subtle.verify(
+      "RSASSA-PKCS1-v1_5", key, decodeBase64Url(parts[2]),
+      new TextEncoder().encode(parts[0] + "." + parts[1])
+    );
+    return valid ? claims : null;
+  } catch { return null; }
 }
 
 export async function handleGithubCommand(request, env) {
   if (request.method !== "POST") return Response.json({ ok: false, error: "method_not_allowed" }, { status: 405 });
   if (!env?.DB || !env?.GROWTH_AGENT) return Response.json({ ok: false, error: "command_runtime_unavailable" }, { status: 503 });
-  const secret = env.GITHUB_COMMAND_HMAC_KEY;
-  const ownerId = String(env.GITHUB_COMMAND_OWNER_ID || "");
-  if (typeof secret !== "string" || secret.length < 32 || !/^\\d{1,24}$/.test(ownerId)) {
-    return Response.json({ ok: false, error: "github_command_not_configured" }, { status: 503 });
-  }
-
   const raw = await request.text();
   if (raw.length > 16000) return Response.json({ ok: false, error: "payload_too_large" }, { status: 413 });
-  const supplied = (request.headers.get("x-scaleflow-signature") || "").replace(/^sha256=/, "");
-  const expected = await hmacHex(secret, raw);
-  if (!safeEqual(supplied, expected)) return Response.json({ ok: false, error: "invalid_signature" }, { status: 401 });
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const claims = await verifyGithubOidc(token);
+  if (!claims) return Response.json({ ok: false, error: "invalid_github_identity_token" }, { status: 401 });
 
   let event;
   try { event = JSON.parse(raw); } catch { return Response.json({ ok: false, error: "invalid_json" }, { status: 400 }); }
   const createdAt = Date.parse(event?.comment?.created_at || "");
   if (event?.repository?.full_name !== REPOSITORY ||
       Number(event?.issue?.number) !== ISSUE_NUMBER ||
-      String(event?.sender?.id || "") !== ownerId ||
+      String(event?.sender?.id || "") !== OWNER_GITHUB_ID ||
       !Number.isFinite(createdAt) || Math.abs(Date.now() - createdAt) > MAX_AGE_MS ||
       event?.action !== "created" || event?.issue?.pull_request ||
       typeof event?.comment?.id !== "number") {
@@ -62,7 +80,7 @@ export async function handleGithubCommand(request, env) {
   try {
     await env.DB.prepare(
       "INSERT INTO general_manager_commands (id, repository, issue_number, actor_id, command, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)"
-    ).bind(commandId, REPOSITORY, ISSUE_NUMBER, ownerId, COMMAND_NAME, now, now).run();
+    ).bind(commandId, REPOSITORY, ISSUE_NUMBER, OWNER_GITHUB_ID, COMMAND_NAME, now, now).run();
   } catch {
     const existing = await env.DB.prepare("SELECT id, status FROM general_manager_commands WHERE id = ? LIMIT 1").bind(commandId).first();
     if (existing) return Response.json({ ok: true, duplicate: true, commandId, status: existing.status });
