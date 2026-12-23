@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { extractBearerToken, handleGithubCommand, liveProviderReadiness } from "../src/general-manager.js";
+import { extractBearerToken, handleGithubCommand, liveProviderReadiness, readCommandCheckpoint } from "../src/general-manager.js";
 
 const source = await readFile(new URL("../src/general-manager.js", import.meta.url), "utf8");
 const workflow = await readFile(new URL("../.github/workflows/scaleflow-general-manager.yml", import.meta.url), "utf8");
@@ -106,4 +106,23 @@ test("Bearer token extraction accepts standard authorization headers", () => {
   assert.equal(extractBearerToken("Bearer eyJhbGciOiJSUzI1NiJ9.signature"), "eyJhbGciOiJSUzI1NiJ9.signature");
   assert.equal(extractBearerToken("bearer token-value"), "token-value");
   assert.equal(extractBearerToken(null), "");
+});
+
+test("manager checkpoint parser restores completed sectors and agents", () => {
+  const checkpoint = readCommandCheckpoint(JSON.stringify({
+    version: 1,
+    discoveries: [{ sector: "staffing_recruitment", records: [] }],
+    agentResults: [{ agentKey: "market_analyst", output: { summary: "done" } }]
+  }));
+  assert.equal(checkpoint.discoveries[0].sector, "staffing_recruitment");
+  assert.equal(checkpoint.agentResults[0].agentKey, "market_analyst");
+  assert.deepEqual(readCommandCheckpoint("not-json"), { version: 1, discoveries: [], agentResults: [] });
+});
+
+test("manager persists progress and resumes failed commands without repeating completed stages", () => {
+  assert.match(source, /result_json FROM general_manager_commands/);
+  assert.match(source, /status IN \('queued','running','failed'\)/);
+  assert.match(source, /checkpoint\.discoveries\.some/);
+  assert.match(source, /checkpoint\.agentResults\.some/);
+  assert.match(source, /saveCommandCheckpoint\(db, commandId, checkpoint\)/);
 });
