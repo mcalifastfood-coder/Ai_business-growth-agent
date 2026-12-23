@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { extractBearerToken, handleGithubCommand, liveProviderReadiness, readCommandCheckpoint } from "../src/general-manager.js";
+import { extractBearerToken, handleGithubCommand, liveProviderReadiness, readCommandCheckpoint, sanitizeEnrichmentEvidence } from "../src/general-manager.js";
 
 const source = await readFile(new URL("../src/general-manager.js", import.meta.url), "utf8");
 const workflow = await readFile(new URL("../.github/workflows/scaleflow-general-manager.yml", import.meta.url), "utf8");
@@ -51,6 +51,24 @@ test("first command passes only verified company evidence to the six agents", ()
   assert.match(source, /record\?\.verificationStatus === "qualified"/);
   assert.match(source, /sourceUrl: record\.sourceUrl/);
   assert.doesNotMatch(source.slice(source.indexOf("const sectorEvidence"), source.indexOf("const snapshot")), /publishedEmail|businessEmail/);
+});
+
+
+test("AI evidence sanitizer strips published email addresses from nested enrichment", () => {
+  const sanitized = sanitizeEnrichmentEvidence({
+    enriched: true,
+    pagesFetched: ["https://example.com/team"],
+    businessEmail: { email: "ceo@example.com", mxVerified: true },
+    publishedEmails: [{ email: "owner@example.com", sourceUrl: "https://example.com/contact" }],
+    decisionMaker: { name: "Jane Doe", title: "CEO", sourceUrl: "https://example.com/team" },
+    generatedAt: "2026-12-23T00:00:00.000Z",
+    reasons: []
+  });
+  const serialized = JSON.stringify(sanitized);
+  assert.equal(sanitized.decisionMaker.name, "Jane Doe");
+  assert.doesNotMatch(serialized, /ceo@example\.com|owner@example\.com|businessEmail|publishedEmails/);
+  assert.equal(sanitized.businessEmail, undefined);
+  assert.equal(sanitized.publishedEmails, undefined);
 });
 
 test("first command is no-send and does not import prospects into the CRM", () => {
