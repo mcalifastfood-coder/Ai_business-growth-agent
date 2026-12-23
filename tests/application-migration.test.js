@@ -59,7 +59,7 @@ test("all migrations apply cleanly in order on a fresh SQLite database", () => {
   assert.deepEqual(files, [
     "0001_schema_baseline.sql", "0002_auth_sessions.sql", "0003_organizations.sql", "0004_application.sql",
     "0005_founding_offer_payments.sql", "0006_ai_workflows.sql", "0007_sales_engine.sql", "0008_prospect_discovery.sql",
-    "0009_autonomous_sales.sql", "0010_email_providers.sql", "0011_scale_flow_launch.sql", "0012_general_manager.sql"
+    "0009_autonomous_sales.sql", "0010_email_providers.sql", "0011_scale_flow_launch.sql", "0012_general_manager.sql", "0013_outreach_controls.sql"
   ]);
   // Migration numbers are unique and ordered (no conflicting duplicate 0004/0005 files).
   assert.equal(new Set(files.map((name) => name.slice(0, 4))).size, files.length);

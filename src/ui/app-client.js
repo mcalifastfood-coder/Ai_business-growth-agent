@@ -682,6 +682,12 @@ export const APP_JS = String.raw`
     }).join("");
     view.innerHTML =
       '<div class="page-head"><div><h1>Campaigns</h1><p>Human-approved outreach workspace. Campaigns are never sent without approval, and sending stays gated until an operator enables it.</p></div></div>' +
+      '<section class="panel" style="margin-bottom:16px;border-color:#3f7bff"><h3>Training Mode (5 prospects)</h3>' +
+      '<p class="muted small">Runs the pipeline on up to 5 real prospects: discovery, verification, qualification, and email generation. Drafts only — no email is sent. Requires real (non-example) prospect data.</p>' +
+      '<div class="row" style="margin-top:8px"><button class="btn" id="run-training-btn" type="button">Run Training Mode (5 prospects)</button></div>' +
+      '<div id="training-result" style="margin-top:8px"></div>' +
+      '<div class="row" style="margin-top:12px"><button class="btn btn-secondary" id="approve-auto-send-btn" type="button">Approve All &amp; Enable Auto-Send</button></div>' +
+      '<p class="muted small">Auto-send only activates after you press Approve All. Requires completed training. Honors the 100/day limit, stops on reply/unsubscribe/bounce, and never emails unverified or blocked addresses.</p></section>' +
       '<div id="campaign-msg"></div>' +
       '<details style="margin-bottom:16px"><summary>Create a draft campaign</summary>' +
       '<form id="campaign-form" class="form-grid" style="margin-top:12px">' +
@@ -702,6 +708,42 @@ export const APP_JS = String.raw`
         state.lastExcluded = result.excluded || [];
         window.location.hash = "#/campaigns/" + encodeURIComponent(result.campaign.id);
       } catch (err) { showMessage("campaign-msg", err.message, "error"); }
+    });
+    bindOptional("run-training-btn", "click", async function () {
+      var btn = byId("run-training-btn");
+      btn.disabled = true;
+      var out = byId("training-result");
+      out.innerHTML = '<p class="muted">Running training mode…</p>';
+      try {
+        var r = await api("/api/training/run", { method: "POST", body: { limit: 5 } });
+        var html = '<div class="alert alert-ok">Processed ' + r.processed + ' prospect(s), generated ' + r.generated + ' draft email(s). ' + (r.errors && r.errors.length ? 'Errors: ' + esc(r.errors.join('; ')) : 'No errors.') + '</div>';
+        if (r.samples && r.samples.length) {
+          html += '<details style="margin-top:8px"><summary>Sample generated emails</summary>';
+          for (var i = 0; i < r.samples.length; i++) {
+            var s = r.samples[i];
+            html += '<div class="panel" style="margin-top:8px"><strong>' + esc(s.company) + '</strong> &middot; ' + esc(s.email) + ' &middot; verification: ' + esc(s.verificationStatus) + '</div>';
+            html += '<div class="code-box" style="margin-top:4px"><strong>' + esc(s.subject) + '</strong>\n\n' + esc(s.body) + '</div>';
+          }
+          html += '</details>';
+        }
+        out.innerHTML = html;
+      } catch (err) {
+        out.innerHTML = '<div class="alert alert-danger">' + esc(err.message) + '</div>';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    bindOptional("approve-auto-send-btn", "click", async function () {
+      var btn = byId("approve-auto-send-btn");
+      btn.disabled = true;
+      try {
+        var r = await api("/api/outreach/approve-auto-send", { method: "POST", body: {} });
+        showMessage("campaign-msg", "Auto-send enabled at " + esc(r.approvedAt) + ".", "ok");
+      } catch (err) {
+        showMessage("campaign-msg", err.message, "error");
+      } finally {
+        btn.disabled = false;
+      }
     });
   };
 
@@ -1070,10 +1112,48 @@ export const APP_JS = String.raw`
 
   views.integrations = async function (view) {
     var data = await api("/api/integrations");
+    var ctrl = null;
+    try { ctrl = await api("/api/outreach/controls"); } catch (e) { ctrl = null; }
+    var switchPanel = '';
+    if (ctrl) {
+      switchPanel = '<section class="panel" style="margin-bottom:16px;border-color:#3f7bff"><h3>Autonomous Outreach Switch</h3>' +
+        '<div class="grid grid-2" style="margin-top:8px">' +
+        '<div><label class="check"><input type="checkbox" id="tm-toggle" ' + (ctrl.trainingMode ? 'checked' : '') + '> Training Mode: ' + (ctrl.trainingMode ? 'ON' : 'OFF') + '</label></div>' +
+        '<div><label class="check"><input type="checkbox" id="as-toggle" ' + (ctrl.autoSend ? 'checked' : '') + '> Auto-Send: ' + (ctrl.autoSend ? 'ON' : 'OFF') + '</label></div>' +
+        '<div class="field"><label for="dl-input">Daily Limit</label><input id="dl-input" type="number" min="1" max="1000" value="' + esc(String(ctrl.dailyLimit)) + '"></div>' +
+        '<div><button class="btn btn-danger" id="panic-btn" type="button">Panic Button: Stop All Sending</button></div>' +
+        '</div>' +
+        '<div class="row" style="margin-top:8px"><button class="btn btn-secondary" id="save-controls-btn" type="button">Save Controls</button></div>' +
+        '<p class="muted small" style="margin-top:8px">Training completed: ' + esc(String(ctrl.trainingCompletedAt || 'not yet')) + ' &middot; Auto-send approved: ' + esc(String(ctrl.autoSendApprovedAt || 'not yet')) + '</p></section>';
+    }
     view.innerHTML = '<div class="page-head"><div><h1>Integrations</h1><p>Honest connection status. No provider is enabled unless the operator configures and approves it.</p></div></div>' +
+      '<div id="integrations-msg"></div>' +
+      switchPanel +
       '<div class="grid grid-2">' + data.integrations.map(function (i) {
         return '<section class="panel"><div class="row-between"><h3>' + esc(i.name) + "</h3>" + statusBadge(i.status === "configured" || i.status === "polar_live_automatic" || i.status === "polar_sandbox_automatic" ? "active" : "not_configured") + "</div><p>" + esc(i.detail) + '</p><p class="muted small">Status: ' + esc(i.status) + (i.model ? " &middot; model: " + esc(i.model) : "") + (i.outboundSending ? " &middot; outbound sending: " + esc(i.outboundSending) : "") + "</p></section>";
       }).join("") + "</div>";
+    bindOptional("save-controls-btn", "click", async function () {
+      var btn = byId("save-controls-btn");
+      btn.disabled = true;
+      try {
+        var body = {
+          trainingMode: byId("tm-toggle").checked,
+          autoSend: byId("as-toggle").checked,
+          dailyLimit: Number(byId("dl-input").value) || 100
+        };
+        await api("/api/outreach/controls", { method: "PATCH", body: body });
+        showMessage("integrations-msg", "Controls saved.", "ok");
+      } catch (err) { showMessage("integrations-msg", err.message, "error"); }
+      finally { btn.disabled = false; }
+    });
+    bindOptional("panic-btn", "click", async function () {
+      if (!confirm("Stop all outreach sending immediately?")) return;
+      try {
+        await api("/api/outreach/controls", { method: "PATCH", body: { panic: true } });
+        showMessage("integrations-msg", "Panic stop activated. Auto-send disabled.", "ok");
+        renderRoute();
+      } catch (err) { showMessage("integrations-msg", err.message, "error"); }
+    });
   };
 
   views.billing = async function (view) {

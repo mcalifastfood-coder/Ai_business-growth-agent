@@ -13,6 +13,7 @@ import * as inboundHandlers from "./handlers/inbound.js";
 import * as unsubscribeHandlers from "./handlers/unsubscribe.js";
 import * as sendingHandlers from "./handlers/sending.js";
 import * as prospectDiscoveryHandlers from "./handlers/prospect-discovery.js";
+import * as trainingHandlers from "./handlers/training.js";
 import * as emailIntelligenceHandlers from "./handlers/email-intelligence.js";
 import * as adminDashboardHandlers from "./handlers/admin-dashboard.js";
 import * as dataProviderHandlers from "./handlers/data-providers.js";
@@ -230,6 +231,12 @@ async function route(request, env, url, method, path) {
   if (method === "POST" && campaignSendId !== null) return sendingHandlers.handleCampaignSend(request, env, campaignSendId);
   const campaignId = matchId(path, /^\/api\/campaigns\/([^/]+)$/);
   if (method === "GET" && campaignId !== null) return campaignHandlers.handleCampaignDetail(request, env, campaignId);
+
+  // ---- Training Mode / Outreach Controls ----
+  if (method === "POST" && path === "/api/training/run") return trainingHandlers.handleTrainingRun(request, env);
+  if (method === "GET" && path === "/api/outreach/controls") return trainingHandlers.handleOutreachControlsGet(request, env);
+  if (method === "PATCH" && path === "/api/outreach/controls") return trainingHandlers.handleOutreachControlsUpdate(request, env);
+  if (method === "POST" && path === "/api/outreach/approve-auto-send") return trainingHandlers.handleApproveAllAutoSend(request, env);
 
   // ---- Inbox, reports, usage, integrations ----
   if (method === "GET" && path === "/api/inbox") return campaignHandlers.handleInboxList(request, env);

@@ -1,9 +1,9 @@
 import { ApiError, json, readJson } from "../http.js";
-import { assertOutreachAllowed, resolveActiveMembership } from "../store.js";
+import { assertOutreachAllowed, getOrgSettings, resolveActiveMembership } from "../store.js";
 import { requireAdmin } from "./admin.js";
 import {
   enqueueSend, processSendQueue, remainingDailySends, getDailySendCount, DAILY_SEND_LIMIT,
-  isSuppressed, outreachSendingStatus, isRecipientAllowed, utcDay
+  isSuppressed, outreachSendingStatus, isRecipientAllowed, utcDay, parseTestAllowlist
 } from "../sending-engine.js";
 import { chooseProvider } from "../email-providers/index.js";
 import { requireSession, requireAction, requireRole } from "../session-guard.js";
@@ -125,6 +125,16 @@ export async function handleCampaignSend(request, env, campaignId) {
   requireRole(auth, ["owner", "admin"]);
   if (!campaignId || typeof campaignId !== "string") throw new ApiError(400, "invalid_campaign", "Campaign id is required.");
   await assertOutreachAllowed(db, env, membership.tenantId);
+
+  const orgSettings = await getOrgSettings(db, membership.tenantId);
+  if (Number(orgSettings.auto_send_enabled) !== 1) {
+    const allowlist = parseTestAllowlist(env?.OUTREACH_TEST_RECIPIENTS);
+    // Allow manual sends only to controlled test inboxes before approval.
+    // (auto_send stays off; this is for verification, not production sending.)
+    if (allowlist.length === 0) {
+      throw new ApiError(409, "auto_send_not_approved", "Press 'Approve All & Enable Auto-Send' before sending. No real email is sent until approval.");
+    }
+  }
 
   const status = outreachSendingStatus(env);
   if (!status.enabled) {

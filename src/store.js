@@ -84,7 +84,7 @@ export async function getOrganization(db, organizationId) {
 
 export async function getOrgSettings(db, organizationId) {
   const row = await db.prepare(
-    "SELECT organization_id, business_name, website, industry, country, target_customer, value_proposition, timezone, automation_paused, updated_at FROM organization_settings WHERE organization_id = ? LIMIT 1"
+    "SELECT organization_id, business_name, website, industry, country, target_customer, value_proposition, timezone, automation_paused, training_mode, auto_send_enabled, outreach_daily_limit, panic_stopped, training_completed_at, auto_send_approved_at, auto_send_approved_by, updated_at FROM organization_settings WHERE organization_id = ? LIMIT 1"
   ).bind(organizationId).first();
   if (row) return row;
   return {
@@ -97,6 +97,13 @@ export async function getOrgSettings(db, organizationId) {
     value_proposition: null,
     timezone: "UTC",
     automation_paused: 0,
+    training_mode: 0,
+    auto_send_enabled: 0,
+    outreach_daily_limit: 100,
+    panic_stopped: 0,
+    training_completed_at: null,
+    auto_send_approved_at: null,
+    auto_send_approved_by: null,
     updated_at: null
   };
 }
@@ -194,6 +201,9 @@ export async function assertOutreachAllowed(db, env, organizationId) {
   const settings = await getOrgSettings(db, organizationId);
   if (Number(settings.automation_paused) === 1) {
     throw new ApiError(409, "workspace_paused", "Workspace automation is paused. Resume it in workspace settings first.");
+  }
+  if (Number(settings.panic_stopped) === 1) {
+    throw new ApiError(409, "panic_stopped", "Outreach is stopped. Clear the panic button first.");
   }
 }
 
