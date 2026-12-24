@@ -278,11 +278,16 @@ test("multi-source discovery collects, enriches, verifies, scores and persists r
 test("provider budget exhaustion and provider outage do not stop the remaining sources", async () => {
   const env = providerEnv({ APIFY_DAILY_LIMIT: "1", GOOGLE_PLACES_DAILY_LIMIT: "10", SERPER_DAILY_LIMIT: "20" });
   const { orgId, userId } = await signupOwner(env, "Budget Workspace");
-  await recordApiUsage(env.DB, { organizationId: orgId, provider: "apify", operation: "seed", units: 1, env });
+  // Use the same fixed clock for the seeded usage event and the discovery run.
+  // Otherwise the seed inherits the wall-clock date and stops counting after UTC midnight.
+  const discoveryNow = new Date("2026-12-23T11:00:00.000Z");
+  await recordApiUsage(env.DB, {
+    organizationId: orgId, provider: "apify", operation: "seed", units: 1, env, now: discoveryNow
+  });
   const fetchImpl = providerFetch();
   const result = await runProspectDiscovery({
     env, organizationId: orgId, userId, country: "US", industry: "marketing", limit: 3,
-    fetchImpl, findContactPageImpl: null, now: new Date("2026-12-23T11:00:00.000Z")
+    fetchImpl, findContactPageImpl: null, now: discoveryNow
   });
   const sources = Object.fromEntries(result.sources.map((s) => [s.id, s]));
   assert.equal(sources.apify.status, "budget_exhausted");
