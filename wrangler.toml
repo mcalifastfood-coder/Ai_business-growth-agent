@@ -30,5 +30,9 @@ class_name = "GrowthOpsAgent"
 tag = "v1-growth-agent"
 new_sqlite_classes = ["GrowthOpsAgent"]
 
+[[routes]]
+pattern = "app.scaleflow2027.online"
+custom_domain = true
+
 [triggers]
 crons = ["*/5 * * * *"]

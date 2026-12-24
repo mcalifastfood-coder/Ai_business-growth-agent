@@ -91,18 +91,8 @@ export async function runAutoPromote(env, { now = new Date(), fetchImpl = fetch 
     const drafts = [];
     const excluded = [];
     for (const lead of leads) {
-      let siteHighlights = null;
-      if (lead.website) {
-        try {
-          const res = await fetchImpl(lead.website, { signal: AbortSignal.timeout(5000) });
-          const html = await res.text();
-          const text = html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-          const m = text.match(/Content Creation[^.]{0,140}/i) || text.match(/(?:services?|solutions?|platform)[^.]{0,140}/i);
-          siteHighlights = m ? m[0].trim() : null;
-        } catch {
-          siteHighlights = null;
-        }
-      }
+      // Skip website fetch to avoid Cloudflare subrequest limits in a single invocation.
+      const siteHighlights = null;
       try {
         const draft = createCampaignDraft({
           prospect: { company: lead.company, contactName: lead.contact_name, contactEmail: lead.email, displayName: lead.company },
