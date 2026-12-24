@@ -6,7 +6,7 @@ const SUPPORT_URL = "https://github.com/mcalifastfood-coder/Ai_business-growth-a
 
 function publicHeader() {
   return `<header class="site-header"><div class="container nav-wrap">
-  <a class="brand" href="/">AI Business Growth Agent</a>
+  <a class="brand" href="/">SCALEFLOW</a>
   <nav class="nav" aria-label="Main navigation">
     <a href="/#features">Features</a>
     <a href="/#workflow">Workflow</a>
@@ -32,8 +32,8 @@ function publicFooter() {
     <a href="/contact">Contact &amp; support</a>
     <a href="/login">Sign in</a>
   </div>
-  <p>AI Business Growth Agent helps teams find better leads, understand their needs, and turn qualified conversations into growth. It does not promise or guarantee leads, sales, or revenue. AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Email delivery for account emails depends on operator configuration. The Founding 100 annual offer is USD 149 one-time for 365 days, limited to the first 100 verified companies, with checkout through Polar and automatic activation after payment confirmation. Outreach sending is disabled.</p>
-  <p>&copy; 2026 AI Business Growth Agent. All rights reserved.</p>
+  <p>SCALEFLOW is an AI-assisted B2B growth workspace for prospect research, qualification, human-reviewed outreach, conversations and follow-ups. Product capabilities depend on configured integrations and permissions. No leads, sales or revenue are guaranteed. The Founding 100 offer is USD 149 one-time for 365 days, with activation after verified Polar payment.</p>
+  <p>&copy; 2026 SCALEFLOW. All rights reserved.</p>
 </div></footer>`;
 }
 
@@ -44,7 +44,7 @@ function publicPage({ title, description, body }) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="${description}">
-<title>${title} — AI Business Growth Agent</title>
+<meta name="theme-color" content="#080d18">\n<meta property="og:type" content="website">\n<meta property="og:site_name" content="SCALEFLOW">\n<meta property="og:title" content="${title} — SCALEFLOW">\n<meta property="og:description" content="${description}">\n<meta name="twitter:card" content="summary_large_image">\n<title>${title} — SCALEFLOW</title>
 <link rel="stylesheet" href="/assets/site.css">
 <script src="/assets/app.js" defer></script>
 </head>
@@ -98,63 +98,130 @@ function foundingOfferCard(env, request) {
 }
 
 function landingBody(env, request) {
-  return `
-<section class="hero"><div class="container">
-  <p class="eyebrow">AI Business Growth Agent</p>
-  <h1>Find better leads. Grow your business.</h1>
-  <p class="lead">Find better leads, understand their needs, and turn qualified conversations into growth. Organize prospects with full source provenance, draft human-reviewed outreach, suppress opt-outs instantly, and see honest funnel reporting.</p>
-  <div class="actions">
-    <a class="btn" href="/signup">Create a free account</a>
-    <a class="btn btn-secondary" href="#workflow">See how it works</a>
+  const billing = billingStatus(env);
+  return \`
+<section class="sf-hero">
+  <div class="container sf-hero-grid">
+    <div class="sf-hero-copy">
+      <p class="sf-kicker"><span class="sf-kicker-dot"></span> THE AI-POWERED GROWTH WORKSPACE</p>
+      <h1>Make your next customer <span>easier to find.</span></h1>
+      <p class="sf-hero-lead">SCALEFLOW brings prospect research, lead qualification, personalized outreach, conversations and follow-ups into one focused workspace — so your team can spend less time coordinating work and more time building customer relationships.</p>
+      <div class="actions sf-hero-actions">
+        <a class="btn sf-btn-primary" href="/signup">Start with a free account <span aria-hidden="true">→</span></a>
+        <a class="btn btn-secondary sf-btn-secondary" href="#how-it-works">Explore the workflow</a>
+      </div>
+      <div class="sf-trust-row">
+        <span><i class="sf-check">✓</i> Source-aware prospect records</span>
+        <span><i class="sf-check">✓</i> Human-reviewed outreach</span>
+        <span><i class="sf-check">✓</i> Clear activity history</span>
+      </div>
+    </div>
+    <div class="sf-hero-visual" aria-label="Illustrative SCALEFLOW workspace preview">
+      <div class="sf-orbit sf-orbit-one"></div><div class="sf-orbit sf-orbit-two"></div>
+      <div class="sf-window">
+        <div class="sf-window-top"><div class="sf-window-dots"><i></i><i></i><i></i></div><span> S C A L E F L O W </span><span class="sf-live"><i></i> WORKSPACE PREVIEW</span></div>
+        <div class="sf-window-body">
+          <div class="sf-preview-sidebar"><b>Overview</b><span>Prospects</span><span>Campaigns</span><span>Conversations</span><span>AI Agents</span></div>
+          <div class="sf-preview-main">
+            <div class="sf-preview-title"><div><small>YOUR GROWTH WORKSPACE</small><strong>Good morning.</strong></div><span class="sf-preview-avatar">SF</span></div>
+            <div class="sf-preview-metrics"><div><small>Prospects</small><b>—</b><em>Workspace data</em></div><div><small>Qualified</small><b>—</b><em>Evidence-based</em></div><div><small>Follow-ups</small><b>—</b><em>Next actions</em></div></div>
+            <div class="sf-preview-panel"><div class="sf-preview-panel-head"><b>Growth workflow</b><small>ILLUSTRATIVE</small></div>
+              <div class="sf-preview-step"><i>01</i><span><b>Discover companies</b><small>Research from permitted sources</small></span><em>Ready</em></div>
+              <div class="sf-preview-step"><i>02</i><span><b>Qualify prospects</b><small>Review fit and source evidence</small></span><em>Review</em></div>
+              <div class="sf-preview-step"><i>03</i><span><b>Prepare outreach</b><small>Personalized drafts for approval</small></span><em>Approval</em></div>
+              <div class="sf-preview-step"><i>04</i><span><b>Manage conversations</b><small>Replies, opt-outs and follow-ups</small></span><em>Track</em></div>
+            </div>
+            <div class="sf-preview-foot"><span><i></i> Your data stays in your workspace</span><span>CONTROLLED BY YOU</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="sf-float-card sf-float-top"><span class="sf-float-icon">✦</span><span><b>AI-assisted workflows</b><small>Specialized agents, one workspace</small></span></div>
+      <div class="sf-float-card sf-float-bottom"><span class="sf-float-icon sf-float-green">✓</span><span><b>Human approval built in</b><small>You stay in control of outreach</small></span></div>
+    </div>
   </div>
-  <p class="muted small" style="margin-top:18px">B2B market research and prospect organization. AI-assisted drafting with mandatory human approval. Manual review required before any message is sent. No guaranteed leads, sales, or revenue. Outreach sending is disabled. AI agents run on Cloudflare Workers AI when the deployment binding is enabled, and every draft needs your review. Founding 100 annual access is USD 149 one-time for 365 days with Polar checkout.</p>
+  <div class="container sf-hero-bottom"><span>BUILT FOR SMALL TEAMS AND GROWING BUSINESSES</span><span>RESEARCH · QUALIFY · ENGAGE · LEARN</span></div>
+</section>
+
+<section class="sf-proof-strip"><div class="container sf-proof-grid">
+  <div><b>One workspace</b><span>From research to reporting</span></div>
+  <div><b>Six AI specialists</b><span>Coordinated workflows</span></div>
+  <div><b>Human in control</b><span>Review before outreach</span></div>
+  <div><b>Clear provenance</b><span>Know where records came from</span></div>
 </div></section>
 
-<section class="section" id="features"><div class="container">
-  <div class="section-head"><h2>Everything you need to run a compliant prospecting workflow</h2><p class="muted">Built for teams that care about evidence, permission, and control.</p></div>
-  <div class="grid grid-3">
-    <article class="card"><h3>Prospects with provenance</h3><p>Store each prospect with source, source URL, collection time, lawful basis, and explicit contact permission. Deduplicate imports and keep research separate from outreach.</p></article>
-    <article class="card"><h3>Transparent lead scoring</h3><p>Score fit only from explicit evidence signals. Every score shows which signals are present and which evidence is missing. No black-box guesses.</p></article>
-    <article class="card"><h3>Human-approved campaigns</h3><p>Generate outreach drafts from your own value proposition and observed facts. A human must submit and approve each campaign. Sending is disabled by default and requires explicit operator enablement.</p></article>
-    <article class="card"><h3>Instant opt-out suppression</h3><p>Log replies and classify intent with transparent keyword rules. Any opt-out immediately suppresses the contact across drafts, follow-ups, and re-imports.</p></article>
-    <article class="card"><h3>Follow-up queue</h3><p>See which follow-ups are due, paused, or blocked, with the exact reason. Missing permission or provenance blocks a follow-up instead of silently failing.</p></article>
-    <article class="card"><h3>Honest reporting</h3><p>Track imported, qualified, replied, interested, converted, suppressed, and excluded records from your own workspace rows. No fabricated analytics or attribution.</p></article>
-    <article class="card"><h3>Multi-tenant workspaces</h3><p>Each workspace has its own data boundary. Roles (owner, admin, member, viewer) and secure single-use invitations control access.</p></article>
-    <article class="card"><h3>Usage and plan limits</h3><p>Monthly usage is metered server-side per workspace so you always see limits, usage, and reset dates before you hit them.</p></article>
-    <article class="card"><h3>Specialized AI agents</h3><p>Six agents handle market analysis, prospect discovery, data extraction, growth strategy, campaign copy, and follow-ups on Cloudflare Workers AI. Workflows save state step by step and resume after a restart.</p></article>
-    <article class="card"><h3>Privacy controls</h3><p>Export your data, delete your account, and keep audit records of sensitive actions. Secrets are never shown in the app or logs.</p></article>
+<section class="section sf-section" id="problem"><div class="container">
+  <div class="sf-section-heading"><p class="sf-kicker">GROWTH WITHOUT THE CHAOS</p><h2>Your growth process should feel connected.</h2><p class="muted">Prospecting in one tool, notes in another, follow-ups in a spreadsheet and reporting somewhere else creates friction. SCALEFLOW gives the workflow a shared home.</p></div>
+  <div class="sf-pain-grid">
+    <article class="sf-pain-card"><span>01</span><h3>Scattered prospect research</h3><p>Keep company details, source links and qualification notes together instead of losing context between tools.</p></article>
+    <article class="sf-pain-card"><span>02</span><h3>Generic outreach</h3><p>Prepare relevant drafts from observed company information and your own offer — then review before sending.</p></article>
+    <article class="sf-pain-card"><span>03</span><h3>Follow-ups that slip</h3><p>See conversations, next actions and blocked follow-ups in one place, with opt-outs respected.</p></article>
   </div>
 </div></section>
 
-<section class="section" id="workflow"><div class="container">
-  <div class="section-head"><h2>How the workflow fits together</h2><p class="muted">Research, review, and authorization are separate steps by design.</p></div>
-  <div class="grid grid-2">
-    <article class="card"><h3>01 &middot; Add or import prospects</h3><p>Add prospects manually or import a JSON list from your own lawful sources. Every record keeps its source, source URL, collection time, lawful basis, and contact permission status.</p></article>
-    <article class="card"><h3>02 &middot; Understand and score needs</h3><p>Summarize observed business needs and score fit from explicit signals. The product distinguishes observed facts from inferences and shows missing evidence.</p></article>
-    <article class="card"><h3>03 &middot; Draft and approve outreach</h3><p>Run the AI agent workflow for market insight, strategy, and campaign copy, or use the deterministic template drafts. Submit for review, then approve as an owner or admin. Sending is disabled by default, so approved drafts remain unsent unless the operator enables outreach and a reviewer chooses Send.</p></article>
-    <article class="card"><h3>04 &middot; Handle replies and follow up</h3><p>Log replies manually, classify them, and suppress opt-outs immediately. Plan follow-ups with clear next actions and blocking reasons; pause automation at any time.</p></article>
+<section class="section sf-section sf-dark-section" id="platform"><div class="container">
+  <div class="sf-section-heading"><p class="sf-kicker">ONE CONNECTED PLATFORM</p><h2>Meet the workflow behind better customer conversations.</h2><p class="muted">SCALEFLOW connects the operational steps that help a team move from company research to thoughtful, permission-aware engagement.</p></div>
+  <div class="sf-capability-grid">
+    <article class="sf-capability sf-capability-featured"><div class="sf-cap-icon">⌕</div><span class="sf-cap-label">01 / DISCOVERY</span><h3>Find relevant companies</h3><p>Organize company research from permitted sources, preserve source URLs and collection context, and keep unapproved contacts out of outreach.</p><a href="/signup">Explore prospecting <span>↗</span></a></article>
+    <article class="sf-capability"><div class="sf-cap-icon">◎</div><span class="sf-cap-label">02 / QUALIFICATION</span><h3>Understand fit</h3><p>Use evidence-based signals to score prospects and show where information is missing.</p></article>
+    <article class="sf-capability"><div class="sf-cap-icon">✳</div><span class="sf-cap-label">03 / PERSONALIZATION</span><h3>Make messages relevant</h3><p>Prepare tailored drafts using company context and your value proposition.</p></article>
+    <article class="sf-capability"><div class="sf-cap-icon">↗</div><span class="sf-cap-label">04 / CAMPAIGNS</span><h3>Keep outreach controlled</h3><p>Review, approve, pause and manage campaign activity with clear operator controls.</p></article>
+    <article class="sf-capability"><div class="sf-cap-icon">↔</div><span class="sf-cap-label">05 / CONVERSATIONS</span><h3>Stay on top of replies</h3><p>Bring replies and contact status into the workflow, with suppression for opt-outs and complaints.</p></article>
+    <article class="sf-capability"><div class="sf-cap-icon">◷</div><span class="sf-cap-label">06 / FOLLOW-UPS</span><h3>Know what happens next</h3><p>Track due tasks, pauses and blockers so the next step is visible to your team.</p></article>
+    <article class="sf-capability"><div class="sf-cap-icon">▥</div><span class="sf-cap-label">07 / ANALYTICS</span><h3>Learn from real activity</h3><p>Review your workspace funnel and usage from actual stored records, not invented performance claims.</p></article>
+    <article class="sf-capability"><div class="sf-cap-icon">⌘</div><span class="sf-cap-label">08 / AI AGENTS</span><h3>Specialists working together</h3><p>Six specialized agents support research, extraction, strategy, campaign copy and follow-up analysis.</p></article>
   </div>
 </div></section>
 
-<section class="section" id="pricing"><div class="container">
-  <div class="section-head"><h2>Simple plans</h2><p class="muted">${billingStatus(env).message}</p></div>
-  ${foundingOfferCard(env, request)}
-  <div class="grid grid-3" style="margin-top:16px">${planCards()}</div>
-  <p class="muted small" style="margin-top:16px">Monthly plan prices are reference limits, not an active monthly billing offer. New workspaces start on Starter limits. See <a href="/pricing">pricing details</a>.</p>
+<section class="section sf-section" id="how-it-works"><div class="container">
+  <div class="sf-section-heading"><p class="sf-kicker">A CLEAR PATH FROM RESEARCH TO ACTION</p><h2>One workflow. Every step visible.</h2><p class="muted">Keep research, review and authorization separate, so your team knows what is ready and what still needs attention.</p></div>
+  <div class="sf-flow">
+    <article><span class="sf-flow-number">01</span><div><h3>Discover</h3><p>Bring in companies from permitted sources or your own imports. Keep source evidence with each record.</p></div><span class="sf-flow-tag">Company research</span></article>
+    <article><span class="sf-flow-number">02</span><div><h3>Qualify</h3><p>Review fit signals, verify available business contact details and remove duplicates or suppressed contacts.</p></div><span class="sf-flow-tag">Evidence and fit</span></article>
+    <article><span class="sf-flow-number">03</span><div><h3>Prepare</h3><p>Generate relevant message drafts based on observed facts and your offer. Review and approve before any send.</p></div><span class="sf-flow-tag">Human review</span></article>
+    <article><span class="sf-flow-number">04</span><div><h3>Engage</h3><p>When outreach is enabled and approved, manage sending, replies, opt-outs and follow-up tasks.</p></div><span class="sf-flow-tag">Controlled outreach</span></article>
+    <article><span class="sf-flow-number">05</span><div><h3>Improve</h3><p>Use workspace reporting to understand what happened and decide what to improve next.</p></div><span class="sf-flow-tag">Real activity</span></article>
+  </div>
 </div></section>
 
-<section class="section" id="faq"><div class="container">
-  <div class="section-head"><h2>Frequently asked questions</h2></div>
-  <div class="prose">
-    <details open><summary>Does the product send emails or messages to prospects?</summary><p>Outreach sending is disabled by default. When the operator enables it, every campaign still requires human approval, includes an unsubscribe link, honors suppression and opt-outs, and is capped at 100 emails per day across the platform. No campaign is sent without approval.</p></details>
-    <details><summary>Where does prospect data come from?</summary><p>Only from what you add or import from lawful sources you choose. The product does not scrape websites, bypass access controls, or buy contact lists. Every prospect keeps its source, source URL, collection time, lawful basis, and permission status.</p></details>
-    <details><summary>Does AI invent facts about prospects?</summary><p>AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Each request uses only your workspace facts and the text you supply, and every AI output is validated by the server before it is saved. Agents are instructed not to invent contact details or results. Lead scoring, template drafts, reply classification, and recommendations use transparent deterministic rules. You can also run the product without AI.</p></details>
-    <details><summary>Can I stop all outreach or background work?</summary><p>Yes. Workspace owners and admins can pause workspace automation and campaign actions. The platform operator can pause outreach and background jobs for the whole service.</p></details>
-    <details><summary>Can I export or delete my data?</summary><p>Yes. Workspace owners and admins can export workspace data as JSON, prospects as CSV, and delete their account from Workspace settings. Account deletion requires your password and a typed confirmation.</p></details>
-    <details><summary>How do I buy the Founding 100 annual offer?</summary><p>The Founding 100 offer is USD 149 paid once through Polar Checkout for 365 days of access, limited to the first 100 verified companies, with no auto-renew. Sign in as a workspace owner, open Billing, and click Buy Now. After Polar confirms the payment, your seat and access activate. Monthly Starter, Pro, and Agency prices are reference limits, and self-serve monthly billing is not enabled.</p></details>
-    <details><summary>Do you guarantee leads, sales, or revenue?</summary><p>No. The product helps you organize and review prospecting work. It does not promise or guarantee any business result.</p></details>
+<section class="section sf-section sf-agent-section"><div class="container sf-agent-layout">
+  <div><p class="sf-kicker">A SPECIALIZED AI TEAM</p><h2>More than a chatbot. A coordinated team of agents.</h2><p class="muted">SCALEFLOW's six-step AI workflow supports market analysis, prospect discovery, data extraction, growth strategy, campaign copywriting and follow-up analysis. Workflows persist step by step and can resume after interruptions.</p><a class="btn sf-btn-primary" href="/signup">Explore the workspace <span>→</span></a></div>
+  <div class="sf-agent-stack">
+    <div class="sf-agent-row"><i>01</i><span><b>Market analyst</b><small>Maps the market context</small></span><em>INSIGHT</em></div>
+    <div class="sf-agent-row"><i>02</i><span><b>Discovery agent</b><small>Finds relevant company records</small></span><em>RESEARCH</em></div>
+    <div class="sf-agent-row"><i>03</i><span><b>Data extraction agent</b><small>Structures source-backed details</small></span><em>DATA</em></div>
+    <div class="sf-agent-row"><i>04</i><span><b>Growth strategist</b><small>Suggests practical next steps</small></span><em>STRATEGY</em></div>
+    <div class="sf-agent-row"><i>05</i><span><b>Campaign copywriter</b><small>Prepares tailored draft messaging</small></span><em>CONTENT</em></div>
+    <div class="sf-agent-row"><i>06</i><span><b>Follow-up analyst</b><small>Highlights next actions</small></span><em>FOLLOW-UP</em></div>
   </div>
-</div></section>`;
+</div></section>
+
+<section class="section sf-section" id="control"><div class="container">
+  <div class="sf-control-card"><div><p class="sf-kicker">CONTROL IS A FEATURE</p><h2>Automation should support your decisions — not take them away.</h2><p class="muted">SCALEFLOW keeps permissions, review and suppression at the center of the workflow. Your team can inspect the source, approve the message and pause activity when needed.</p></div>
+    <ul class="sf-control-list"><li><i>✓</i> Source and collection context stored with prospect records</li><li><i>✓</i> Contact permission required before outreach</li><li><i>✓</i> Human approval before campaign sending</li><li><i>✓</i> Unsubscribe and suppression controls</li><li><i>✓</i> Workspace roles and audit history</li><li><i>✓</i> Clear usage limits and operator controls</li></ul>
+  </div>
+</div></section>
+
+<section class="section sf-section sf-pricing-section" id="pricing"><div class="container">
+  <div class="sf-section-heading sf-center"><p class="sf-kicker">EARLY ACCESS</p><h2>Start building a more connected growth process.</h2><p class="muted">Create an account to explore the workspace. Upgrade through the verified Founding 100 offer when you're ready.</p></div>
+  \${foundingOfferCard(env, request)}
+  <p class="sf-pricing-note">One-time payment. No automatic renewal. Access activates only after Polar confirms the payment. Monthly plan amounts shown elsewhere are reference limits and are not currently available for self-serve purchase.</p>
+  <div class="sf-free-cta"><div><b>Not ready to purchase?</b><span>Create your workspace first and explore the available features.</span></div><a class="btn btn-secondary sf-btn-secondary" href="/signup">Create a free account <span>→</span></a></div>
+</div></section>
+
+<section class="section sf-section" id="faq"><div class="container sf-faq-layout">
+  <div class="sf-section-heading"><p class="sf-kicker">GOOD QUESTIONS</p><h2>Before you get started.</h2><p class="muted">Straight answers about how SCALEFLOW works today.</p><a href="/faq" class="sf-text-link">Visit the full FAQ <span>↗</span></a></div>
+  <div class="prose sf-faq">
+    <details><summary>Does SCALEFLOW automatically send emails?</summary><p>Campaign sending is controlled by the operator and requires a human-approved campaign, explicit contact permission and suppression checks. The platform enforces a maximum of 100 emails per day when sending is enabled.</p></details>
+    <details><summary>Where does prospect information come from?</summary><p>Records can be added manually, imported from sources you are authorized to use, or discovered through configured public sources. Each discovered record retains provenance and remains review-only until contact permission is confirmed.</p></details>
+    <details><summary>What do the AI agents actually do?</summary><p>Six specialized agents support market analysis, discovery, extraction, growth strategy, campaign copy and follow-up analysis. AI features depend on the deployed Workers AI binding and configured limits.</p></details>
+    <details><summary>Do you guarantee customers or revenue?</summary><p>No. SCALEFLOW provides workflow and decision-support tools. Results depend on your market, offer, data quality and execution. No leads, sales or revenue are guaranteed.</p></details>
+    <details><summary>How does the Founding 100 offer work?</summary><p>It is USD 149 paid once for 365 days of access, limited to the first 100 verified companies. There is no automatic renewal. Access is granted only after Polar verifies the payment through its webhook.</p></details>
+    <details><summary>Can I control my data and team access?</summary><p>Yes. Workspace roles, invitations, audit history, data export and account controls are available. See the privacy policy and terms for details.</p></details>
+  </div>
+</div></section>
+
+<section class="sf-final-cta"><div class="container"><p class="sf-kicker">YOUR NEXT GROWTH STEP STARTS HERE</p><h2>Bring your growth workflow into focus.</h2><p>Start with a workspace. Keep the process visible. Make every next step intentional.</p><div class="actions"><a class="btn sf-btn-primary" href="/signup">Create your SCALEFLOW account <span>→</span></a><a class="btn btn-secondary sf-btn-secondary" href="/pricing">View the offer</a></div></div></section>
+\`;
 }
 
 function pricingBody(env, request) {
@@ -513,7 +580,7 @@ function adminPage() {
 }
 
 const PUBLIC_ROUTES = {
-  "/": { title: "Find better leads", description: "Find better leads, understand their needs, and turn qualified conversations into growth.", body: landingBody },
+  "/": { title: "AI Business Growth Platform", description: "Discover companies, qualify prospects and manage personalized outreach, conversations and follow-ups in one AI-assisted growth workspace.", body: landingBody },
   "/pricing": { title: "Pricing", description: "Founding 100 annual access and plan limits for AI Business Growth Agent.", body: pricingBody },
   "/faq": { title: "FAQ", description: "Frequently asked questions about AI Business Growth Agent.", body: faqBody },
   "/privacy": { title: "Privacy policy", description: "How AI Business Growth Agent handles your data.", body: privacyBody },
