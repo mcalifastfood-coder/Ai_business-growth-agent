@@ -1,0 +1,9 @@
+{
+  "redirects": [
+    {
+      "source": "/contact",
+      "destination": "https://app.scaleflow2027.online/contact",
+      "permanent": true
+    }
+  ]
+}
