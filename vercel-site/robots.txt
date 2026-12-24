@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://aibusiness-growth-agent-vercel-site.vercel.app/sitemap.xml
