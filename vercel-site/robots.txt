@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://aibusiness-growth-agent-vercel-site.vercel.app/sitemap.xml
+Sitemap: https://www.scaleflow2027.online/sitemap.xml
