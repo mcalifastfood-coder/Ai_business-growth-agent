@@ -8,8 +8,8 @@ function publicHeader() {
   return `<header class="site-header"><div class="container nav-wrap">
   <a class="brand" href="/">SCALEFLOW</a>
   <nav class="nav" aria-label="Main navigation">
-    <a href="/#features">Features</a>
-    <a href="/#workflow">Workflow</a>
+    <a href="/#platform">Features</a>
+    <a href="/#how-it-works">Workflow</a>
     <a href="/pricing">Pricing</a>
     <a href="/faq">FAQ</a>
     <a href="/contact">Contact</a>
@@ -24,7 +24,7 @@ function publicHeader() {
 function publicFooter() {
   return `<footer class="site-footer"><div class="container">
   <div class="footer-links">
-    <a href="/#features">Features</a>
+    <a href="/#platform">Features</a>
     <a href="/pricing">Pricing</a>
     <a href="/faq">FAQ</a>
     <a href="/privacy">Privacy policy</a>
