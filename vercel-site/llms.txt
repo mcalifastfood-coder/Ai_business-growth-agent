@@ -28,6 +28,7 @@
 - Monthly self-serve billing is not currently enabled. The current paid offer is Founding 100 access: USD 149 paid once for 365 days, with no automatic renewal, subject to confirmed checkout.
 
 ## Guides
+- AI lead generation tools buyer guide: https://www.scaleflow2027.online/ai-lead-generation-tools/
 - AI sales automation: https://www.scaleflow2027.online/ai-sales-automation/
 - AI lead generation: https://www.scaleflow2027.online/ai-lead-generation/
 - AI SDR agents: https://www.scaleflow2027.online/ai-sdr-agent/
