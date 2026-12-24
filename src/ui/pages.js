@@ -581,9 +581,24 @@ const AUTH_ROUTES = {
 };
 
 /** Render a GET/HEAD page route. Returns null when the path is not a page. */
+const ALIAS_REDIRECTS = {
+  "/get-started": "/signup",
+  "/start": "/signup",
+  "/signin": "/login",
+  "/sign-in": "/login",
+  "/sign-up": "/signup",
+  "/register": "/signup",
+  "/app/billing": "/app#/billing",
+  "/billing": "/login?next=%2Fapp%23%2Fbilling"
+};
+
 export function handlePage(request, env, url) {
   if (request.method !== "GET" && request.method !== "HEAD") return null;
   const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
+
+  if (Object.hasOwn(ALIAS_REDIRECTS, path)) {
+    return redirect(ALIAS_REDIRECTS[path]);
+  }
 
   if (Object.hasOwn(PUBLIC_ROUTES, path)) {
     const route = PUBLIC_ROUTES[path];
