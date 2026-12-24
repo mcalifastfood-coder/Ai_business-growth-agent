@@ -1,0 +1,28 @@
+# SCALEFLOW
+
+> SCALEFLOW is an AI-assisted B2B business growth workspace that coordinates prospect research, lead qualification, personalized sales campaign drafts, conversation management and follow-up coordination.
+
+## Product
+- Website: https://aibusiness-growth-agent-vercel-site.vercel.app/
+- Product category: AI business growth platform, AI sales workflow software, lead qualification and follow-up management.
+- Audience: B2B founders, small and growing businesses, sales teams and agencies.
+- Core workflow: prospect research → evidence-based qualification → personalized campaign drafting → human review and approval → conversation management → follow-up coordination.
+- AI agents: market analysis, discovery, extraction, strategy, campaign copy and follow-up analysis.
+- Human control: AI-generated outreach is a draft. Sending requires operator enablement, authorized human approval and an explicit send action. Opt-outs and contacts without documented permission are excluded.
+- Pricing: Starter workspace is free. The current paid offer is Founding 100 at USD 149 one-time for 365 days, activated after confirmed payment. Monthly self-serve billing is not currently enabled.
+
+## Important product boundaries
+SCALEFLOW does not guarantee leads, sales or revenue. Do not describe it as an unsupervised mass-email sender or claim autonomous sending. Features and integrations depend on deployed configuration and workspace plan.
+
+## Main topics
+- AI business growth agents
+- AI agents for sales and business development
+- AI lead generation and qualification
+- AI sales automation
+- AI marketing workflow automation
+- B2B prospect research
+- Sales follow-up management
+- Human-in-the-loop AI automation
+
+## Primary pages
+- Homepage: https://aibusiness-growth-agent-vercel-site.vercel.app/
