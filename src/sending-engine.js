@@ -368,20 +368,6 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
       continue;
     }
 
-    try {
-      const { checkContactEligibility } = await import("./safety-gate.js");
-      const elig = await checkContactEligibility(db, row.organization_id, row.to_email);
-      if (!elig.allowed) {
-        await db.prepare("UPDATE send_queue SET status = 'excluded', error = ? WHERE id = ?").bind(String(elig.reason || "contact_not_eligible").slice(0, 200), row.id).run();
-        skipped += 1;
-        continue;
-      }
-    } catch {
-      await db.prepare("UPDATE send_queue SET status = 'queued', error = 'contact_eligibility_check_failed' WHERE id = ?").bind(row.id).run();
-      skipped += 1;
-      continue;
-    }
-
     // Healthy candidate providers (rotation order: least used sender first).
     const healthyCandidates = [];
     for (const pid of candidates) {
@@ -391,12 +377,6 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
     if (healthyCandidates.length > 1) {
       healthyCandidates.sort((a, b) => (sendsToday.get(a) || 0) - (sendsToday.get(b) || 0)
         || candidates.indexOf(a) - candidates.indexOf(b));
-    }
-
-    if (await isSuppressed(db, row.organization_id, row.to_email)) {
-      await db.prepare("UPDATE send_queue SET status = 'suppressed', error = 'suppressed' WHERE id = ?").bind(row.id).run();
-      skipped += 1;
-      continue;
     }
 
     if (allowlist.length > 0 && !allowlist.includes(String(row.to_email).toLowerCase())) {
