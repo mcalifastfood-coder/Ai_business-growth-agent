@@ -30,6 +30,7 @@ test("processSendQueue sends and enforces daily limit", async () => {
   const db = env.DB;
   await db.prepare("INSERT INTO users (id, email, password_hash, plan, created_at, email_verified, active_organization_id) VALUES ('u1','u1@test.com','h','starter',datetime('now'),1,'org1')").run();
   await db.prepare("INSERT INTO organizations (id, name, owner_user_id, plan, created_at, updated_at) VALUES ('org1','Org','u1','starter',datetime('now'),datetime('now'))").run();
+  await db.prepare("INSERT INTO organization_settings (organization_id, updated_at, automation_paused, training_mode, auto_send_enabled, panic_stopped, auto_send_approved_at) VALUES ('org1',datetime('now'),0,0,1,0,datetime('now'))").run();
   await db.prepare("INSERT INTO organization_memberships (id, user_id, organization_id, role, status, created_at, updated_at) VALUES ('m1','u1','org1','owner','active',datetime('now'),datetime('now'))").run();
 
   // Fill daily total to limit-1
@@ -47,6 +48,7 @@ test("processSendQueue skips suppressed recipients", async () => {
   const db = env.DB;
   await db.prepare("INSERT INTO users (id, email, password_hash, plan, created_at, email_verified, active_organization_id) VALUES ('u1','u1@test.com','h','starter',datetime('now'),1,'org1')").run();
   await db.prepare("INSERT INTO organizations (id, name, owner_user_id, plan, created_at, updated_at) VALUES ('org1','Org','u1','starter',datetime('now'),datetime('now'))").run();
+  await db.prepare("INSERT INTO organization_settings (organization_id, updated_at, automation_paused, training_mode, auto_send_enabled, panic_stopped, auto_send_approved_at) VALUES ('org1',datetime('now'),0,0,1,0,datetime('now'))").run();
   await db.prepare("INSERT INTO organization_memberships (id, user_id, organization_id, role, status, created_at, updated_at) VALUES ('m1','u1','org1','owner','active',datetime('now'),datetime('now'))").run();
   await addSuppression(db, { organizationId: "org1", email: "blocked@b.com", reason: "test" });
   await enqueueSend(db, { organizationId: "org1", toEmail: "blocked@b.com", subject: "s", body: "b", idempotencyKey: "k3" });
