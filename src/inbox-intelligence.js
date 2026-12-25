@@ -78,14 +78,27 @@ export async function checkMx(domain) {
   return answers.map((a) => String(a.data || "")).filter(Boolean);
 }
 
+export async function checkReturnPath(domain) {
+  // Return-Path is typically a subdomain (mail./bounces./rp.) with MX or CNAME.
+  const candidates = [`mail.${domain}`, `bounces.${domain}`, `rp.${domain}`];
+  for (const host of candidates) {
+    const mx = await dohQuery(host, "MX");
+    if (mx.length > 0) return { host, present: true, records: mx.map((a) => String(a.data || "")) };
+    const cname = await dohQuery(host, "CNAME");
+    if (cname.length > 0) return { host, present: true, records: cname.map((a) => String(a.data || "")) };
+  }
+  return { host: null, present: false, records: [] };
+}
+
 export async function checkDnsAuth(domain, { dkimSelector } = {}) {
-  const [spf, dmarc, dkim, mx] = await Promise.all([
+  const [spf, dmarc, dkim, mx, returnPath] = await Promise.all([
     checkSpf(domain),
     checkDmarc(domain),
     checkDkim(domain, dkimSelector || "default"),
-    checkMx(domain)
+    checkMx(domain),
+    checkReturnPath(domain)
   ]);
-  return { domain, spf, dmarc, dkim, mx, checkedAt: new Date().toISOString() };
+  return { domain, spf, dmarc, dkim, mx, returnPath, checkedAt: new Date().toISOString() };
 }
 
 /**
@@ -120,5 +133,6 @@ export default {
   checkDkim,
   checkDmarc,
   checkMx,
+  checkReturnPath,
   happyDeliverClient
 };

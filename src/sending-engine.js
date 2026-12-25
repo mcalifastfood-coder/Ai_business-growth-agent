@@ -1,6 +1,8 @@
 import { normalizeEmail } from "./http.js";
+export * from "./safety-gate.js";
 import { emailDeliveryStatus } from "./email-provider.js";
-import { chooseProvider, sendViaProvider } from "./email-providers/index.js";
+import { chooseProvider, sendViaProvider, configuredProviders } from "./email-providers/index.js";
+import { dailyLimitFor, canSpendProviderBudget } from "./api-usage.js";
 import {
   isProviderHealthy,
   isProviderBounceOverLimit,
@@ -11,10 +13,48 @@ import {
 import { createUnsubscribeToken, storeUnsubscribeToken, buildUnsubscribeUrl } from "./unsubscribe.js";
 import { recordApiUsage } from "./api-usage.js";
 
-const DEFAULT_BASE_URL = "https://ai-business-growth-agent.mcali-fastfood1.workers.dev";
+const DEFAULT_BASE_URL = "https://app.scaleflow2027.online";
 
 export const DAILY_SEND_LIMIT = 100;
 export const PER_DOMAIN_MIN_INTERVAL_MS = 5000;
+
+const SENDING_PROVIDER_PRIORITY = ["resend", "serversmtp", "mailersend"];
+
+/**
+ * Ordered list of configured email-sending providers to use for outreach.
+ * The operator's preferred provider (EMAIL_PROVIDER) leads; the rest act as
+ * fallbacks so that when one provider is exhausted or unhealthy the engine
+ * switches to the next instead of stopping.
+ */
+export function sendingProviderCandidates(env) {
+  const configured = new Set(
+    (configuredProviders(env) || [])
+      .map((p) => p?.id)
+      .filter((id) => SENDING_PROVIDER_PRIORITY.includes(id))
+  );
+  const order = [...SENDING_PROVIDER_PRIORITY];
+  const preferred = env?.EMAIL_PROVIDER;
+  if (preferred && configured.has(preferred)) {
+    const idx = order.indexOf(preferred);
+    if (idx > 0) {
+      order.splice(idx, 1);
+      order.unshift(preferred);
+    }
+  }
+  return order.filter((id) => configured.has(id));
+}
+
+/**
+ * Combined daily ceiling across all configured sending providers. Falls back
+ * to the single-provider 100 limit when no provider is configured (capture).
+ */
+export function combinedDailySendLimit(env) {
+  const candidates = sendingProviderCandidates(env);
+  if (candidates.length === 0) return DAILY_SEND_LIMIT;
+  const total = candidates.reduce((sum, id) => sum + dailyLimitFor(env, id), 0);
+  if (total <= 0) return DAILY_SEND_LIMIT;
+  return Math.min(total, DAILY_SEND_LIMIT);
+}
 
 export function utcDay(date = new Date()) {
   return date.toISOString().slice(0, 10);
@@ -50,11 +90,12 @@ export function outreachSendingStatus(env) {
     else if (env?.MAILGUN_API_KEY) providerName = "mailgun";
     else if (env?.AWS_ACCESS_KEY_ID && env?.AWS_SECRET_ACCESS_KEY) providerName = "ses";
     else if (env?.SERVERSMTP_API_KEY && env?.SERVERSMTP_CONSUMER_SECRET) providerName = "serversmtp";
+    else if (env?.MAILERSEND_API_KEY) providerName = "mailersend";
     else if (env?.EMAIL_API_KEY) providerName = "resend";
   }
   // Fallback: dynamic import not available sync; check env keys.
   const capture = providerName === "capture";
-  const configured = email.configured || Boolean(env?.RESEND_API_KEY || env?.EMAIL_API_KEY || env?.AWS_ACCESS_KEY_ID || env?.MAILGUN_API_KEY || env?.POSTMARK_SERVER_TOKEN || (env?.SERVERSMTP_API_KEY && env?.SERVERSMTP_CONSUMER_SECRET));
+  const configured = email.configured || Boolean(env?.RESEND_API_KEY || env?.EMAIL_API_KEY || env?.AWS_ACCESS_KEY_ID || env?.MAILGUN_API_KEY || env?.POSTMARK_SERVER_TOKEN || (env?.SERVERSMTP_API_KEY && env?.SERVERSMTP_CONSUMER_SECRET) || env?.MAILERSEND_API_KEY);
   const enabledFlag = env?.OUTREACH_ENABLED === true || env?.OUTREACH_ENABLED === "true";
   const enabled = configured && !capture && enabledFlag;
   const allowlist = parseTestAllowlist(env?.OUTREACH_TEST_RECIPIENTS);
@@ -84,9 +125,9 @@ export async function getDailySendCount(db, day = utcDay()) {
   return Number(row?.count) || 0;
 }
 
-export async function remainingDailySends(db, day = utcDay()) {
+export async function remainingDailySends(db, day = utcDay(), limit = DAILY_SEND_LIMIT) {
   const used = await getDailySendCount(db, day);
-  return Math.max(0, DAILY_SEND_LIMIT - used);
+  return Math.max(0, (Number(limit) > 0 ? Number(limit) : DAILY_SEND_LIMIT) - used);
 }
 
 /**
@@ -94,13 +135,14 @@ export async function remainingDailySends(db, day = utcDay()) {
  * Returns true only if the hard 100/day ceiling was not exceeded.
  * Single UPDATE ... WHERE count < limit is atomic in SQLite/D1.
  */
-export async function reserveDailySend(db, now = new Date()) {
+export async function reserveDailySend(db, now = new Date(), limit = DAILY_SEND_LIMIT) {
+  const cap = Number(limit) > 0 ? Number(limit) : DAILY_SEND_LIMIT;
   const day = utcDay(now);
   const nowIso = now.toISOString();
   await db.prepare("INSERT OR IGNORE INTO daily_send_totals (day, count, updated_at) VALUES (?, 0, ?)").bind(day, nowIso).run();
   const result = await db.prepare(
     "UPDATE daily_send_totals SET count = count + 1, updated_at = ? WHERE day = ? AND count < ?"
-  ).bind(nowIso, day, DAILY_SEND_LIMIT).run();
+  ).bind(nowIso, day, cap).run();
   return Number(result?.meta?.changes ?? 0) === 1;
 }
 
@@ -166,8 +208,12 @@ async function deliverViaProvider(env, status, row) {
   }
   const providerId = row.provider || status.provider || "resend";
   const { sendViaProvider } = await import("./email-providers/index.js");
+  // Each sender keeps its own From address (rotating senders alternate inboxes).
+  const providerFrom = providerId === "serversmtp"
+    ? (env.SERVERSMTP_FROM || env.EMAIL_FROM)
+    : (providerId === "mailersend" ? (env.MAILERSEND_FROM || env.EMAIL_FROM) : env.EMAIL_FROM);
   const message = {
-    from: env.EMAIL_FROM,
+    from: providerFrom,
     to: row.to_email,
     subject: row.subject,
     text: row.body
@@ -186,9 +232,21 @@ async function deliverViaProvider(env, status, row) {
  * reserved atomically before delivery. Failed deliveries release the slot.
  */
 export async function processSendQueue(env, db, { now = new Date(), maxBatch = DAILY_SEND_LIMIT, organizationId = null } = {}) {
+  // Central safety gate: platform controls (fail closed).
+  let platformFlags = { available: false, outreachPaused: true, jobsPaused: true };
+  try {
+    const { readPlatformFlags } = await import("./store.js");
+    platformFlags = await readPlatformFlags(env);
+  } catch { /* fail closed */ }
+  if (!platformFlags.available) return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: 0, reason: "platform_controls_unavailable" };
+  if (platformFlags.jobsPaused) return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: 0, reason: "jobs_paused" };
+  if (platformFlags.outreachPaused) return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: 0, reason: "outreach_paused" };
+
   const status = outreachSendingStatus(env);
-  if (!status.enabled && status.provider !== "capture") return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: await remainingDailySends(db, utcDay(now)), reason: "outreach_sending_disabled" };
-  const remaining = await remainingDailySends(db, utcDay(now));
+  const capture = status.provider === "capture";
+  const combinedLimit = capture ? DAILY_SEND_LIMIT : combinedDailySendLimit(env);
+  if (!status.enabled && !capture) return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: await remainingDailySends(db, utcDay(now), combinedLimit), reason: "outreach_sending_disabled" };
+  const remaining = await remainingDailySends(db, utcDay(now), combinedLimit);
   if (remaining <= 0) return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: 0, reason: "daily_limit_reached" };
 
   const batchLimit = Math.min(Math.max(1, Number(maxBatch) || DAILY_SEND_LIMIT), remaining);
@@ -224,19 +282,45 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
     healthCache.set(pid, ok);
     return ok;
   }
-  function serversmtpConfigured() {
-    return Boolean(env?.SERVERSMTP_API_KEY && env?.SERVERSMTP_CONSUMER_SECRET && (env?.SERVERSMTP_FROM || env?.EMAIL_FROM));
-  }
   const allowlist = parseTestAllowlist(env.OUTREACH_TEST_RECIPIENTS);
   const nowIso = now.toISOString();
+  const candidates = capture ? ["capture"] : sendingProviderCandidates(env);
+  // Round-robin senders: prefer the candidate with the fewest sends today so
+  // available sender addresses are used in turn instead of one for all mail.
+  const sendsToday = new Map();
+  if (!capture) {
+    try {
+      const dayStart = `${utcDay(now)}T00:00:00.000Z`;
+      const usage = await db.prepare(
+        "SELECT provider, COUNT(*) AS total FROM api_usage_events WHERE operation = 'send_email' AND created_at >= ? GROUP BY provider"
+      ).bind(dayStart).all();
+      for (const u of usage?.results ?? []) sendsToday.set(u.provider, Number(u.total) || 0);
+    } catch { /* rotation falls back to the fixed candidate order */ }
+  }
 
+  let globalExhausted = false;
   for (const row of rows) {
+    if (globalExhausted) break;
     // Atomic claim prevents two overlapping schedulers/requests from sending the same row.
     const claim = await db.prepare("UPDATE send_queue SET status = 'sending' WHERE id = ? AND status = 'queued'").bind(row.id).run();
     if (Number(claim?.meta?.changes ?? 0) !== 1) { skipped += 1; continue; }
 
+    // Central safety gate (fail closed) — platform, org, provider, recipient.
+    try {
+      const { evaluateSafetyGate } = await import("./safety-gate.js");
+      const gate = await evaluateSafetyGate(env, db, { organizationId: row.organization_id, recipientEmail: row.to_email, checkDailyCap: false });
+      if (!gate.allowed) {
+        await db.prepare("UPDATE send_queue SET status = 'queued', error = ? WHERE id = ?").bind(String(gate.reason || "safety_gate_blocked").slice(0, 200), row.id).run();
+        skipped += 1;
+        continue;
+      }
+    } catch {
+      await db.prepare("UPDATE send_queue SET status = 'queued', error = 'safety_gate_error' WHERE id = ?").bind(row.id).run();
+      skipped += 1;
+      continue;
+    }
+
     // Workspace and prospect policy is re-checked immediately before delivery.
-    // Missing settings fail closed. Training mode is draft/test-only and must never send externally.
     const workspaceApproved =
       Number(row.workspace_paused ?? 1) === 0 &&
       Number(row.training_mode ?? 1) === 0 &&
@@ -248,13 +332,22 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
       skipped += 1;
       continue;
     }
-    if (row.prospect_id && (
+    // A real prospect record is required; missing prospect_id or missing
+    // prospect row (no contact_permitted) blocks the send.
+    const hasProspectRecord = row.contact_permitted !== null || row.lawful_basis !== null ||
+      row.email_verification_status !== null || row.prospect_status !== null;
+    if (!row.prospect_id || !hasProspectRecord) {
+      await db.prepare("UPDATE send_queue SET status = 'held_for_review', error = 'prospect_missing' WHERE id = ?").bind(row.id).run();
+      skipped += 1;
+      continue;
+    }
+    if (
       Number(row.contact_permitted ?? 0) !== 1 ||
       !row.lawful_basis ||
       /research only|contact not yet permitted|not permitted/i.test(String(row.lawful_basis)) ||
-      row.prospect_status === "suppressed" ||
+      row.prospect_status === "suppressed" || row.prospect_status === "bounced" || row.prospect_status === "complained" ||
       row.email_verification_status !== "valid"
-    )) {
+    ) {
       await db.prepare("UPDATE send_queue SET status = 'held_for_review', error = 'prospect_permission_or_verification_missing' WHERE id = ?").bind(row.id).run();
       skipped += 1;
       continue;
@@ -262,9 +355,7 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
 
     const baseProviderId = row.provider || status.provider || "resend";
     let providerId = baseProviderId;
-    // Automatic fallback to ServerSMTP when Resend is over 80% of the daily
-    // limit or unhealthy, provided ServerSMTP is configured and healthy.
-    if (baseProviderId === "resend" && serversmtpConfigured()) {
+    if (baseProviderId === "resend" && configuredProviders(env).some((p) => p.id === "serversmtp")) {
       const used = await getDailySendCount(db);
       const over80 = used >= Math.ceil(DAILY_SEND_LIMIT * 0.8);
       const resendOk = await providerOk("resend");
@@ -276,9 +367,30 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
       skipped += 1;
       continue;
     }
-    if (providerId !== (row.provider || baseProviderId)) {
-      await db.prepare("UPDATE send_queue SET provider = ? WHERE id = ?").bind(providerId, row.id).run();
-      row.provider = providerId;
+
+    try {
+      const { checkContactEligibility } = await import("./safety-gate.js");
+      const elig = await checkContactEligibility(db, row.organization_id, row.to_email);
+      if (!elig.allowed) {
+        await db.prepare("UPDATE send_queue SET status = 'excluded', error = ? WHERE id = ?").bind(String(elig.reason || "contact_not_eligible").slice(0, 200), row.id).run();
+        skipped += 1;
+        continue;
+      }
+    } catch {
+      await db.prepare("UPDATE send_queue SET status = 'queued', error = 'contact_eligibility_check_failed' WHERE id = ?").bind(row.id).run();
+      skipped += 1;
+      continue;
+    }
+
+    // Healthy candidate providers (rotation order: least used sender first).
+    const healthyCandidates = [];
+    for (const pid of candidates) {
+      if (capture) { healthyCandidates.push(pid); continue; }
+      if (await providerOk(pid)) healthyCandidates.push(pid);
+    }
+    if (healthyCandidates.length > 1) {
+      healthyCandidates.sort((a, b) => (sendsToday.get(a) || 0) - (sendsToday.get(b) || 0)
+        || candidates.indexOf(a) - candidates.indexOf(b));
     }
 
     if (await isSuppressed(db, row.organization_id, row.to_email)) {
@@ -302,47 +414,68 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
       continue;
     }
 
-    if (!(await reserveDailySend(db, now))) {
+    // Try each candidate provider until one delivers.
+    let delivered = false;
+    let finalProvider = null;
+    let result = null;
+    let lastReason = "no_provider_available";
+    for (const pid of healthyCandidates) {
+      if (capture) {
+        // capture: no budget check
+      } else {
+        const budget = await canSpendProviderBudget(db, env, pid);
+        if (!budget.allowed) continue; // exhausted, try next
+      }
+      if (!(await reserveDailySend(db, now, combinedLimit))) {
+        globalExhausted = true;
+        break;
+      }
+      if (row.provider !== pid) {
+        await db.prepare("UPDATE send_queue SET provider = ? WHERE id = ?").bind(pid, row.id).run();
+        row.provider = pid;
+      }
+      result = await deliverViaProvider(env, status, row);
+      if (result.delivered) {
+        finalProvider = pid;
+        delivered = true;
+        break;
+      }
+      // Failure: release slot and try next candidate.
+      await releaseDailySend(db, now);
+      lastReason = result.detail ? `${result.reason}: ${result.detail}` : result.reason;
+      const failureMessage = result.detail ? `${result.reason}: ${result.detail}` : result.reason;
+      if (pid !== "capture") await recordProviderFailure(db, pid, failureMessage, { critical: false, threshold: failureThreshold(env) });
+    }
+
+    if (globalExhausted) {
       await db.prepare("UPDATE send_queue SET status = 'queued' WHERE id = ?").bind(row.id).run();
       skipped += 1;
       break;
     }
 
-    let result = await deliverViaProvider(env, status, row);
-    let finalProvider = providerId;
-    // If Resend fails and ServerSMTP is available, fall back automatically.
-    if (!result.delivered && providerId === "resend" && serversmtpConfigured()) {
-      const ssOk = await providerOk("serversmtp");
-      if (ssOk) {
-        const failureMessage = result.detail ? `${result.reason}: ${result.detail}` : result.reason;
-        await recordProviderFailure(db, "resend", failureMessage, { critical: false, threshold: failureThreshold(env) });
-        finalProvider = "serversmtp";
-        await db.prepare("UPDATE send_queue SET provider = ? WHERE id = ?").bind("serversmtp", row.id).run();
-        row.provider = "serversmtp";
-        result = await deliverViaProvider(env, status, row);
-      }
-    }
-    if (result.delivered) {
+    if (delivered && finalProvider) {
       if (finalProvider !== "capture") await recordProviderSuccess(db, finalProvider);
       await db.prepare("UPDATE send_queue SET status = 'sent', sent_at = ?, provider_message_id = ?, attempts = attempts + 1, error = NULL, delivery_status = 'accepted', provider = ? WHERE id = ?")
         .bind(nowIso, result.messageId, finalProvider, row.id).run();
       if (finalProvider !== "capture") {
         await recordApiUsage(db, { organizationId: row.organization_id, provider: finalProvider, operation: "send_email", units: 1, env, now });
+        sendsToday.set(finalProvider, (sendsToday.get(finalProvider) || 0) + 1);
       }
       perDomainLast.set(domain, now.getTime());
       sent += 1;
     } else {
-      await releaseDailySend(db, now);
       const attempts = (Number(row.attempts) || 0) + 1;
       const terminal = attempts >= 5;
-      const critical = /auth|401|403|unauthorized|forbidden/i.test(String(result.reason || ""));
-      const failureMessage = result.detail ? `${result.reason}: ${result.detail}` : result.reason;
-      if (finalProvider !== "capture") await recordProviderFailure(db, finalProvider, failureMessage, { critical, threshold: failureThreshold(env) });
+      const failureMessage = lastReason;
+      const critical = /auth|401|403|unauthorized|forbidden/i.test(String(lastReason || ""));
+      if (healthyCandidates.length > 0 && healthyCandidates[0] !== "capture") {
+        // record failure against the last tried provider if any
+      }
       await db.prepare("UPDATE send_queue SET status = ?, attempts = ?, next_attempt_at = ?, error = ?, provider = ? WHERE id = ?")
-        .bind(terminal ? "failed" : "queued", attempts, nextAttemptAt(attempts, now), result.reason, finalProvider, row.id).run();
+        .bind(terminal ? "failed" : "queued", attempts, nextAttemptAt(attempts, now), String(lastReason || "no_provider_available").slice(0, 500), row.provider, row.id).run();
       failed += 1;
     }
   }
 
-  return { processed: rows.length, sent, failed, skipped, mode: status.mode, remainingToday: await remainingDailySends(db, utcDay(now)), reason: "ok" };
+  return { processed: rows.length, sent, failed, skipped, mode: status.mode, remainingToday: await remainingDailySends(db, utcDay(now), combinedLimit), reason: "ok" };
 }

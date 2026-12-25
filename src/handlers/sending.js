@@ -1,8 +1,10 @@
 import { ApiError, json, readJson } from "../http.js";
-import { assertOutreachAllowed, getOrgSettings, resolveActiveMembership } from "../store.js";
+import { getOrgSettings, resolveActiveMembership } from "../store.js";
+import { assertSafetyGate } from "../safety-gate.js";
 import { requireAdmin } from "./admin.js";
 import {
   enqueueSend, processSendQueue, remainingDailySends, getDailySendCount, DAILY_SEND_LIMIT,
+  combinedDailySendLimit,
   isSuppressed, outreachSendingStatus, isRecipientAllowed, utcDay, parseTestAllowlist
 } from "../sending-engine.js";
 import { chooseProvider } from "../email-providers/index.js";
@@ -26,7 +28,7 @@ export async function handleSendEnqueue(request, env) {
   const { db, auth, membership } = await activeMembership(request, env);
   requireAction(auth, "create");
   requireRole(auth, ["owner", "admin"]);
-  await assertOutreachAllowed(db, env, membership.tenantId);
+  await assertSafetyGate(env, db, { organizationId: membership.tenantId, checkDailyCap: false });
 
   const body = await readJson(request);
   const toEmail = body?.toEmail || body?.to;
@@ -38,12 +40,20 @@ export async function handleSendEnqueue(request, env) {
   // Direct sends are only allowed to a permitted prospect owned by this workspace.
   if (!prospectId) throw new ApiError(400, "prospect_required", "A permitted prospect from this workspace is required.");
   const prospect = await db.prepare(
-    "SELECT id, email, contact_permitted, status FROM prospects WHERE organization_id = ? AND id = ? LIMIT 1"
+    "SELECT id, email, contact_permitted, status, lawful_basis, email_verification_status FROM prospects WHERE organization_id = ? AND id = ? LIMIT 1"
   ).bind(membership.tenantId, prospectId).first();
   if (!prospect) throw new ApiError(404, "not_found", "Prospect not found.");
-  if (Number(prospect.contact_permitted) !== 1 || prospect.status === "suppressed") {
+  if (Number(prospect.contact_permitted) !== 1 || prospect.status === "suppressed" || prospect.status === "bounced" || prospect.status === "complained") {
     throw new ApiError(409, "contact_not_permitted", "Explicit contact permission is required for this prospect.");
   }
+  if (!prospect.lawful_basis || /research only|contact not yet permitted|not permitted/i.test(String(prospect.lawful_basis))) {
+    throw new ApiError(409, "contact_not_permitted", "Explicit contact permission is required for this prospect.");
+  }
+  if (prospect.email_verification_status !== "valid") {
+    throw new ApiError(409, "email_not_verified", "Prospect email must be verified before sending.");
+  }
+  const elig = await (await import("../safety-gate.js")).checkContactEligibility(db, membership.tenantId, prospect.email);
+  if (!elig.allowed) throw new ApiError(409, elig.reason || "contact_not_eligible", "Contact is not eligible for sending.");
   if (toEmail && String(toEmail).trim().toLowerCase() !== String(prospect.email).trim().toLowerCase()) {
     throw new ApiError(400, "recipient_mismatch", "Recipient must match the prospect email address.");
   }
@@ -68,10 +78,11 @@ export async function handleSendEnqueue(request, env) {
     baseUrl: new URL(request.url).origin,
     provider: provider ? provider.id : null
   });
+  const dailyLimit = combinedDailySendLimit(env);
   return json({
     ok: true,
-    dailyLimit: DAILY_SEND_LIMIT,
-    remainingToday: await remainingDailySends(db),
+    dailyLimit,
+    remainingToday: await remainingDailySends(db, utcDay(), dailyLimit),
     recipientAllowedByMode: isRecipientAllowed(env, prospect.email),
     mode: status.mode,
     ...result
@@ -82,6 +93,8 @@ export async function handleSendProcess(request, env) {
   await requireAdmin(request, env);
   const db = env?.DB;
   if (!db) throw new ApiError(503, "database_not_configured", "Database is not configured.");
+  await assertSafetyGate(env, db, { jobsMatter: true, checkDailyCap: false });
+  const status = outreachSendingStatus(env);
   const summary = await processSendQueue(env, db);
   return json({ ok: true, ...summary });
 }
@@ -98,13 +111,14 @@ export async function handleSendingQuota(request, env) {
   const { db } = await activeMembership(request, env);
   const status = outreachSendingStatus(env);
   const day = utcDay();
+  const dailyLimit = combinedDailySendLimit(env);
   const used = await getDailySendCount(db, day);
   return json({
     ok: true,
     day,
-    dailyLimit: DAILY_SEND_LIMIT,
+    dailyLimit,
     usedToday: used,
-    remainingToday: Math.max(0, DAILY_SEND_LIMIT - used),
+    remainingToday: Math.max(0, dailyLimit - used),
     outreach: {
       enabled: status.enabled,
       mode: status.mode,
@@ -125,7 +139,7 @@ export async function handleCampaignSend(request, env, campaignId) {
   requireAction(auth, "update");
   requireRole(auth, ["owner", "admin"]);
   if (!campaignId || typeof campaignId !== "string") throw new ApiError(400, "invalid_campaign", "Campaign id is required.");
-  await assertOutreachAllowed(db, env, membership.tenantId);
+  await assertSafetyGate(env, db, { organizationId: membership.tenantId, checkDailyCap: false });
 
   const orgSettings = await getOrgSettings(db, membership.tenantId);
   if (Number(orgSettings.auto_send_enabled) !== 1) {
@@ -151,6 +165,7 @@ export async function handleCampaignSend(request, env, campaignId) {
   const messages = await db.prepare(`
     SELECT m.id, m.prospect_id, m.recipient_email, m.subject, m.body,
            p.contact_permitted, p.status AS prospect_status, p.email AS prospect_email,
+           p.lawful_basis, p.email_verification_status,
            p.industry AS prospect_industry, p.website AS prospect_website
     FROM campaign_messages m
     INNER JOIN prospects p ON p.id = m.prospect_id AND p.organization_id = m.organization_id
@@ -163,7 +178,7 @@ export async function handleCampaignSend(request, env, campaignId) {
   let enqueued = 0, skippedSuppressed = 0, skippedUnpermitted = 0, duplicates = 0, heldByMode = 0;
   const enqueuedProspects = [];
   for (const row of rows) {
-    if (Number(row.contact_permitted) !== 1 || row.prospect_status === "suppressed") {
+    if (Number(row.contact_permitted) !== 1 || row.prospect_status === "suppressed" || row.prospect_status === "bounced" || row.prospect_status === "complained" || !row.lawful_basis || /research only|contact not yet permitted|not permitted/i.test(String(row.lawful_basis)) || row.email_verification_status !== "valid") {
       skippedUnpermitted += 1;
       await db.prepare("UPDATE campaign_messages SET status = 'excluded', exclusion_reason = 'permission missing or suppressed at send' WHERE organization_id = ? AND id = ?")
         .bind(membership.tenantId, row.id).run();
@@ -269,7 +284,7 @@ export async function handleSequencesProcess(request, env) {
   const { db, auth, membership } = await activeMembership(request, env);
   requireAction(auth, "update");
   requireRole(auth, ["owner", "admin"]);
-  await assertOutreachAllowed(db, env, membership.tenantId);
+  await assertSafetyGate(env, db, { organizationId: membership.tenantId, checkDailyCap: false });
   const status = outreachSendingStatus(env);
   if (!status.enabled) throw new ApiError(409, "outreach_sending_disabled", "Outbound sending is not enabled on this deployment.");
   const sequences = await processFollowUpSequences(env, db, { organizationId: membership.tenantId });

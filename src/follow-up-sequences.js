@@ -13,7 +13,8 @@
  * Follow-ups use the same global 100/day queue and include the unsubscribe link.
  */
 import { newId } from "./http.js";
-import { getOrgSettings, readPlatformFlags, assertOutreachAllowed } from "./store.js";
+import { getOrgSettings, readPlatformFlags } from "./store.js";
+import { assertSafetyGate } from "./safety-gate.js";
 import { enqueueSend, isSuppressed, outreachSendingStatus, processSendQueue } from "./sending-engine.js";
 
 export const FOLLOW_UP_STEPS = Object.freeze([
@@ -106,6 +107,7 @@ export async function processFollowUpSequences(env, db, { now = new Date(), orga
   const due = await db.prepare(`
     SELECT e.id, e.organization_id, e.prospect_id, e.campaign_id, e.step, e.next_run_at,
            p.company, p.contact_name, p.email, p.status AS prospect_status, p.contact_permitted,
+           p.lawful_basis, p.email_verification_status,
            s.automation_paused, s.followups_enabled, s.value_proposition
     FROM sequence_enrollments e
     INNER JOIN prospects p ON p.id = e.prospect_id AND p.organization_id = e.organization_id
@@ -124,7 +126,7 @@ export async function processFollowUpSequences(env, db, { now = new Date(), orga
       stopped += 1;
     };
     if (Number(row.automation_paused) === 1 || Number(row.followups_enabled) === 0) { skipped += 1; continue; }
-    if (!row.email || Number(row.contact_permitted) !== 1 || row.prospect_status === "suppressed") { await stop("stopped", "permission_or_suppression"); continue; }
+    if (!row.email || Number(row.contact_permitted) !== 1 || row.prospect_status === "suppressed" || row.prospect_status === "bounced" || row.prospect_status === "complained" || !row.lawful_basis || /research only|contact not yet permitted|not permitted/i.test(String(row.lawful_basis)) || row.email_verification_status !== "valid") { await stop("stopped", "permission_or_suppression"); continue; }
     if (await isSuppressed(db, row.organization_id, row.email)) { await stop("stopped", "suppressed"); continue; }
 
     const stepNumber = Number(row.step) + 1;
@@ -137,7 +139,7 @@ export async function processFollowUpSequences(env, db, { now = new Date(), orga
 
     const initial = await db.prepare(`
       SELECT subject, body, status, sent_at FROM send_queue
-      WHERE organization_id = ? AND prospect_id = ? AND campaign_id IS ? AND idempotency_key LIKE 'campaign:%'
+      WHERE organization_id = ? AND prospect_id = ? AND campaign_id IS ?
       ORDER BY created_at ASC LIMIT 1
     `).bind(row.organization_id, row.prospect_id, row.campaign_id).first();
     if (!initial || initial.status !== "sent") {

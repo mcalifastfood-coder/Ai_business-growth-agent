@@ -354,7 +354,7 @@ test("runProspectDiscovery keeps a null email with a reason when a supplied reco
   assert.equal(evaluated[0].rejectionReason, "no_published_email");
 });
 
-test("live: Wikidata returns 5-10 real companies with source URL, website and published email", async () => {
+test("live: Wikidata returns 5-10 real companies with source URL, website and published email", { skip: !process.env.RUN_LIVE_TESTS }, async () => {
   const companies = await fetchWikidataCompanies({ country: "USA", limit: 10 });
   assert.ok(companies.length >= 5, `expected at least 5 real companies, got ${companies.length}`);
   assert.ok(companies.length <= 20, `expected at most 20 candidates, got ${companies.length}`);
@@ -370,7 +370,7 @@ test("live: Wikidata returns 5-10 real companies with source URL, website and pu
   assert.ok(withEmail.length >= 5, `expected at least 5 companies with a published email, got ${withEmail.length}`);
 });
 
-test("live: full discovery run imports real verified companies and records provenance", async () => {
+test("live: full discovery run imports real verified companies and records provenance", { skip: !process.env.RUN_LIVE_TESTS }, async () => {
   const env = createTestEnv();
   const client = new TestClient(env, { ip: "203.0.113.206" });
   await client.primeCsrf();

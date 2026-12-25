@@ -1,7 +1,7 @@
 import { ApiError, json, readJson } from "../http.js";
 import { requireSession, requireAction, requireRole } from "../session-guard.js";
 import { requireAdmin } from "./admin.js";
-import { providerStatus, chooseProvider, configuredProviders } from "../email-providers/index.js";
+import { providerStatus, chooseProvider, configuredProviders, checkProviderConnection } from "../email-providers/index.js";
 import {
   listProviderHealth,
   resetProviderHealth,
@@ -59,7 +59,13 @@ export async function handleAdminSendingDashboard(request, env) {
     "SELECT status, COUNT(*) AS total FROM send_queue GROUP BY status"
   ).all();
   const daily = await db.prepare("SELECT day, count FROM daily_send_totals ORDER BY day DESC LIMIT 7").all();
-  const health = await listProviderHealth(db);
+  const healthRows = await listProviderHealth(db);
+  const configuredMap = Object.fromEntries(providers.map((p) => [p.id, p.configured]));
+  const health = healthRows.map((h) => ({
+    ...h,
+    configured: Boolean(configuredMap[h.provider]),
+    status: configuredMap[h.provider] ? h.status : "not_configured"
+  }));
   return json({
     ok: true,
     providers,
@@ -77,7 +83,13 @@ export async function handleProviderHealth(request, env) {
   for (const p of providers) {
     try { await ensureProviderHealthRow(db, p.id); } catch { /* ignore */ }
   }
-  const health = await listProviderHealth(db);
+  const healthRows = await listProviderHealth(db);
+  const configuredMap = Object.fromEntries(providers.map((p) => [p.id, p.configured]));
+  const health = healthRows.map((h) => ({
+    ...h,
+    configured: Boolean(configuredMap[h.provider]),
+    status: configuredMap[h.provider] ? h.status : "not_configured"
+  }));
   return json({ ok: true, providers, health, generatedAt: new Date().toISOString() });
 }
 
@@ -92,9 +104,47 @@ export async function handleProviderHealthReset(request, env) {
   return json({ ok: true, provider, health: await getProviderHealth(db, provider) });
 }
 
+export async function handleAdminEmailSenders(request, env) {
+  await requireAdmin(request, env);
+  const pick = (value) => (typeof value === "string" && value.trim() ? value.trim() : null);
+  const emailFrom = pick(env.EMAIL_FROM);
+  const senders = [
+    {
+      provider: "resend", configured: Boolean(env.EMAIL_API_KEY && emailFrom),
+      from: emailFrom, fromSource: "EMAIL_FROM"
+    },
+    {
+      provider: "serversmtp",
+      configured: Boolean(env.SERVERSMTP_API_KEY && env.SERVERSMTP_CONSUMER_SECRET && (pick(env.SERVERSMTP_FROM) || emailFrom)),
+      from: pick(env.SERVERSMTP_FROM) || emailFrom,
+      fromSource: pick(env.SERVERSMTP_FROM) ? "SERVERSMTP_FROM" : "EMAIL_FROM"
+    },
+    {
+      provider: "mailersend", configured: Boolean(env.MAILERSEND_API_KEY && (pick(env.MAILERSEND_FROM) || emailFrom)),
+      from: pick(env.MAILERSEND_FROM) || emailFrom,
+      fromSource: pick(env.MAILERSEND_FROM) ? "MAILERSEND_FROM" : "EMAIL_FROM"
+    }
+  ];
+  return json({ ok: true, senders, replyTo: pick(env.EMAIL_REPLY_TO), preferred: pick(env.EMAIL_PROVIDER) });
+}
+
+export async function handleProviderCheck(request, env) {
+  await requireAdmin(request, env);
+  const providers = providerStatus(env);
+  const results = [];
+  for (const p of providers) {
+    if (!p.configured) { results.push({ provider: p.id, configured: false, ok: false, status: "not_configured", error: "not_configured" }); continue; }
+    const r = await checkProviderConnection(env, p.id);
+    results.push({ ...r, configured: true });
+  }
+  return json({ ok: true, results, generatedAt: new Date().toISOString() });
+}
+
 export default {
   handleEmailProviders,
   handleDnsAuthCheck,
   handleHappyDeliverStatus,
-  handleAdminSendingDashboard
+  handleAdminSendingDashboard,
+  handleAdminEmailSenders,
+  handleProviderCheck
 };

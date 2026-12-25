@@ -94,6 +94,11 @@ export function createDatabase({ migrations = migrationFiles() } = {}) {
   return db;
 }
 
+if (!globalThis.__testFetchMocked) {
+  globalThis.fetch = async () => new Response("{}", { status: 200 });
+  globalThis.__testFetchMocked = true;
+}
+
 export function createTestEnv(overrides = {}) {
   const db = createDatabase();
   const kv = new MemoryKV();
