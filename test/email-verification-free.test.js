@@ -63,3 +63,10 @@ test("skipZeroBounce never upgrades MX-only evidence to a verified mailbox", asy
   assert.equal(result.providerVerified, false);
   assert.equal(result.validationStatus, "mailbox_unverified");
 });
+
+test("maintained CC0 blocklist catches domains beyond the original short list", async () => {
+  const { isDisposableDomain } = await import("../src/email-address-verification.js");
+  assert.equal(isDisposableDomain("0-mail.com"), true);
+  assert.equal(isDisposableDomain("sub.mailinator.com"), true);
+  assert.equal(isDisposableDomain("company.example"), false);
+});
