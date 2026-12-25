@@ -3,6 +3,7 @@ import { assertOutreachAllowed, getOrgSettings, resolveActiveMembership } from "
 import { requireAdmin } from "./admin.js";
 import {
   enqueueSend, processSendQueue, remainingDailySends, getDailySendCount, DAILY_SEND_LIMIT,
+  combinedDailySendLimit,
   isSuppressed, outreachSendingStatus, isRecipientAllowed, utcDay, parseTestAllowlist
 } from "../sending-engine.js";
 import { chooseProvider } from "../email-providers/index.js";
@@ -68,10 +69,11 @@ export async function handleSendEnqueue(request, env) {
     baseUrl: new URL(request.url).origin,
     provider: provider ? provider.id : null
   });
+  const dailyLimit = combinedDailySendLimit(env);
   return json({
     ok: true,
-    dailyLimit: DAILY_SEND_LIMIT,
-    remainingToday: await remainingDailySends(db),
+    dailyLimit,
+    remainingToday: await remainingDailySends(db, utcDay(), dailyLimit),
     recipientAllowedByMode: isRecipientAllowed(env, prospect.email),
     mode: status.mode,
     ...result
@@ -82,6 +84,13 @@ export async function handleSendProcess(request, env) {
   await requireAdmin(request, env);
   const db = env?.DB;
   if (!db) throw new ApiError(503, "database_not_configured", "Database is not configured.");
+  const { readPlatformFlags } = await import("../store.js");
+  const flags = await readPlatformFlags(env);
+  if (!flags.available) throw new ApiError(503, "platform_controls_unavailable", "Service controls are unavailable. Try again shortly.");
+  if (flags.jobsPaused) throw new ApiError(409, "jobs_paused", "Background jobs are paused by the platform administrator.");
+  if (flags.outreachPaused) throw new ApiError(409, "outreach_paused", "Outreach actions are paused by the platform administrator.");
+  const status = outreachSendingStatus(env);
+  if (!status.enabled && status.provider !== "capture") throw new ApiError(409, "outreach_sending_disabled", "Outbound sending is not enabled on this deployment.");
   const summary = await processSendQueue(env, db);
   return json({ ok: true, ...summary });
 }
@@ -98,13 +107,14 @@ export async function handleSendingQuota(request, env) {
   const { db } = await activeMembership(request, env);
   const status = outreachSendingStatus(env);
   const day = utcDay();
+  const dailyLimit = combinedDailySendLimit(env);
   const used = await getDailySendCount(db, day);
   return json({
     ok: true,
     day,
-    dailyLimit: DAILY_SEND_LIMIT,
+    dailyLimit,
     usedToday: used,
-    remainingToday: Math.max(0, DAILY_SEND_LIMIT - used),
+    remainingToday: Math.max(0, dailyLimit - used),
     outreach: {
       enabled: status.enabled,
       mode: status.mode,

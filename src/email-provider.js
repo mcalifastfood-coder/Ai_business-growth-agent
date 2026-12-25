@@ -5,18 +5,64 @@
  */
 export * from "./email-providers/index.js";
 
+function pick(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
 export function emailDeliveryStatus(env) {
   const provider = env?.EMAIL_PROVIDER;
-  if (provider === "resend" && typeof env.EMAIL_API_KEY === "string" && env.EMAIL_API_KEY && typeof env.EMAIL_FROM === "string" && env.EMAIL_FROM) {
-    return { configured: true, provider: "resend" };
-  }
-  if (provider === "serversmtp" && typeof env.SERVERSMTP_API_KEY === "string" && env.SERVERSMTP_API_KEY && typeof env.SERVERSMTP_CONSUMER_SECRET === "string" && env.SERVERSMTP_CONSUMER_SECRET && (typeof env.SERVERSMTP_FROM === "string" && env.SERVERSMTP_FROM || typeof env.EMAIL_FROM === "string" && env.EMAIL_FROM)) {
-    return { configured: true, provider: "serversmtp" };
-  }
-  if (provider === "capture" && Array.isArray(env.EMAIL_CAPTURE)) {
+
+  // Capture (test-only) is always allowed when explicitly configured.
+  if (provider === "capture" && Array.isArray(env?.EMAIL_CAPTURE)) {
     return { configured: true, provider: "capture" };
   }
-  return { configured: false, provider: null };
+  if (Array.isArray(env?.EMAIL_CAPTURE) && !provider) {
+    return { configured: true, provider: "capture" };
+  }
+
+  // Explicit provider selection.
+  if (provider === "resend" && pick(env?.EMAIL_API_KEY) && pick(env?.EMAIL_FROM)) {
+    return { configured: true, provider: "resend" };
+  }
+  if (provider === "serversmtp" && pick(env?.SERVERSMTP_API_KEY) && pick(env?.SERVERSMTP_CONSUMER_SECRET) && (pick(env?.SERVERSMTP_FROM) || pick(env?.EMAIL_FROM))) {
+    return { configured: true, provider: "serversmtp" };
+  }
+  if (provider === "mailersend" && pick(env?.MAILERSEND_API_KEY) && (pick(env?.MAILERSEND_FROM) || pick(env?.EMAIL_FROM))) {
+    return { configured: true, provider: "mailersend" };
+  }
+  if (provider === "ses" && pick(env?.AWS_ACCESS_KEY_ID) && pick(env?.AWS_SECRET_ACCESS_KEY) && pick(env?.EMAIL_FROM)) {
+    return { configured: true, provider: "ses" };
+  }
+  if (provider === "mailgun" && pick(env?.MAILGUN_API_KEY) && pick(env?.EMAIL_FROM)) {
+    return { configured: true, provider: "mailgun" };
+  }
+  if (provider === "postmark" && (pick(env?.POSTMARK_SERVER_TOKEN) || pick(env?.POSTMARK_API_TOKEN)) && pick(env?.EMAIL_FROM)) {
+    return { configured: true, provider: "postmark" };
+  }
+
+  // Infer from available credentials when no explicit provider is set (or it is
+  // not fully configured). This keeps health reporting accurate for multi-provider
+  // setups such as MailerSend-only deployments.
+  if (pick(env?.MAILERSEND_API_KEY) && (pick(env?.MAILERSEND_FROM) || pick(env?.EMAIL_FROM))) {
+    return { configured: true, provider: "mailersend" };
+  }
+  if (pick(env?.SERVERSMTP_API_KEY) && pick(env?.SERVERSMTP_CONSUMER_SECRET) && (pick(env?.SERVERSMTP_FROM) || pick(env?.EMAIL_FROM))) {
+    return { configured: true, provider: "serversmtp" };
+  }
+  if (pick(env?.EMAIL_API_KEY) && pick(env?.EMAIL_FROM)) {
+    return { configured: true, provider: "resend" };
+  }
+  if (pick(env?.AWS_ACCESS_KEY_ID) && pick(env?.AWS_SECRET_ACCESS_KEY) && pick(env?.EMAIL_FROM)) {
+    return { configured: true, provider: "ses" };
+  }
+  if (pick(env?.MAILGUN_API_KEY) && pick(env?.EMAIL_FROM)) {
+    return { configured: true, provider: "mailgun" };
+  }
+  if ((pick(env?.POSTMARK_SERVER_TOKEN) || pick(env?.POSTMARK_API_TOKEN)) && pick(env?.EMAIL_FROM)) {
+    return { configured: true, provider: "postmark" };
+  }
+
+  return { configured: false, provider: provider || null };
 }
 
 /**
@@ -29,7 +75,9 @@ export async function deliverAccountEmail(env, { to, subject, text, html }) {
     return { delivered: false, reason: "email_not_configured" };
   }
   if (status.provider === "capture") {
-    // Test-only in-memory capture. Requires an explicit Array on env.
+    if (!Array.isArray(env.EMAIL_CAPTURE)) {
+      return { delivered: false, reason: "capture_unavailable" };
+    }
     env.EMAIL_CAPTURE.push({ to, subject, text, html: html ?? null });
     return { delivered: true, reason: "captured" };
   }
@@ -53,7 +101,8 @@ export async function deliverAccountEmail(env, { to, subject, text, html }) {
   }
   if (status.provider === "serversmtp") {
     try {
-      const payload = { from: env.SERVERSMTP_FROM || env.EMAIL_FROM, to, subject, content: text };
+      const from = env.SERVERSMTP_FROM || env.EMAIL_FROM;
+      const payload = { from, to, subject, content: text };
       if (html) payload.html_content = html;
       const response = await fetch("https://api.turbo-smtp.com/api/v2/mail/send", {
         method: "POST",
@@ -74,5 +123,31 @@ export async function deliverAccountEmail(env, { to, subject, text, html }) {
       return { delivered: false, reason: "provider_unreachable" };
     }
   }
+  if (status.provider === "mailersend") {
+    try {
+      const from = env.MAILERSEND_FROM || env.EMAIL_FROM;
+      const payload = { from: { email: from }, to: [{ email: to }], subject };
+      if (text) payload.text = text;
+      if (html) payload.html = html;
+      const response = await fetch("https://api.mailersend.com/v1/email", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${env.MAILERSEND_API_KEY}`,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify(payload)
+      });
+      if (!response.ok) {
+        let detail = "";
+        try { detail = (await response.text()).slice(0, 200); } catch { /* ignore */ }
+        return { delivered: false, reason: `provider_error_${response.status}: ${detail}` };
+      }
+      return { delivered: true, reason: "sent" };
+    } catch {
+      return { delivered: false, reason: "provider_unreachable" };
+    }
+  }
+  // ses, mailgun, postmark: fall back to their adapters via dynamic import is not
+  // wired for account email; report not configured for those.
   return { delivered: false, reason: "email_not_configured" };
 }

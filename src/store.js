@@ -205,6 +205,12 @@ export async function assertOutreachAllowed(db, env, organizationId) {
   if (Number(settings.panic_stopped) === 1) {
     throw new ApiError(409, "panic_stopped", "Outreach is stopped. Clear the panic button first.");
   }
+  const { outreachSendingStatus } = await import("./sending-engine.js");
+  const status = outreachSendingStatus(env);
+  const capture = status.provider === "capture";
+  if (!status.enabled && !capture) {
+    throw new ApiError(409, "outreach_sending_disabled", "Outbound sending is not enabled on this deployment.");
+  }
 }
 
 export function isValidId(value) {
