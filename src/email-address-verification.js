@@ -7,11 +7,7 @@
 
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
-const DISPOSABLE_DOMAINS = new Set([
-  "mailinator.com", "guerrillamail.com", "10minutemail.com", "tempmail.com",
-  "throwaway.email", "yopmail.com", "trashmail.com", "fakeinbox.com",
-  "sharklasers.com", "getnada.com", "maildrop.cc", "dispostable.com"
-]);
+import { DISPOSABLE_EMAIL_DOMAINS } from "./disposable-email-domains.js";
 
 export function normalizeEmail(value) {
   if (typeof value !== "string") return null;
@@ -34,10 +30,10 @@ export function isValidSyntax(email) {
 export function isDisposableDomain(domain) {
   const normalized = typeof domain === "string" ? domain.trim().toLowerCase() : "";
   if (!normalized) return false;
-  if (DISPOSABLE_DOMAINS.has(normalized)) return true;
-  // Subdomain of a known disposable provider.
-  for (const disposable of DISPOSABLE_DOMAINS) {
-    if (normalized.endsWith(`.${disposable}`)) return true;
+  // Check the domain and each parent suffix without scanning the entire blocklist.
+  const labels = normalized.split(".");
+  for (let index = 0; index < labels.length - 1; index += 1) {
+    if (DISPOSABLE_EMAIL_DOMAINS.has(labels.slice(index).join("."))) return true;
   }
   return false;
 }
