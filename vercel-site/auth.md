@@ -6,6 +6,15 @@ SCALEFLOW is a web-based B2B business-growth workspace for prospect research, le
 
 This document is intended for AI agents and software that need to understand the account-access model before guiding a person to SCALEFLOW. It does not grant an agent access to an account or to customer data.
 
+## Discovery and API documentation
+
+- API catalog: https://www.scaleflow2027.online/.well-known/api-catalog
+- OpenAPI 3.1 description: https://www.scaleflow2027.online/openapi.json
+- Human-readable API reference: https://www.scaleflow2027.online/api-reference.html
+- Public service health: https://app.scaleflow2027.online/api/health
+
+The OpenAPI description documents only the public health endpoint. It is not a description of the protected workspace API.
+
 ## Account registration and sign-in
 
 - Create an account through the first-party registration page: https://app.scaleflow2027.online/signup
