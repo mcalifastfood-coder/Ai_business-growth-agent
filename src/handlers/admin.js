@@ -320,35 +320,62 @@ export async function handleAdminEmailTest(request, env) {
   await enforceRateLimit(env, { bucket: "admin_email_test", key: clientIp(request), limit: 1, windowSeconds: 3600 });
   const body = await readJson(request).catch(() => ({}));
   const requestedProvider = typeof body?.provider === "string" ? body.provider.trim().toLowerCase() : null;
-  const testEnv = requestedProvider === "serversmtp" ? { ...env, EMAIL_PROVIDER: "serversmtp" } : env;
+  if (requestedProvider && !["resend", "serversmtp", "mailersend"].includes(requestedProvider)) {
+    throw new ApiError(400, "invalid_provider", "Choose a supported email provider.");
+  }
+  const testEnv = requestedProvider ? { ...env, EMAIL_PROVIDER: requestedProvider } : env;
   const status = emailDeliveryStatus(testEnv);
-  if (!status.configured || (status.provider !== "resend" && status.provider !== "serversmtp")) {
+  if (!status.configured || !["resend", "serversmtp", "mailersend"].includes(status.provider)) {
     throw new ApiError(503, "email_not_configured", "Email provider is not configured.");
+  }
+  const configuredSender = status.provider === "mailersend"
+    ? (testEnv.MAILERSEND_FROM || testEnv.EMAIL_FROM)
+    : status.provider === "serversmtp"
+      ? (testEnv.SERVERSMTP_FROM || testEnv.EMAIL_FROM)
+      : testEnv.EMAIL_FROM;
+  if (String(configuredSender || "").trim().toLowerCase() !== "support@scaleflow2027.online") {
+    throw new ApiError(503, "sender_identity_mismatch", "The configured sender must be support@scaleflow2027.online.");
   }
   const requested = Array.isArray(body?.to) ? body.to : (typeof body?.to === "string" ? [body.to] : []);
   const recipients = requested.length ? [...new Set(requested.map((value) => normalizeEmail(value)))] : ["jemst7480@gmail.com"];
   if (recipients.length < 1 || recipients.length > 5 || recipients.some((value) => !value)) {
     throw new ApiError(400, "invalid_recipient", "Provide 1 to 5 valid test recipient email addresses.");
   }
+
+  const subject = "TEST — Meet SCALEFLOW: Your AI Business Growth Workspace";
+  const text = [
+    "SCALEFLOW — AI Business Growth Agent",
+    "",
+    "This is a one-time internal delivery and template test. No purchase or action is required.",
+    "",
+    "SCALEFLOW brings six specialized AI agents into one workspace to help teams research public business prospects, review lead-fit and verification signals, prepare personalized campaign drafts, organize conversations and follow-ups, and keep outreach permission visible.",
+    "",
+    "Create a free workspace: https://app.scaleflow2027.online/signup",
+    "Founding 100 offer: $149 USD one-time for 365 days, with no auto-renewal. Create an account, then open Billing to use the secure Polar checkout: https://www.scaleflow2027.online/#pricing",
+    "Main website: https://www.scaleflow2027.online/",
+    "Privacy: https://app.scaleflow2027.online/privacy",
+    "Contact: https://app.scaleflow2027.online/contact",
+    "",
+    "SCALEFLOW",
+    "AI Business Growth & Sales Automation",
+    "",
+    "Internal test message. No purchase or action is required."
+  ].join("\n");
+  const html = `<div style="font-family:Arial,sans-serif;background:#f5f7fb;padding:28px;color:#172033"><div style="max-width:620px;margin:auto;background:#fff;border:1px solid #e5eaf2;border-radius:14px;padding:30px"><p style="font-size:12px;letter-spacing:2px;font-weight:bold;color:#52627a">SCALEFLOW</p><h1 style="font-size:26px;line-height:1.25;margin:8px 0 16px">Your AI Business Growth Workspace</h1><p style="line-height:1.7">This is a one-time internal delivery and template test. No purchase or action is required.</p><p style="line-height:1.7">SCALEFLOW brings six specialized AI agents into one workspace to help teams research public business prospects, review lead-fit and verification signals, prepare personalized campaign drafts, organize conversations and follow-ups, and keep outreach permission visible.</p><p style="margin:24px 0"><a href="https://app.scaleflow2027.online/signup" style="display:inline-block;background:#172033;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px">Create a free workspace</a></p><h2 style="font-size:18px">Founding 100 offer</h2><p style="line-height:1.7">$149 USD one-time for 365 days, with no auto-renewal. Create an account, then open Billing to use the secure Polar checkout.</p><p><a href="https://www.scaleflow2027.online/#pricing">View the offer</a> · <a href="https://www.scaleflow2027.online/">Main website</a></p><p style="font-size:13px;line-height:1.8"><a href="https://app.scaleflow2027.online/privacy">Privacy</a> · <a href="https://app.scaleflow2027.online/contact">Contact</a></p><hr style="border:0;border-top:1px solid #e5eaf2;margin:24px 0"><p style="font-weight:bold;margin-bottom:4px">SCALEFLOW</p><p style="font-size:13px;color:#667085">AI Business Growth &amp; Sales Automation</p><p style="font-size:12px;color:#8a94a6">Internal test message. No purchase or action is required.</p></div></div>`;
   const results = [];
   for (const recipient of recipients) {
-    const result = await deliverAccountEmail(testEnv, {
-      to: recipient,
-      subject: "SCALEFLOW — email delivery test",
-      text: "This is a one-time test message from the SCALEFLOW project. No action is required.",
-      html: "<div style='font-family:Inter,Arial,sans-serif;padding:32px;background:#f1f5f9;'><div style='max-width:560px;margin:0 auto;background:#fff;border-radius:14px;padding:32px;'><h1 style='margin:0 0 12px;color:#0f172a;'>Email delivery test</h1><p style='color:#334155;font-size:15px;line-height:1.6;'>This is a one-time test message from the SCALEFLOW project. No action is required.</p><p style='color:#94a3b8;font-size:12px;margin-top:24px;'>&copy; 2026 SCALEFLOW. All rights reserved.</p></div></div>"
-    });
+    const result = await deliverAccountEmail(testEnv, { to: recipient, subject, text, html });
     results.push({ recipient, delivered: result.delivered, reason: result.reason });
   }
   const accepted = results.filter((item) => item.delivered).map((item) => item.recipient);
   if (accepted.length < 1) {
-    throw new ApiError(502, "email_test_failed", "The email provider did not accept the test message. Check the Resend sender configuration.");
+    throw new ApiError(502, "email_test_failed", "The email provider did not accept the test message. Check provider credentials and sender authentication.");
   }
   await recordAudit(env.DB, {
     organizationId: null, actorType: "admin", action: "admin.email_test_sent", resourceType: "email_test",
-    metadata: { recipients: accepted, failed: results.filter((item) => !item.delivered).map((item) => item.recipient) }
+    metadata: { provider: status.provider, sender: configuredSender, recipients: accepted, failed: results.filter((item) => !item.delivered).map((item) => item.recipient) }
   }).catch(() => {});
-  return json({ ok: true, status: "accepted_by_provider", recipient: accepted[0], recipients: accepted, results });
+  return json({ ok: true, status: "accepted_by_provider", provider: status.provider, sender: configuredSender, recipients: accepted, results });
 }
 
 export async function handleAdminDiscoveryRuns(request, env, url) {
