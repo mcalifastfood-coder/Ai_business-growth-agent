@@ -13,7 +13,6 @@ import { normalizeEmail } from "./http.js";
  * health, limits, suppression, or contact eligibility blocks sending.
  */
 export async function evaluateSafetyGate(env, db, options = {}) {
-  const now = options.now instanceof Date ? options.now : new Date();
   const checks = {
     platformControlsAvailable: false,
     outreachPaused: true,
@@ -193,29 +192,9 @@ export async function isSendingSafe(env, db, options = {}) {
  * verification status, bounces/complaints/unsubscribe/blocks.
  * Returns { allowed, reason }.
  */
-export async function checkContactEligibility(...args) {
-  // Flexible signature: (db, orgId, email) or (env, db, orgId, email) or ({db, organizationId, email}).
-  let db, organizationId, email;
-  if (args.length === 1 && args[0] && typeof args[0] === "object" && (args[0].db || args[0].organizationId)) {
-    db = args[0].db;
-    organizationId = args[0].organizationId || args[0].orgId;
-    email = args[0].email || args[0].recipientEmail;
-  } else if (args.length >= 4) {
-    db = args[1];
-    organizationId = args[2];
-    email = args[3];
-  } else if (args.length === 3) {
-    db = args[0];
-    organizationId = args[1];
-    email = args[2];
-  } else if (args.length === 2) {
-    db = args[0]?.db || args[0];
-    organizationId = args[0]?.organizationId || args[1];
-    email = args[0]?.email;
-  }
-  // If first arg looks like env (has DB), unwrap.
+export async function checkContactEligibility(db, organizationId, email) {
+  // Unwrap env objects for compatibility.
   if (db && db.DB && !db.prepare) { db = db.DB; }
-  const _impl = async (db, organizationId, email) => {
   const normalized = normalizeEmail(email);
   if (!normalized) return { allowed: false, reason: "invalid_email" };
   if (!db || !organizationId) return { allowed: false, reason: "missing_context" };
@@ -283,8 +262,6 @@ export async function checkContactEligibility(...args) {
     return { allowed: false, reason: "eligibility_table_unavailable" };
   }
   return { allowed: true, reason: null };
-  };
-  return _impl(db, organizationId, email);
 }
 
 // Aliases for compatibility with possible expected names.
