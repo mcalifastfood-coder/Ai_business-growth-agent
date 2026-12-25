@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="index,follow">
+  <meta name="description" content="Public API reference for the SCALEFLOW service health endpoint.">
+  <link rel="canonical" href="https://www.scaleflow2027.online/api-reference.html">
+  <title>SCALEFLOW API Reference</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;max-width:800px;margin:48px auto;padding:0 20px;line-height:1.65;color:#182033}
+    code,pre{background:#f2f4f8;border-radius:6px}code{padding:2px 5px}pre{padding:16px;overflow:auto}
+    a{color:#315bd6}h1,h2{line-height:1.2}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>SCALEFLOW API Reference</h1>
+    <p>This page documents the currently published unauthenticated API surface. It does not describe or expose protected workspace APIs.</p>
+    <h2>Service health</h2>
+    <p><strong>Endpoint:</strong> <code>GET https://app.scaleflow2027.online/api/health</code></p>
+    <p><strong>Also supported:</strong> <code>HEAD</code></p>
+    <p><strong>Response format:</strong> <code>application/json</code></p>
+    <p>This endpoint returns a limited service-health response, including whether selected platform components and integrations are configured. It does not return customer records, workspace data, secrets, or credentials.</p>
+    <pre><code>curl -i https://app.scaleflow2027.online/api/health</code></pre>
+    <p>Other application API routes may require an authenticated user session and appropriate request protections. They are not advertised here as public machine APIs.</p>
+    <h2>Authentication</h2>
+    <p>Human users register and sign in through the <a href="https://app.scaleflow2027.online/signup">SCALEFLOW signup page</a> and <a href="https://app.scaleflow2027.online/login">sign-in page</a>. There is currently no published OAuth/OIDC or agent-specific API authentication flow.</p>
+    <p>See <a href="/auth.md">auth.md</a> for the current account-access policy.</p>
+  </main>
+</body>
+</html>
