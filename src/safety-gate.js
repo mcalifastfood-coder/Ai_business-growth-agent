@@ -69,7 +69,16 @@ export async function evaluateSafetyGate(env, db, options = {}) {
         for (const pid of candidates) {
           const h = await isProviderHealthy(db, pid, env);
           const bounceOver = await isProviderBounceOverLimit(db, env, pid);
-          if (h && !bounceOver) { healthy = true; break; }
+          // Real connectivity check (not key presence alone).
+          let connected = false;
+          try {
+            const { checkProviderConnection } = await import("./email-providers/index.js");
+            const conn = await checkProviderConnection(env, pid);
+            connected = Boolean(conn?.ok);
+          } catch {
+            connected = false;
+          }
+          if (h && !bounceOver && connected) { healthy = true; break; }
         }
       }
       checks.providerHealthy = healthy;
@@ -219,23 +228,35 @@ export async function checkContactEligibility(...args) {
   } catch {
     return { allowed: false, reason: "suppression_check_failed" };
   }
-  // Lawful basis: prospect must be contact_permitted and not suppressed.
+  // Lawful basis: a real prospect record is required, with contact_permitted,
+  // a lawful_basis, a non-blocked status, and a verified email. Missing
+  // verification data is NOT treated as valid.
   try {
     const row = await db.prepare(
-      "SELECT contact_permitted, status FROM prospects WHERE organization_id = ? AND lower(email) = ? LIMIT 1"
+      "SELECT contact_permitted, status, lawful_basis, email_verification_status FROM prospects WHERE organization_id = ? AND lower(email) = ? LIMIT 1"
     ).bind(organizationId, normalized).first();
-    if (row) {
-      if (Number(row.contact_permitted) !== 1) return { allowed: false, reason: "contact_not_permitted" };
-      if (row.status === "suppressed" || row.status === "bounced" || row.status === "complained") {
-        return { allowed: false, reason: "contact_blocked" };
-      }
+    if (!row) return { allowed: false, reason: "prospect_missing" };
+    if (Number(row.contact_permitted) !== 1) return { allowed: false, reason: "contact_not_permitted" };
+    if (row.status === "suppressed" || row.status === "bounced" || row.status === "complained") {
+      return { allowed: false, reason: "contact_blocked" };
     }
-    // Actual email verification status (discovered_prospects) if tracked.
+    if (!row.lawful_basis || /research only|contact not yet permitted|not permitted/i.test(String(row.lawful_basis))) {
+      return { allowed: false, reason: "lawful_basis_missing" };
+    }
+    if (row.email_verification_status !== "valid") {
+      return { allowed: false, reason: "email_not_verified" };
+    }
+    // discovered_prospects verification, if tracked, must also be valid.
     try {
       const vrow = await db.prepare(
-        "SELECT email_verified FROM discovered_prospects WHERE organization_id = ? AND lower(published_email) = ? LIMIT 1"
+        "SELECT email_verified, email_verification_status FROM discovered_prospects WHERE organization_id = ? AND lower(published_email) = ? LIMIT 1"
       ).bind(organizationId, normalized).first();
-      if (vrow && Number(vrow.email_verified) === 0) return { allowed: false, reason: "email_not_verified" };
+      if (vrow) {
+        if (Number(vrow.email_verified) === 0) return { allowed: false, reason: "email_not_verified" };
+        if (vrow.email_verification_status && vrow.email_verification_status !== "valid") {
+          return { allowed: false, reason: "email_not_verified" };
+        }
+      }
     } catch { /* ignore if table missing */ }
   } catch {
     return { allowed: false, reason: "contact_lookup_failed" };

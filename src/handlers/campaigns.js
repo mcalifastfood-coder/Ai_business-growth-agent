@@ -136,6 +136,7 @@ export async function handleCampaignCreate(request, env) {
     if (lead.status === "suppressed" || Number(lead.is_suppressed) === 1) reason = "contact is suppressed";
     else if (Number(lead.contact_permitted) !== 1) reason = "explicit contact permission is missing";
     else if (!lead.email) reason = "missing contact email";
+    else if (!lead.lawful_basis || /research only|contact not yet permitted|not permitted/i.test(String(lead.lawful_basis))) reason = "lawful basis missing";
     else if (!lead.need_summary || !lead.need_summary.trim()) reason = "missing observed need summary";
     if (reason) {
       excluded.push({ prospectId: lead.id, company: lead.company, reason });

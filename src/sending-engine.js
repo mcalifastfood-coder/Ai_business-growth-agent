@@ -332,13 +332,22 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
       skipped += 1;
       continue;
     }
-    if (row.prospect_id && (
+    // A real prospect record is required; missing prospect_id or missing
+    // prospect row (no contact_permitted) blocks the send.
+    const hasProspectRecord = row.contact_permitted !== null || row.lawful_basis !== null ||
+      row.email_verification_status !== null || row.prospect_status !== null;
+    if (!row.prospect_id || !hasProspectRecord) {
+      await db.prepare("UPDATE send_queue SET status = 'held_for_review', error = 'prospect_missing' WHERE id = ?").bind(row.id).run();
+      skipped += 1;
+      continue;
+    }
+    if (
       Number(row.contact_permitted ?? 0) !== 1 ||
       !row.lawful_basis ||
       /research only|contact not yet permitted|not permitted/i.test(String(row.lawful_basis)) ||
-      row.prospect_status === "suppressed" ||
+      row.prospect_status === "suppressed" || row.prospect_status === "bounced" || row.prospect_status === "complained" ||
       row.email_verification_status !== "valid"
-    )) {
+    ) {
       await db.prepare("UPDATE send_queue SET status = 'held_for_review', error = 'prospect_permission_or_verification_missing' WHERE id = ?").bind(row.id).run();
       skipped += 1;
       continue;

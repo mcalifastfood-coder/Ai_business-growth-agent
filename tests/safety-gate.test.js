@@ -3,6 +3,11 @@ import assert from "node:assert/strict";
 import { createTestEnv } from "./helpers/harness.js";
 import { evaluateSafetyGate, assertSafetyGate, checkContactEligibility } from "../src/safety-gate.js";
 
+// Default: provider connectivity checks succeed (200) so gate tests focus on
+// policy controls. Individual tests may override globalThis.fetch.
+const __origFetch = globalThis.fetch;
+globalThis.fetch = async () => new Response("{}", { status: 200 });
+
 async function setupOrg(db) {
   await db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,plan,created_at,email_verified,active_organization_id) VALUES ('u1','u1@test.com','h','starter',datetime('now'),1,'org1')").run();
   await db.prepare("INSERT OR IGNORE INTO organizations (id,name,owner_user_id,plan,created_at,updated_at) VALUES ('org1','O','u1','starter',datetime('now'),datetime('now'))").run();

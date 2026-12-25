@@ -171,7 +171,8 @@ test("global daily cap is reserved atomically and stops at 100 sends", async () 
   await db.prepare("INSERT INTO organization_memberships (id, user_id, organization_id, role, status, created_at, updated_at) VALUES ('m1','u1','org1','owner','active',datetime('now'),datetime('now'))").run();
 
   for (let i = 0; i < 105; i++) {
-    await enqueueSend(db, { organizationId: "org1", toEmail: `lead${i}@domain${i}.test`, subject: "Hello", body: "Body", idempotencyKey: `limit-${i}` });
+    await db.prepare("INSERT INTO prospects (id,organization_id,company,email,source,source_url,collected_at,lawful_basis,contact_permitted,status,created_by_user_id,created_at,updated_at,email_verification_status) VALUES (?, 'org1', 'Co', ?, 'src', 'https://x.test', datetime('now'), 'Consent', 1, 'qualified', 'u1', datetime('now'), datetime('now'), 'valid')").bind(`plimit${i}`, `lead${i}@domain${i}.test`).run();
+    await enqueueSend(db, { organizationId: "org1", prospectId: `plimit${i}`, toEmail: `lead${i}@domain${i}.test`, subject: "Hello", body: "Body", idempotencyKey: `limit-${i}` });
   }
   const summary = await processSendQueue(env, db);
   assert.equal(summary.sent, 100);
@@ -191,8 +192,10 @@ test("test allowlist holds non-allowlisted recipients and sends only allowed one
   await db.prepare("INSERT INTO organizations (id, name, owner_user_id, plan, created_at, updated_at) VALUES ('org1','Org','u1','starter',datetime('now'),datetime('now'))").run();
   await approveTestSending(db, "org1");
   await db.prepare("INSERT INTO organization_memberships (id, user_id, organization_id, role, status, created_at, updated_at) VALUES ('m1','u1','org1','owner','active',datetime('now'),datetime('now'))").run();
-  await enqueueSend(db, { organizationId: "org1", toEmail: "allowed@test.invalid", subject: "Hello", body: "Body", idempotencyKey: "allow-1" });
-  await enqueueSend(db, { organizationId: "org1", toEmail: "real-customer@corp.test", subject: "Hello", body: "Body", idempotencyKey: "allow-2" });
+  await db.prepare("INSERT INTO prospects (id,organization_id,company,email,source,source_url,collected_at,lawful_basis,contact_permitted,status,created_by_user_id,created_at,updated_at,email_verification_status) VALUES ('pallow1','org1','Co','allowed@test.invalid','src','https://x.test',datetime('now'),'Consent',1,'qualified','u1',datetime('now'),datetime('now'),'valid')").run();
+  await db.prepare("INSERT INTO prospects (id,organization_id,company,email,source,source_url,collected_at,lawful_basis,contact_permitted,status,created_by_user_id,created_at,updated_at,email_verification_status) VALUES ('pallow2','org1','Co','real-customer@corp.test','src','https://x.test',datetime('now'),'Consent',1,'qualified','u1',datetime('now'),datetime('now'),'valid')").run();
+  await enqueueSend(db, { organizationId: "org1", prospectId: "pallow1", toEmail: "allowed@test.invalid", subject: "Hello", body: "Body", idempotencyKey: "allow-1" });
+  await enqueueSend(db, { organizationId: "org1", prospectId: "pallow2", toEmail: "real-customer@corp.test", subject: "Hello", body: "Body", idempotencyKey: "allow-2" });
   const summary = await processSendQueue(env, db);
   assert.equal(summary.sent, 1);
   assert.equal(summary.skipped, 1);
