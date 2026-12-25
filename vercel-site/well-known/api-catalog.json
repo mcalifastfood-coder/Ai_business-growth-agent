@@ -1,0 +1,25 @@
+{
+  "linkset": [
+    {
+      "anchor": "https://app.scaleflow2027.online",
+      "service-desc": [
+        {
+          "href": "https://www.scaleflow2027.online/openapi.json",
+          "type": "application/vnd.oai.openapi+json;version=3.1"
+        }
+      ],
+      "service-doc": [
+        {
+          "href": "https://www.scaleflow2027.online/api-reference.html",
+          "type": "text/html"
+        }
+      ],
+      "status": [
+        {
+          "href": "https://app.scaleflow2027.online/api/health",
+          "type": "application/json"
+        }
+      ]
+    }
+  ]
+}
