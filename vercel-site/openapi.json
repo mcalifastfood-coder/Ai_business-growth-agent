@@ -1,0 +1,44 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SCALEFLOW Public API",
+    "version": "1.0.0",
+    "description": "Machine-readable description of the currently documented unauthenticated service-health endpoint only. This specification does not describe protected workspace APIs."
+  },
+  "servers": [
+    {
+      "url": "https://app.scaleflow2027.online"
+    }
+  ],
+  "paths": {
+    "/api/health": {
+      "get": {
+        "operationId": "getServiceHealth",
+        "summary": "Read public service health",
+        "description": "Returns limited service-health and integration-configuration status. Does not expose customer records, workspace data, secrets, or credentials.",
+        "responses": {
+          "200": {
+            "description": "Service health response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "head": {
+        "operationId": "headServiceHealth",
+        "summary": "Check public service health",
+        "responses": {
+          "200": {
+            "description": "Service is responding; no response body."
+          }
+        }
+      }
+    }
+  }
+}
