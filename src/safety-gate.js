@@ -64,7 +64,7 @@ export async function evaluateSafetyGate(env, db, options = {}) {
       const candidates = sendingProviderCandidates(env);
       let healthy = false;
       if (candidates.length === 0) {
-        healthy = true;
+        healthy = false;
       } else {
         for (const pid of candidates) {
           const h = await isProviderHealthy(db, pid, env);
@@ -82,7 +82,7 @@ export async function evaluateSafetyGate(env, db, options = {}) {
         }
       }
       checks.providerHealthy = healthy;
-      if (candidates.length > 0 && !healthy) { reason = reason || "no_healthy_provider"; }
+      if (!healthy) { reason = reason || "no_healthy_provider"; }
     } catch {
       checks.providerHealthy = false;
       reason = reason || "provider_health_check_failed";
@@ -247,6 +247,7 @@ export async function checkContactEligibility(...args) {
       return { allowed: false, reason: "email_not_verified" };
     }
     // discovered_prospects verification, if tracked, must also be valid.
+    // Any read error here blocks sending (fail closed).
     try {
       const vrow = await db.prepare(
         "SELECT email_verified, email_verification_status FROM discovered_prospects WHERE organization_id = ? AND lower(published_email) = ? LIMIT 1"
@@ -257,27 +258,29 @@ export async function checkContactEligibility(...args) {
           return { allowed: false, reason: "email_not_verified" };
         }
       }
-    } catch { /* ignore if table missing */ }
+    } catch {
+      return { allowed: false, reason: "eligibility_table_unavailable" };
+    }
   } catch {
     return { allowed: false, reason: "contact_lookup_failed" };
   }
-  // Bounces/complaints/unsubscribe/blocks via prospect_activities.
+  // Bounces/complaints/unsubscribe/blocks via prospect_activities. Fail closed on error.
   try {
     const r = await db.prepare(
       "SELECT type FROM prospect_activities WHERE organization_id = ? AND (lower(detail) = ? OR lower(metadata_json) LIKE ?) AND type IN ('bounce','complaint','opt_out','unsubscribe','block') LIMIT 1"
     ).bind(organizationId, normalized, `%${normalized}%`).first();
     if (r) return { allowed: false, reason: "contact_blocked" };
   } catch {
-    // table may not exist; ignore
+    return { allowed: false, reason: "eligibility_table_unavailable" };
   }
-  // Inbound bounces/complaints.
+  // Inbound bounces/complaints. Fail closed on error.
   try {
     const r = await db.prepare(
       "SELECT event_type FROM inbound_emails WHERE organization_id = ? AND (lower(from_email) = ? OR lower(to_email) = ?) AND event_type IN ('bounce','complaint') LIMIT 1"
     ).bind(organizationId, normalized, normalized).first();
     if (r) return { allowed: false, reason: "contact_blocked" };
   } catch {
-    // ignore
+    return { allowed: false, reason: "eligibility_table_unavailable" };
   }
   return { allowed: true, reason: null };
   };
