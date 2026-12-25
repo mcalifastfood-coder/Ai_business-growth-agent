@@ -202,7 +202,16 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
   const testOrgFilter = " AND organization_id NOT IN (SELECT id FROM organizations WHERE lower(name) LIKE '%e2e%')";
   params.push(batchLimit);
   const due = await db.prepare(
-    `SELECT * FROM send_queue WHERE status = 'queued' AND next_attempt_at <= ?${orgFilter}${testOrgFilter} ORDER BY created_at ASC LIMIT ?`
+    `SELECT q.*, os.automation_paused AS workspace_paused,
+            os.training_mode AS training_mode, os.auto_send_enabled AS auto_send_enabled,
+            os.panic_stopped AS panic_stopped, os.auto_send_approved_at AS auto_send_approved_at,
+            p.contact_permitted AS contact_permitted, p.lawful_basis AS lawful_basis,
+            p.email_verification_status AS email_verification_status, p.status AS prospect_status
+     FROM send_queue q
+     LEFT JOIN organization_settings os ON os.organization_id = q.organization_id
+     LEFT JOIN prospects p ON p.organization_id = q.organization_id AND p.id = q.prospect_id
+     WHERE q.status = 'queued' AND q.next_attempt_at <= ?${orgFilter.replaceAll("organization_id", "q.organization_id")}${testOrgFilter.replaceAll("organization_id", "q.organization_id")}
+     ORDER BY q.created_at ASC LIMIT ?`
   ).bind(...params).all();
   const rows = due?.results ?? [];
 
@@ -225,6 +234,31 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
     // Atomic claim prevents two overlapping schedulers/requests from sending the same row.
     const claim = await db.prepare("UPDATE send_queue SET status = 'sending' WHERE id = ? AND status = 'queued'").bind(row.id).run();
     if (Number(claim?.meta?.changes ?? 0) !== 1) { skipped += 1; continue; }
+
+    // Workspace and prospect policy is re-checked immediately before delivery.
+    // Missing settings fail closed. Training mode is draft/test-only and must never send externally.
+    const workspaceApproved =
+      Number(row.workspace_paused ?? 1) === 0 &&
+      Number(row.training_mode ?? 1) === 0 &&
+      Number(row.panic_stopped ?? 1) === 0 &&
+      Number(row.auto_send_enabled ?? 0) === 1 &&
+      Boolean(row.auto_send_approved_at);
+    if (!workspaceApproved) {
+      await db.prepare("UPDATE send_queue SET status = 'held_for_review', error = 'workspace_sending_not_approved' WHERE id = ?").bind(row.id).run();
+      skipped += 1;
+      continue;
+    }
+    if (row.prospect_id && (
+      Number(row.contact_permitted ?? 0) !== 1 ||
+      !row.lawful_basis ||
+      /research only|contact not yet permitted|not permitted/i.test(String(row.lawful_basis)) ||
+      row.prospect_status === "suppressed" ||
+      row.email_verification_status !== "valid"
+    )) {
+      await db.prepare("UPDATE send_queue SET status = 'held_for_review', error = 'prospect_permission_or_verification_missing' WHERE id = ?").bind(row.id).run();
+      skipped += 1;
+      continue;
+    }
 
     const baseProviderId = row.provider || status.provider || "resend";
     let providerId = baseProviderId;
