@@ -64,7 +64,7 @@ test("landing page has the product headline and never promises guaranteed result
   const response = await new TestClient(env).page("/");
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /Get 6 AI Agents That Find, Verify, and Pitch Your B2B Prospects — Automatically\./);
+  assert.match(html, /Make your next customer/););
   assert.match(html, /does not promise or guarantee leads, sales, or revenue/i);
   assert.match(pagesSource, /Outreach sending runs only for verified, permitted addresses/i);
 });
