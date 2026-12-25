@@ -1,7 +1,7 @@
 import { ApiError, json, readJson } from "../http.js";
 import { requireSession, requireAction, requireRole } from "../session-guard.js";
 import { requireAdmin } from "./admin.js";
-import { providerStatus, chooseProvider, configuredProviders } from "../email-providers/index.js";
+import { providerStatus, chooseProvider, configuredProviders, checkProviderConnection } from "../email-providers/index.js";
 import {
   listProviderHealth,
   resetProviderHealth,
@@ -128,10 +128,23 @@ export async function handleAdminEmailSenders(request, env) {
   return json({ ok: true, senders, replyTo: pick(env.EMAIL_REPLY_TO), preferred: pick(env.EMAIL_PROVIDER) });
 }
 
+export async function handleProviderCheck(request, env) {
+  await requireAdmin(request, env);
+  const providers = providerStatus(env);
+  const results = [];
+  for (const p of providers) {
+    if (!p.configured) { results.push({ provider: p.id, configured: false, ok: false, status: "not_configured", error: "not_configured" }); continue; }
+    const r = await checkProviderConnection(env, p.id);
+    results.push({ ...r, configured: true });
+  }
+  return json({ ok: true, results, generatedAt: new Date().toISOString() });
+}
+
 export default {
   handleEmailProviders,
   handleDnsAuthCheck,
   handleHappyDeliverStatus,
   handleAdminSendingDashboard,
-  handleAdminEmailSenders
+  handleAdminEmailSenders,
+  handleProviderCheck
 };

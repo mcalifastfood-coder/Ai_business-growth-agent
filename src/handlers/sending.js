@@ -1,5 +1,6 @@
 import { ApiError, json, readJson } from "../http.js";
-import { assertOutreachAllowed, getOrgSettings, resolveActiveMembership } from "../store.js";
+import { getOrgSettings, resolveActiveMembership } from "../store.js";
+import { assertSafetyGate } from "../safety-gate.js";
 import { requireAdmin } from "./admin.js";
 import {
   enqueueSend, processSendQueue, remainingDailySends, getDailySendCount, DAILY_SEND_LIMIT,
@@ -27,7 +28,7 @@ export async function handleSendEnqueue(request, env) {
   const { db, auth, membership } = await activeMembership(request, env);
   requireAction(auth, "create");
   requireRole(auth, ["owner", "admin"]);
-  await assertOutreachAllowed(db, env, membership.tenantId);
+  await assertSafetyGate(env, db, { organizationId: membership.tenantId, checkDailyCap: false });
 
   const body = await readJson(request);
   const toEmail = body?.toEmail || body?.to;
@@ -84,13 +85,8 @@ export async function handleSendProcess(request, env) {
   await requireAdmin(request, env);
   const db = env?.DB;
   if (!db) throw new ApiError(503, "database_not_configured", "Database is not configured.");
-  const { readPlatformFlags } = await import("../store.js");
-  const flags = await readPlatformFlags(env);
-  if (!flags.available) throw new ApiError(503, "platform_controls_unavailable", "Service controls are unavailable. Try again shortly.");
-  if (flags.jobsPaused) throw new ApiError(409, "jobs_paused", "Background jobs are paused by the platform administrator.");
-  if (flags.outreachPaused) throw new ApiError(409, "outreach_paused", "Outreach actions are paused by the platform administrator.");
+  await assertSafetyGate(env, db, { jobsMatter: true, checkDailyCap: false });
   const status = outreachSendingStatus(env);
-  if (!status.enabled && status.provider !== "capture") throw new ApiError(409, "outreach_sending_disabled", "Outbound sending is not enabled on this deployment.");
   const summary = await processSendQueue(env, db);
   return json({ ok: true, ...summary });
 }
@@ -135,7 +131,7 @@ export async function handleCampaignSend(request, env, campaignId) {
   requireAction(auth, "update");
   requireRole(auth, ["owner", "admin"]);
   if (!campaignId || typeof campaignId !== "string") throw new ApiError(400, "invalid_campaign", "Campaign id is required.");
-  await assertOutreachAllowed(db, env, membership.tenantId);
+  await assertSafetyGate(env, db, { organizationId: membership.tenantId, checkDailyCap: false });
 
   const orgSettings = await getOrgSettings(db, membership.tenantId);
   if (Number(orgSettings.auto_send_enabled) !== 1) {
@@ -279,7 +275,7 @@ export async function handleSequencesProcess(request, env) {
   const { db, auth, membership } = await activeMembership(request, env);
   requireAction(auth, "update");
   requireRole(auth, ["owner", "admin"]);
-  await assertOutreachAllowed(db, env, membership.tenantId);
+  await assertSafetyGate(env, db, { organizationId: membership.tenantId, checkDailyCap: false });
   const status = outreachSendingStatus(env);
   if (!status.enabled) throw new ApiError(409, "outreach_sending_disabled", "Outbound sending is not enabled on this deployment.");
   const sequences = await processFollowUpSequences(env, db, { organizationId: membership.tenantId });

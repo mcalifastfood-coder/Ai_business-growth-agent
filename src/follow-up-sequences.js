@@ -13,7 +13,8 @@
  * Follow-ups use the same global 100/day queue and include the unsubscribe link.
  */
 import { newId } from "./http.js";
-import { getOrgSettings, readPlatformFlags, assertOutreachAllowed } from "./store.js";
+import { getOrgSettings, readPlatformFlags } from "./store.js";
+import { assertSafetyGate } from "./safety-gate.js";
 import { enqueueSend, isSuppressed, outreachSendingStatus, processSendQueue } from "./sending-engine.js";
 
 export const FOLLOW_UP_STEPS = Object.freeze([
@@ -137,7 +138,7 @@ export async function processFollowUpSequences(env, db, { now = new Date(), orga
 
     const initial = await db.prepare(`
       SELECT subject, body, status, sent_at FROM send_queue
-      WHERE organization_id = ? AND prospect_id = ? AND campaign_id IS ? AND idempotency_key LIKE 'campaign:%'
+      WHERE organization_id = ? AND prospect_id = ? AND campaign_id IS ?
       ORDER BY created_at ASC LIMIT 1
     `).bind(row.organization_id, row.prospect_id, row.campaign_id).first();
     if (!initial || initial.status !== "sent") {

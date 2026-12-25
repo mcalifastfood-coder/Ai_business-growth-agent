@@ -153,6 +153,7 @@ async function route(request, env, url, method, path) {
   if (method === "POST" && (path === "/api/webhooks/polar" || path === "/api/webhook/polar")) return polarWebhookHandlers.handlePolarWebhook(request, env);
   if (method === "POST" && (path === "/api/admin/polar/webhook" || path === "/api/admin/polar/webhooks")) return polarWebhookHandlers.handlePolarWebhookRegister(request, env);
   if (method === "GET" && (path === "/api/admin/polar/status")) return polarWebhookHandlers.handlePolarStatus(request, env);
+  if (method === "GET" && (path === "/api/admin/polar/products")) return polarWebhookHandlers.handlePolarProducts(request, env);
 
   // ---- Inbound email webhooks (replies, bounces, complaints) ----
   if (method === "POST" && path === "/api/webhooks/inbound") return inboundHandlers.handleInboundEmailWebhook(request, env);
@@ -184,6 +185,7 @@ async function route(request, env, url, method, path) {
   if (method === "GET" && path === "/api/email/dns-auth") return emailIntelligenceHandlers.handleDnsAuthCheck(request, env);
   if (method === "GET" && path === "/api/email/happydeliver") return emailIntelligenceHandlers.handleHappyDeliverStatus(request, env);
   if (method === "GET" && path === "/api/admin/provider-health") return emailIntelligenceHandlers.handleProviderHealth(request, env);
+  if (method === "GET" && path === "/api/admin/provider-check") return emailIntelligenceHandlers.handleProviderCheck(request, env);
   if (method === "POST" && path === "/api/admin/provider-health/reset") return emailIntelligenceHandlers.handleProviderHealthReset(request, env);
 
   // ---- Prospect Discovery agent (source-backed, public data only) ----
@@ -278,6 +280,7 @@ async function route(request, env, url, method, path) {
   if (method === "GET" && path === "/api/admin/follow-ups") return adminHandlers.handleAdminFollowUps(request, env, url);
   if (method === "GET" && path === "/api/admin/analytics") return adminHandlers.handleAdminAnalytics(request, env);
   if (method === "GET" && path === "/api/admin/sending") return emailIntelligenceHandlers.handleAdminSendingDashboard(request, env);
+  if (method === "GET" && path === "/api/admin/email-senders") return emailIntelligenceHandlers.handleAdminEmailSenders(request, env);
   if (method === "GET" && path === "/api/admin/ai-agents") return adminHandlers.handleAdminAiAgents(request, env);
   if (method === "GET" && path === "/api/admin/integrations") return adminHandlers.handleAdminIntegrations(request, env);
   if (method === "POST" && path === "/api/admin/automation/run") {

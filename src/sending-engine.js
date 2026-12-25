@@ -296,16 +296,35 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
     const claim = await db.prepare("UPDATE send_queue SET status = 'sending' WHERE id = ? AND status = 'queued'").bind(row.id).run();
     if (Number(claim?.meta?.changes ?? 0) !== 1) { skipped += 1; continue; }
 
-    // Per-organization safety gate.
+    // Per-organization safety gate (fail closed).
     try {
-      const { getOrgSettings } = await import("./store.js");
-      const settings = await getOrgSettings(db, row.organization_id);
-      if (Number(settings?.automation_paused) === 1 || Number(settings?.panic_stopped) === 1) {
-        await db.prepare("UPDATE send_queue SET status = 'queued', error = 'workspace_paused' WHERE id = ?").bind(row.id).run();
+      const { evaluateSafetyGate } = await import("./safety-gate.js");
+      const gate = await evaluateSafetyGate(env, db, { organizationId: row.organization_id, recipientEmail: row.to_email, checkDailyCap: false });
+      if (!gate.allowed) {
+        await db.prepare("UPDATE send_queue SET status = 'queued', error = ? WHERE id = ?").bind(String(gate.reason || "safety_gate_blocked").slice(0, 200), row.id).run();
         skipped += 1;
         continue;
       }
-    } catch { /* ignore */ }
+    } catch {
+      await db.prepare("UPDATE send_queue SET status = 'queued', error = 'safety_gate_error' WHERE id = ?").bind(row.id).run();
+      skipped += 1;
+      continue;
+    }
+
+    // Contact eligibility (lawful basis, verification, bounces/complaints/unsubscribe/blocks).
+    try {
+      const { checkContactEligibility } = await import("./safety-gate.js");
+      const elig = await checkContactEligibility(db, row.organization_id, row.to_email);
+      if (!elig.allowed) {
+        await db.prepare("UPDATE send_queue SET status = 'excluded', error = ? WHERE id = ?").bind(String(elig.reason || "contact_not_eligible").slice(0, 200), row.id).run();
+        skipped += 1;
+        continue;
+      }
+    } catch {
+      await db.prepare("UPDATE send_queue SET status = 'queued', error = 'contact_eligibility_check_failed' WHERE id = ?").bind(row.id).run();
+      skipped += 1;
+      continue;
+    }
 
     // Healthy candidate providers (rotation order: least used sender first).
     const healthyCandidates = [];

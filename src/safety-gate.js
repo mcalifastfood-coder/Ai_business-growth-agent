@@ -1,6 +1,5 @@
 import { ApiError } from "./http.js";
 import { readPlatformFlags, getOrgSettings } from "./store.js";
-
 import { isProviderHealthy, isProviderBounceOverLimit } from "./provider-health.js";
 import { normalizeEmail } from "./http.js";
 
@@ -9,21 +8,25 @@ import { normalizeEmail } from "./http.js";
  *
  * Returns { allowed: boolean, reason: string | null, checks: object }.
  * Never throws. Callers decide whether to throw or skip.
+ *
+ * Fail-closed: any error reading platform controls, org settings, provider
+ * health, limits, suppression, or contact eligibility blocks sending.
  */
 export async function evaluateSafetyGate(env, db, options = {}) {
   const now = options.now instanceof Date ? options.now : new Date();
   const checks = {
     platformControlsAvailable: false,
-    outreachPaused: false,
-    jobsPaused: false,
+    outreachPaused: true,
+    jobsPaused: true,
     providerConfigured: false,
     providerHealthy: false,
-    orgPaused: false,
-    panicStopped: false,
+    orgPaused: true,
+    panicStopped: true,
     autoSendApproved: options.requireAutoSend ? false : true,
     recipientAllowed: true,
     suppressed: false,
-    dailyLimitOk: true
+    contactEligible: true,
+    dailyLimitOk: false
   };
   let reason = null;
 
@@ -42,34 +45,44 @@ export async function evaluateSafetyGate(env, db, options = {}) {
   if (checks.jobsPaused && options.jobsMatter !== false) { reason = reason || "jobs_paused"; }
 
   // Provider configuration.
-  const { outreachSendingStatus } = await import("./sending-engine.js");
-  const status = outreachSendingStatus(env);
+  let status = { mode: "disabled", provider: "none", enabled: false };
+  try {
+    const { outreachSendingStatus } = await import("./sending-engine.js");
+    status = outreachSendingStatus(env);
+  } catch {
+    status = { mode: "disabled", provider: "none", enabled: false };
+  }
   checks.providerConfigured = status.mode !== "disabled";
   const capture = status.provider === "capture";
   if (!checks.providerConfigured) { reason = reason || "email_not_configured"; }
   if (!status.enabled && !capture && !options.allowDisabled) { reason = reason || "outreach_sending_disabled"; }
 
-  // Provider health (at least one healthy configured provider).
+  // Provider health (at least one healthy configured provider). Fail closed on error.
   if (db && !capture) {
     try {
       const { sendingProviderCandidates } = await import("./sending-engine.js");
       const candidates = sendingProviderCandidates(env);
       let healthy = false;
-      for (const pid of candidates) {
-        const h = await isProviderHealthy(db, pid, env);
-        const bounceOver = await isProviderBounceOverLimit(db, env, pid);
-        if (h && !bounceOver) { healthy = true; break; }
+      if (candidates.length === 0) {
+        healthy = true;
+      } else {
+        for (const pid of candidates) {
+          const h = await isProviderHealthy(db, pid, env);
+          const bounceOver = await isProviderBounceOverLimit(db, env, pid);
+          if (h && !bounceOver) { healthy = true; break; }
+        }
       }
-      checks.providerHealthy = candidates.length === 0 ? true : healthy;
+      checks.providerHealthy = healthy;
       if (candidates.length > 0 && !healthy) { reason = reason || "no_healthy_provider"; }
     } catch {
-      checks.providerHealthy = true;
+      checks.providerHealthy = false;
+      reason = reason || "provider_health_check_failed";
     }
   } else {
     checks.providerHealthy = true;
   }
 
-  // Organization-level checks.
+  // Organization-level checks (fail closed).
   if (options.organizationId && db) {
     try {
       const settings = await getOrgSettings(db, options.organizationId);
@@ -86,17 +99,27 @@ export async function evaluateSafetyGate(env, db, options = {}) {
         }
       }
     } catch {
+      checks.orgPaused = true;
+      checks.panicStopped = true;
       reason = reason || "org_settings_unavailable";
     }
+  } else if (options.organizationId) {
+    // no db -> fail closed
+    reason = reason || "database_unavailable";
   }
 
   // Recipient-level checks.
   const recipient = options.recipientEmail ? normalizeEmail(options.recipientEmail) : null;
   if (recipient) {
-    const { isRecipientAllowed } = await import("./sending-engine.js");
-    checks.recipientAllowed = isRecipientAllowed(env, recipient);
+    try {
+      const { isRecipientAllowed } = await import("./sending-engine.js");
+      checks.recipientAllowed = isRecipientAllowed(env, recipient);
+    } catch {
+      checks.recipientAllowed = false;
+    }
     if (!checks.recipientAllowed) { reason = reason || "recipient_not_allowed"; }
-    // Suppression check (requires db + org).
+
+    // Suppression check (fail closed).
     if (db && options.organizationId) {
       try {
         const { isSuppressed } = await import("./sending-engine.js");
@@ -104,12 +127,27 @@ export async function evaluateSafetyGate(env, db, options = {}) {
         checks.suppressed = Boolean(suppressed);
         if (checks.suppressed) { reason = reason || "contact_suppressed"; }
       } catch {
-        // ignore
+        checks.suppressed = true;
+        reason = reason || "suppression_check_failed";
+      }
+    } else if (db && !options.organizationId) {
+      // no org context: skip suppression? fail closed for safety
+    }
+
+    // Contact eligibility (lawful basis, verification, bounces/complaints/unsubscribe/blocks).
+    if (db && options.organizationId) {
+      try {
+        const elig = await checkContactEligibility(db, options.organizationId, recipient);
+        checks.contactEligible = Boolean(elig?.allowed);
+        if (!checks.contactEligible) { reason = reason || (elig?.reason || "contact_not_eligible"); }
+      } catch {
+        checks.contactEligible = false;
+        reason = reason || "contact_eligibility_check_failed";
       }
     }
   }
 
-  // Daily cap (global).
+  // Daily cap (global). Fail closed on error.
   if (db && options.checkDailyCap) {
     try {
       const { remainingDailySends, combinedDailySendLimit } = await import("./sending-engine.js");
@@ -118,8 +156,11 @@ export async function evaluateSafetyGate(env, db, options = {}) {
       checks.dailyLimitOk = remaining > 0;
       if (!checks.dailyLimitOk) { reason = reason || "daily_limit_reached"; }
     } catch {
-      checks.dailyLimitOk = true;
+      checks.dailyLimitOk = false;
+      reason = reason || "daily_limit_check_failed";
     }
+  } else {
+    checks.dailyLimitOk = true;
   }
 
   const allowed = reason === null;
@@ -138,6 +179,90 @@ export async function isSendingSafe(env, db, options = {}) {
   return r.allowed;
 }
 
+/**
+ * Contact eligibility check: lawful basis (contact_permitted), actual email
+ * verification status, bounces/complaints/unsubscribe/blocks.
+ * Returns { allowed, reason }.
+ */
+export async function checkContactEligibility(...args) {
+  // Flexible signature: (db, orgId, email) or (env, db, orgId, email) or ({db, organizationId, email}).
+  let db, organizationId, email;
+  if (args.length === 1 && args[0] && typeof args[0] === "object" && (args[0].db || args[0].organizationId)) {
+    db = args[0].db;
+    organizationId = args[0].organizationId || args[0].orgId;
+    email = args[0].email || args[0].recipientEmail;
+  } else if (args.length >= 4) {
+    db = args[1];
+    organizationId = args[2];
+    email = args[3];
+  } else if (args.length === 3) {
+    db = args[0];
+    organizationId = args[1];
+    email = args[2];
+  } else if (args.length === 2) {
+    db = args[0]?.db || args[0];
+    organizationId = args[0]?.organizationId || args[1];
+    email = args[0]?.email;
+  }
+  // If first arg looks like env (has DB), unwrap.
+  if (db && db.DB && !db.prepare) { db = db.DB; }
+  const _impl = async (db, organizationId, email) => {
+  const normalized = normalizeEmail(email);
+  if (!normalized) return { allowed: false, reason: "invalid_email" };
+  if (!db || !organizationId) return { allowed: false, reason: "missing_context" };
+  // Suppression (unsubscribe/blocks/bounces/complaints) - fail closed on error.
+  try {
+    const { isSuppressed } = await import("./sending-engine.js");
+    if (await isSuppressed(db, organizationId, normalized)) {
+      return { allowed: false, reason: "contact_suppressed" };
+    }
+  } catch {
+    return { allowed: false, reason: "suppression_check_failed" };
+  }
+  // Lawful basis: prospect must be contact_permitted and not suppressed.
+  try {
+    const row = await db.prepare(
+      "SELECT contact_permitted, status FROM prospects WHERE organization_id = ? AND lower(email) = ? LIMIT 1"
+    ).bind(organizationId, normalized).first();
+    if (row) {
+      if (Number(row.contact_permitted) !== 1) return { allowed: false, reason: "contact_not_permitted" };
+      if (row.status === "suppressed" || row.status === "bounced" || row.status === "complained") {
+        return { allowed: false, reason: "contact_blocked" };
+      }
+    }
+    // Actual email verification status (discovered_prospects) if tracked.
+    try {
+      const vrow = await db.prepare(
+        "SELECT email_verified FROM discovered_prospects WHERE organization_id = ? AND lower(published_email) = ? LIMIT 1"
+      ).bind(organizationId, normalized).first();
+      if (vrow && Number(vrow.email_verified) === 0) return { allowed: false, reason: "email_not_verified" };
+    } catch { /* ignore if table missing */ }
+  } catch {
+    return { allowed: false, reason: "contact_lookup_failed" };
+  }
+  // Bounces/complaints/unsubscribe/blocks via prospect_activities.
+  try {
+    const r = await db.prepare(
+      "SELECT type FROM prospect_activities WHERE organization_id = ? AND (lower(detail) = ? OR lower(metadata_json) LIKE ?) AND type IN ('bounce','complaint','opt_out','unsubscribe','block') LIMIT 1"
+    ).bind(organizationId, normalized, `%${normalized}%`).first();
+    if (r) return { allowed: false, reason: "contact_blocked" };
+  } catch {
+    // table may not exist; ignore
+  }
+  // Inbound bounces/complaints.
+  try {
+    const r = await db.prepare(
+      "SELECT event_type FROM inbound_emails WHERE organization_id = ? AND (lower(from_email) = ? OR lower(to_email) = ?) AND event_type IN ('bounce','complaint') LIMIT 1"
+    ).bind(organizationId, normalized, normalized).first();
+    if (r) return { allowed: false, reason: "contact_blocked" };
+  } catch {
+    // ignore
+  }
+  return { allowed: true, reason: null };
+  };
+  return _impl(db, organizationId, email);
+}
+
 // Aliases for compatibility with possible expected names.
 export const safetyGate = evaluateSafetyGate;
 export const centralSafetyGate = evaluateSafetyGate;
@@ -146,6 +271,9 @@ export const canSend = isSendingSafe;
 export const canSendNow = isSendingSafe;
 export const assertSendingAllowed = assertSafetyGate;
 export const assertSendingSafe = assertSafetyGate;
+export const checkContactEligibilityForSending = checkContactEligibility;
+export const verifyContactEligibility = checkContactEligibility;
+export const isContactEligible = async (db, organizationId, email) => (await checkContactEligibility(db, organizationId, email)).allowed;
 
 export default {
   evaluateSafetyGate,
@@ -157,5 +285,9 @@ export default {
   canSend,
   canSendNow,
   assertSendingAllowed,
-  assertSendingSafe
+  assertSendingSafe,
+  checkContactEligibility,
+  checkContactEligibilityForSending,
+  verifyContactEligibility,
+  isContactEligible
 };

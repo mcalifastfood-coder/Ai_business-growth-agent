@@ -10,9 +10,10 @@ import { evaluatePlanUsage } from "../plan-usage.js";
 import { emailDeliveryStatus } from "../email-provider.js";
 import { outreachSendingStatus } from "../sending-engine.js";
 import {
-  addSuppression, assertOutreachAllowed, consumeUsage, getOrganization, getOrgSettings,
+  addSuppression, consumeUsage, getOrganization, getOrgSettings,
   getUsageMap, isValidId, readPlatformFlags
 } from "../store.js";
+import { assertSafetyGate } from "../safety-gate.js";
 import { billingStatus, normalizePlan, publicPlanCatalog, quotasForPlan, PLAN_CATALOG } from "../plan-catalog.js";
 import { resolveEffectivePlan } from "../entitlements.js";
 import { aiStatus } from "../ai-client.js";
@@ -96,7 +97,7 @@ export async function handleCampaignCreate(request, env) {
   requireAction(auth, "create");
   const orgId = auth.principal.tenantId;
   await enforceRateLimit(env, { bucket: "campaign_create_org", key: orgId, limit: 60, windowSeconds: 3600 });
-  await assertOutreachAllowed(env.DB, env, orgId);
+  await assertSafetyGate(env, env.DB, { organizationId: orgId, checkDailyCap: false });
   const body = await readJson(request);
   const name = requiredText(body.name, "Campaign name", 160);
   const callToAction = requiredText(body.callToAction, "Call to action", 240);
@@ -259,7 +260,7 @@ export async function handleCampaignApprove(request, env, campaignId) {
   const campaign = await requireCampaign(env.DB, orgId, campaignId);
   if (campaign.status === "draft") throw new ApiError(409, "invalid_state", "Submit the campaign for review before approving it.");
   if (campaign.status !== "review") throw new ApiError(409, "invalid_state", "Only campaigns in review can be approved.");
-  await assertOutreachAllowed(env.DB, env, orgId);
+  await assertSafetyGate(env, env.DB, { organizationId: orgId, checkDailyCap: false });
   const body = await readJson(request);
   if (body.confirm !== true) {
     throw new ApiError(400, "confirmation_required", "Confirm that you reviewed the recipients and message content before approving.");
