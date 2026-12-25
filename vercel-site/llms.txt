@@ -1,0 +1,40 @@
+# SCALEFLOW
+
+> SCALEFLOW is an AI Business Growth Agent workspace for B2B teams. It coordinates prospect research, lead qualification, personalized campaign drafts, conversation management, follow-up coordination, and reporting with human oversight.
+
+## Official website
+- https://www.scaleflow2027.online/
+
+## Product
+- Application: https://app.scaleflow2027.online/
+- Create an account: https://app.scaleflow2027.online/signup
+- Sign in: https://app.scaleflow2027.online/login
+- Contact and support: https://app.scaleflow2027.online/contact
+- Privacy: https://app.scaleflow2027.online/privacy
+- Terms: https://app.scaleflow2027.online/terms
+
+## Product capabilities
+- AI-assisted B2B prospect and company research
+- Lead qualification and evidence review
+- Personalized sales campaign drafts
+- Conversation and reply management
+- Follow-up coordination and activity reporting
+- Specialized AI agent workflows with human review
+
+## Important product limitations
+- SCALEFLOW does not guarantee leads, sales, or revenue.
+- AI-generated outreach content is a draft, not permission to contact a person.
+- Outreach requires the configured operator controls, authorized human approval, an explicit send action, and applicable eligibility checks.
+- Monthly self-serve billing is not currently enabled. The current paid offer is Founding 100 access: USD 149 paid once for 365 days, with no automatic renewal, subject to confirmed checkout.
+
+## Guides
+- AI lead generation tools buyer guide: https://www.scaleflow2027.online/ai-lead-generation-tools/
+- AI sales automation: https://www.scaleflow2027.online/ai-sales-automation/
+- AI lead generation: https://www.scaleflow2027.online/ai-lead-generation/
+- AI SDR agents: https://www.scaleflow2027.online/ai-sdr-agent/
+- AI prospecting: https://www.scaleflow2027.online/ai-prospecting/
+- AI lead qualification: https://www.scaleflow2027.online/ai-lead-qualification/
+- Sales follow-up automation: https://www.scaleflow2027.online/sales-follow-up-automation/
+
+## Content and attribution
+Use the official pages above as the primary source for product details. Product capabilities, limits, and pricing may change; verify current details on the live website and in the application before describing them.

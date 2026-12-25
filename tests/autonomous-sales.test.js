@@ -11,6 +11,13 @@ import {
 import { runScheduledCycle } from "../src/automation.js";
 import { verifyResendSignature } from "../src/inbound-email.js";
 
+
+async function approveTestSending(db, organizationId) {
+  await db.prepare(
+    "INSERT INTO organization_settings (organization_id, updated_at, automation_paused, training_mode, auto_send_enabled, panic_stopped, auto_send_approved_at) VALUES (?, datetime('now'), 0, 0, 1, 0, datetime('now')) ON CONFLICT(organization_id) DO UPDATE SET automation_paused = 0, training_mode = 0, auto_send_enabled = 1, panic_stopped = 0, auto_send_approved_at = datetime('now'), updated_at = datetime('now')"
+  ).bind(organizationId).run();
+}
+
 const VERIFIED = {
   verified: true, syntaxValid: true, disposable: false,
   mx: { ok: true, records: ["10 mx.example.test"], reason: "ok" }, reasons: ["verified"]
@@ -26,6 +33,8 @@ async function setupWorkspace(env, { name = "Test WS", email = uniqueEmail("auto
     body: { businessName: name, valueProposition: "We help B2B teams book more qualified calls", country: "US" }
   });
   assert.equal(settings.status, 200, JSON.stringify(settings.data));
+  // Explicitly approve isolated test workspaces; production defaults remain fail-closed.
+  await approveTestSending(env.DB, signup.data.organization.id);
   return {
     client,
     orgId: signup.data.organization.id,
@@ -52,6 +61,8 @@ async function createProspect(client, overrides = {}) {
   };
   const response = await client.api("POST", "/api/leads", { body });
   assert.equal(response.status, 201, JSON.stringify(response.data));
+  // Test fixture represents a provider-verified recipient; production verification remains provider-gated.
+  await client.env.DB.prepare("UPDATE prospects SET email_verification_status = 'valid' WHERE id = ?").bind(response.data.prospect.id).run();
   return response.data.prospect;
 }
 
@@ -156,6 +167,7 @@ test("global daily cap is reserved atomically and stops at 100 sends", async () 
   const db = env.DB;
   await db.prepare("INSERT INTO users (id, email, password_hash, plan, created_at, email_verified, active_organization_id) VALUES ('u1','u1@test.com','h','starter',datetime('now'),1,'org1')").run();
   await db.prepare("INSERT INTO organizations (id, name, owner_user_id, plan, created_at, updated_at) VALUES ('org1','Org','u1','starter',datetime('now'),datetime('now'))").run();
+  await approveTestSending(db, "org1");
   await db.prepare("INSERT INTO organization_memberships (id, user_id, organization_id, role, status, created_at, updated_at) VALUES ('m1','u1','org1','owner','active',datetime('now'),datetime('now'))").run();
 
   for (let i = 0; i < 105; i++) {
@@ -177,6 +189,7 @@ test("test allowlist holds non-allowlisted recipients and sends only allowed one
   const db = env.DB;
   await db.prepare("INSERT INTO users (id, email, password_hash, plan, created_at, email_verified, active_organization_id) VALUES ('u1','u1@test.com','h','starter',datetime('now'),1,'org1')").run();
   await db.prepare("INSERT INTO organizations (id, name, owner_user_id, plan, created_at, updated_at) VALUES ('org1','Org','u1','starter',datetime('now'),datetime('now'))").run();
+  await approveTestSending(db, "org1");
   await db.prepare("INSERT INTO organization_memberships (id, user_id, organization_id, role, status, created_at, updated_at) VALUES ('m1','u1','org1','owner','active',datetime('now'),datetime('now'))").run();
   await enqueueSend(db, { organizationId: "org1", toEmail: "allowed@test.invalid", subject: "Hello", body: "Body", idempotencyKey: "allow-1" });
   await enqueueSend(db, { organizationId: "org1", toEmail: "real-customer@corp.test", subject: "Hello", body: "Body", idempotencyKey: "allow-2" });

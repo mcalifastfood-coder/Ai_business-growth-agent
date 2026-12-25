@@ -98,21 +98,15 @@ export async function verifyEmailWithProviders(email, {
   }
 
   if (skipZeroBounce) {
-    if (mx.ok) {
-      result.provider = "free";
-      result.validationLevel = "free_mx";
-      result.status = "valid";
-      result.validationStatus = "valid";
-      result.providerVerified = true;
-      result.verified = true;
-      result.reasons.push("free_verification_valid");
-    } else {
-      result.validationLevel = "mx_only";
-      result.status = "unknown";
-      result.validationStatus = mx.reason || "unknown";
-      result.reasons.push(mx.reason || "mx_not_ok");
-      result.verified = false;
-    }
+    // Skipping a paid provider does not verify the mailbox. MX only proves
+    // that the domain advertises mail routing; it cannot prove this address exists.
+    result.provider = "free";
+    result.validationLevel = "free_mx";
+    result.status = mx.ok ? "unknown" : (mx.reason === "no_mx_records" ? "invalid" : "unknown");
+    result.validationStatus = mx.ok ? "mailbox_unverified" : (mx.reason || "unknown");
+    result.verified = false;
+    result.providerVerified = false;
+    result.reasons.push(mx.ok ? "mx_present_mailbox_unverified" : (mx.reason || "mx_not_ok"));
     return result;
   }
 
@@ -242,17 +236,19 @@ export async function verifyEmailWithProviders(email, {
     result.validationStatus = "provider_unavailable";
     result.reasons.push("provider_unavailable");
   } else if (mx.ok) {
+    // Free local checks plus MX are useful screening signals, not mailbox
+    // verification. Keep the address in the review/unknown bucket.
     result.provider = "free";
     result.validationLevel = "free_mx";
-    result.status = "valid";
-    result.validationStatus = "valid";
-    result.providerVerified = true;
-    result.verified = true;
-    result.reasons.push("free_verification_valid");
+    result.status = "unknown";
+    result.validationStatus = "mailbox_unverified";
+    result.providerVerified = false;
+    result.verified = false;
+    result.reasons.push("mx_present_mailbox_unverified");
   } else {
     result.status = "unknown";
-    result.validationStatus = "provider_unavailable";
-    result.reasons.push("provider_unavailable");
+    result.validationStatus = mx.reason || "provider_unavailable";
+    result.reasons.push(mx.reason || "provider_unavailable");
   }
   return result;
 }

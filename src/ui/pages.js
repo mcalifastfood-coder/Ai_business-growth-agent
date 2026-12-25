@@ -3,7 +3,7 @@ import { csrfCookieIfMissing } from "../session-guard.js";
 import { PLAN_CATALOG, FOUNDING_OFFER, billingStatus, publicPlanCatalog } from "../plan-catalog.js";
 import { SCREENSHOTS } from "./screenshots.js";
 
-const SUPPORT_URL = "https://github.com/mcalifastfood-coder/Ai_business-growth-agent/issues";
+const SUPPORT_URL = "mailto:support@scaleflow2027.online?subject=ScaleFlow%20Support%20Request";
 
 function publicHeader() {
   return `<header class="site-header"><div class="container nav-wrap">
@@ -312,19 +312,18 @@ function termsBody() {
 
 function contactBody() {
   return `<section class="hero"><div class="container">
-    <p class="eyebrow">Support</p><h1>Contact and support</h1>
-    <p class="lead">We answer product questions, bug reports, privacy requests, and security reports through the project issue tracker.</p>
-    <div class="actions"><a class="btn" href="${SUPPORT_URL}" rel="noopener noreferrer">Open a support request</a></div>
+    <p class="eyebrow">ScaleFlow Support</p><h1>How can we help?</h1>
+    <p class="lead">Contact our support team about your account, billing, product questions, privacy requests, or a technical issue. We aim to make it easy to reach a real support inbox.</p>
+    <div class="actions"><a class="btn" href="${SUPPORT_URL}">Email ScaleFlow Support</a></div>
+    <p class="muted small" style="margin-top:14px">Support email: <a href="mailto:support@scaleflow2027.online">support@scaleflow2027.online</a></p>
   </div></section>
   <section class="section"><div class="container prose">
-    <h2>Support hours and response</h2>
-    <p>Support is handled through the issue tracker. Include your workspace name and a clear description of the problem. Never include passwords, session tokens, API keys, or prospect personal data in a support request.</p>
-    <h2>Privacy requests</h2>
-    <p>You can export or delete your account directly from Workspace settings. For any other privacy request, open a support request with the subject "Privacy request".</p>
-    <h2>Security reports</h2>
-    <p>If you find a vulnerability, open a minimal issue asking for a private contact channel. Do not test against other customers' workspaces or data.</p>
-    <h2>Status of integrations</h2>
-    <p>AI agents run on Cloudflare Workers AI when the deployment binding is enabled. Outbound outreach sending is disabled. Account email delivery (verification and password reset) depends on an operator-approved provider. Founding 100 payments are confirmed automatically through Polar webhooks. No support email address is configured.</p>
+    <h2>What to include</h2>
+    <p>Tell us which page or feature you were using and describe what happened. If relevant, include your workspace name and a request ID. Never email passwords, session tokens, API keys, payment-card details, or prospect personal data.</p>
+    <h2>Privacy and security</h2>
+    <p>For account export or deletion, use Workspace settings. For other privacy requests or responsible vulnerability reports, email the support address above. Do not test against other customers' workspaces or data.</p>
+    <h2>Response expectations</h2>
+    <p>We review incoming support messages on business days. A message sent from your email app will be delivered to our support inbox; replies will come from the support team.</p>
   </div></section>`;
 }
 
@@ -581,9 +580,24 @@ const AUTH_ROUTES = {
 };
 
 /** Render a GET/HEAD page route. Returns null when the path is not a page. */
+const ALIAS_REDIRECTS = {
+  "/get-started": "/signup",
+  "/start": "/signup",
+  "/signin": "/login",
+  "/sign-in": "/login",
+  "/sign-up": "/signup",
+  "/register": "/signup",
+  "/app/billing": "/app#/billing",
+  "/billing": "/login?next=%2Fapp%23%2Fbilling"
+};
+
 export function handlePage(request, env, url) {
   if (request.method !== "GET" && request.method !== "HEAD") return null;
   const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
+
+  if (Object.hasOwn(ALIAS_REDIRECTS, path)) {
+    return redirect(ALIAS_REDIRECTS[path]);
+  }
 
   if (Object.hasOwn(PUBLIC_ROUTES, path)) {
     const route = PUBLIC_ROUTES[path];

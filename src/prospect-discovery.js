@@ -175,6 +175,7 @@ export async function evaluateDiscoveredCandidates(candidates, {
   maxAccepted = MAX_DISCOVERY_LIMIT,
   allowEmailDiscovery = false,
   providerMode = false,
+  industryFilter = null,
   now = new Date()
 } = {}) {
   const verifiedAt = now.toISOString();
@@ -300,7 +301,7 @@ export async function evaluateDiscoveredCandidates(candidates, {
       record.emailVerified = true;
 
       // Niche qualification gate (B2B marketing/consulting agencies only).
-      const legacyNicheText = [record.industry].filter(Boolean).join("; ");
+      const legacyNicheText = [record.industry, industryFilter].filter(Boolean).join("; ");
       if (isExcludedActivity(legacyNicheText, record.website)) { reject("excluded_activity"); continue; }
       if (!isNicheMatch(legacyNicheText)) { reject("niche_mismatch"); continue; }
       if (isPersonalEmailDomain(record.publishedEmail)) { reject("personal_email_domain"); continue; }
@@ -480,7 +481,7 @@ export async function evaluateDiscoveredCandidates(candidates, {
     record.emailVerified = true;
 
     // Niche qualification gate (B2B marketing/consulting agencies only).
-    const nicheText = [record.industry, rawEnrichment?.industry].filter(Boolean).join("; ");
+    const nicheText = [record.industry, industryFilter, rawEnrichment?.industry].filter(Boolean).join("; ");
     if (isExcludedActivity(nicheText, record.website)) { reject("excluded_activity"); continue; }
     if (!isNicheMatch(nicheText)) { reject("niche_mismatch"); continue; }
     if (isPersonalEmailDomain(bestEmail)) { reject("personal_email_domain"); continue; }
@@ -751,6 +752,7 @@ export async function runProspectDiscovery({
       maxAccepted: maxAccepted ?? requestedLimit,
       allowEmailDiscovery: providerMode,
       providerMode,
+      industryFilter,
       now
     });
 
@@ -790,7 +792,7 @@ export async function runProspectDiscovery({
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 0, 'new', ?, ?, ?, ?, ?, ?, ?, ?)
           `).bind(
             prospectId, organizationId, record.companyName, record.contactName, importedEmail, record.website,
-            record.industry, record.country, record.source, record.sourceUrl, record.collectedAt, LAWFUL_BASIS,
+            [record.industry, industryFilter].filter(Boolean).join("; "), record.country, record.source, record.sourceUrl, record.collectedAt, LAWFUL_BASIS,
             record.score, JSON.stringify({
               band: record.scoreBand,
               factors: record.scoreFactors,
