@@ -63,12 +63,12 @@ test("ZeroBounce classification: only 'valid' is valid; catch-all, invalid, unkn
   assert.equal(pub.status, "catch_all");
   assert.equal(pub.providerVerified, false);
 
-  // Free verification (syntax + MX + disposable) marks an address valid when no provider is available.
+  // Free verification screens syntax + MX + disposable domains but cannot verify an individual mailbox.
   const mxOnly = await verifyEmailWithProviders("jane@acme.example", { env: createTestEnv(), db: null, fetchImpl });
-  assert.equal(mxOnly.status, "valid");
-  assert.equal(mxOnly.verified, true);
+  assert.equal(mxOnly.status, "unknown");
+  assert.equal(mxOnly.verified, false);
   assert.equal(mxOnly.validationLevel, "free_mx");
-  assert.ok(mxOnly.reasons.includes("free_verification_valid"));
+  assert.ok(mxOnly.reasons.includes("mx_present_mailbox_unverified"));
 
   // No MX records: invalid and ZeroBounce is not called.
   const dnsOnly = zbFetch({});
