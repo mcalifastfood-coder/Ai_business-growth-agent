@@ -61,6 +61,8 @@ async function createProspect(client, overrides = {}) {
   };
   const response = await client.api("POST", "/api/leads", { body });
   assert.equal(response.status, 201, JSON.stringify(response.data));
+  // Test fixture represents a provider-verified recipient; production verification remains provider-gated.
+  await client.env.DB.prepare("UPDATE prospects SET email_verification_status = 'valid' WHERE id = ?").bind(response.data.prospect.id).run();
   return response.data.prospect;
 }
 
