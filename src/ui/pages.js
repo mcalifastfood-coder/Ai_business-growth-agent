@@ -99,7 +99,7 @@ function foundingOfferCard(env, request) {
 
 function landingBody(env, request) {
   const billing = billingStatus(env);
-  return \`
+  return `
 <section class="sf-hero">
   <div class="container sf-hero-grid">
     <div class="sf-hero-copy">
@@ -203,7 +203,7 @@ function landingBody(env, request) {
 
 <section class="section sf-section sf-pricing-section" id="pricing"><div class="container">
   <div class="sf-section-heading sf-center"><p class="sf-kicker">EARLY ACCESS</p><h2>Start building a more connected growth process.</h2><p class="muted">Create an account to explore the workspace. Upgrade through the verified Founding 100 offer when you're ready.</p></div>
-  \${foundingOfferCard(env, request)}
+  ${foundingOfferCard(env, request)}
   <p class="sf-pricing-note">One-time payment. No automatic renewal. Access activates only after Polar confirms the payment. Monthly plan amounts shown elsewhere are reference limits and are not currently available for self-serve purchase.</p>
   <div class="sf-free-cta"><div><b>Not ready to purchase?</b><span>Create your workspace first and explore the available features.</span></div><a class="btn btn-secondary sf-btn-secondary" href="/signup">Create a free account <span>→</span></a></div>
 </div></section>
@@ -221,7 +221,7 @@ function landingBody(env, request) {
 </div></section>
 
 <section class="sf-final-cta"><div class="container"><p class="sf-kicker">YOUR NEXT GROWTH STEP STARTS HERE</p><h2>Bring your growth workflow into focus.</h2><p>Start with a workspace. Keep the process visible. Make every next step intentional.</p><div class="actions"><a class="btn sf-btn-primary" href="/signup">Create your SCALEFLOW account <span>→</span></a><a class="btn btn-secondary sf-btn-secondary" href="/pricing">View the offer</a></div></div></section>
-\`;
+`;
 }
 
 function pricingBody(env, request) {
