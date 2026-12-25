@@ -1,0 +1,19 @@
+{
+  "linkset": [
+    {
+      "anchor": "https://app.scaleflow2027.online/api/health",
+      "status": [
+        {
+          "href": "https://app.scaleflow2027.online/api/health",
+          "type": "application/json"
+        }
+      ],
+      "service-doc": [
+        {
+          "href": "https://www.scaleflow2027.online/api-reference.html",
+          "type": "text/html"
+        }
+      ]
+    }
+  ]
+}
