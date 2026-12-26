@@ -1393,5 +1393,65 @@ export const APP_JS = String.raw`
     else if (page === "invite") initInvite();
     else if (page === "app") initApp();
   });
+
+  // GA4 event tracking for ScaleFlow public pages.
+  document.addEventListener("DOMContentLoaded", function () {
+  try {
+  (function ga4Tracking() {
+    function gtag() { if (typeof window.gtag === "function") window.gtag.apply(null, arguments); }
+    function pagePath() { return window.location.pathname + window.location.search; }
+    function sectionOf(el) {
+      var node = el;
+      while (node && node !== document.body) {
+        if (node.getAttribute && node.getAttribute("data-section")) return node.getAttribute("data-section");
+        if (node.id) return node.id;
+        node = node.parentElement;
+      }
+      return "";
+    }
+    function buttonText(el) {
+      return (el.innerText || el.textContent || el.getAttribute("aria-label") || "").trim().slice(0, 100);
+    }
+    window.addEventListener("click", function (e) {
+      var target = e.target && e.target.closest ? e.target.closest("a,button") : null;
+      if (!target) return;
+      var href = target.getAttribute("href") || target.getAttribute("data-href") || "";
+      var text = buttonText(target);
+      var section = sectionOf(target);
+      var sendEvent = function (name, params, onDone) {
+        var done = false;
+        var finish = function () { if (done) return; done = true; if (typeof onDone === "function") onDone(); };
+        params = params || {};
+        params.event_callback = finish;
+        gtag("event", name, params);
+        window.setTimeout(finish, 500);
+      };
+      // Outbound clicks
+      if (href && /^https?:\/\//i.test(href) && href.indexOf(window.location.origin) !== 0) {
+        e.preventDefault();
+        sendEvent("outbound_click", { page_path: pagePath(), button_text: text, section: section, link_url: href }, function () { window.location.href = href; });
+        return;
+      }
+      // CTA clicks for important internal links/buttons
+      var isCta = target.hasAttribute("data-cta") || /signup|login|pricing|contact|offer|founding|demo|survey|checkout|start/i.test(href + " " + text);
+      if (isCta) {
+        if (href && !/^#/.test(href) && target.tagName === "A") {
+          e.preventDefault();
+          sendEvent("cta_click", { page_path: pagePath(), button_text: text, section: section, link_url: href }, function () { window.location.href = href; });
+        } else {
+          gtag("event", "cta_click", { page_path: pagePath(), button_text: text, section: section, link_url: href });
+        }
+      }
+    }, true);
+    window.addEventListener("submit", function (e) {
+      var form = e.target;
+      if (!form || form.tagName !== "FORM") return;
+      var name = form.getAttribute("name") || form.getAttribute("id") || "form";
+      var isLead = /lead|contact|signup|demo|survey/i.test(name + " " + (form.getAttribute("action") || ""));
+      gtag("event", isLead ? "lead_submit" : "form_submit", { page_path: pagePath(), form_name: name });
+    }, true);
+  })();
+  } catch (e) { window.__gaTrackingError = String(e && e.message ? e.message : e); }
+  });
 })();
 `;

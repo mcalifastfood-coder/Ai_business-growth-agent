@@ -34,7 +34,7 @@ export async function handleUnsubscribe(request, env, url) {
 
   const already = await findSuppressionEmail(db, row.organization_id, row.email);
   if (request.method === "GET" || request.headers.get("accept")?.includes("text/html")) {
-    const html = `<!doctype html><html><body><h1>Unsubscribed</h1><p>${row.email} has been removed from future messages.</p></body></html>`;
+    const html = `<!doctype html><html><head><script async src="https://www.googletagmanager.com/gtag/js?id=G-D1QTQDKLYZ"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-D1QTQDKLYZ',{send_page_view:true,transport_type:'beacon'});</script></head><body><h1>Unsubscribed</h1><p>${row.email} has been removed from future messages.</p></body></html>`;
     return new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
   }
   return json({ ok: true, email: row.email, suppressed: already });

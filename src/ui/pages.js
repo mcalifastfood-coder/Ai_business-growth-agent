@@ -5,8 +5,9 @@ import { SCREENSHOTS } from "./screenshots.js";
 import { LOGO_SVG } from "./logo.js";
 
 const SUPPORT_URL = "mailto:support@scaleflow2027.online?subject=ScaleFlow%20Support%20Request";
-const GTM_HEAD = `<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TTPCX5QL"></script>\n<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}</script>`;
-const GTM_NOSCRIPT = `<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TTPCX5QL" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>`;
+const GA_ID = "G-D1QTQDKLYZ";
+const GTM_HEAD = `<script async src="https://www.googletagmanager.com/gtag/js?id=${GA_ID}"></script>\n<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${GA_ID}',{send_page_view:true,transport_type:'beacon'});</script>`;
+const GTM_NOSCRIPT = ``;
 
 function publicHeader() {
   return `<div class="announcement-bar" id="seat-bar">Founding 100: loading seats... at $149 one-time (regular $999/mo).</div>
@@ -51,10 +52,10 @@ ${GTM_HEAD}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="${description}">
 <title>${title} — AI Business Growth Agent</title>
-<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/site.css?v=ga9">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<script src="/assets/app.js" defer></script>
-<script src="/assets/chat.js" defer></script>
+<script src="/assets/app.js?v=ga9" defer></script>
+<script src="/assets/chat.js?v=ga9" defer></script>
 </head>
 <body>${GTM_NOSCRIPT}
 <a class="skip-link" href="#main">Skip to content</a>
@@ -343,10 +344,10 @@ ${GTM_HEAD}
 <meta name="robots" content="noindex">
 <meta name="description" content="${description}">
 <title>${title} — AI Business Growth Agent</title>
-<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/site.css?v=ga9">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<script src="/assets/app.js" defer></script>
-<script src="/assets/chat.js" defer></script>
+<script src="/assets/app.js?v=ga9" defer></script>
+<script src="/assets/chat.js?v=ga9" defer></script>
 </head>
 <body>${GTM_NOSCRIPT}
 <a class="skip-link" href="#main">Skip to content</a>
@@ -522,8 +523,8 @@ ${GTM_HEAD}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Platform administration — AI Business Growth Agent</title>
-<link rel="stylesheet" href="/assets/site.css">
-<script src="/assets/admin.js" defer></script>
+<link rel="stylesheet" href="/assets/site.css?v=ga9">
+<script src="/assets/admin.js?v=ga9" defer></script>
 </head>
 <body data-page="admin">${GTM_NOSCRIPT}
 <a class="skip-link" href="#admin-main">Skip to content</a>
