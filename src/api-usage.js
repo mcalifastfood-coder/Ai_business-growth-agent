@@ -26,7 +26,9 @@ export const DEFAULT_DAILY_LIMITS = Object.freeze({
   quickenrich: 50,
   zerobounce: 100,
   emailverify: 100,
-  resend: 100
+  resend: 100,
+  mailersend: 100,
+  serversmtp: 200
 });
 
 // Public list-price estimates (USD per call/unit). Override with env variables
@@ -48,7 +50,9 @@ const ENV_LIMIT_NAMES = Object.freeze({
   apify: "APIFY_DAILY_LIMIT",
   quickenrich: "QUICKENRICH_DAILY_LIMIT",
   zerobounce: "ZEROBOUNCE_DAILY_LIMIT",
-  resend: "EMAIL_DAILY_LIMIT"
+  resend: "EMAIL_DAILY_LIMIT",
+  serversmtp: "SERVERSMTP_DAILY_LIMIT",
+  mailersend: "MAILERSEND_DAILY_LIMIT"
 });
 
 const ENV_COST_NAMES = Object.freeze({
@@ -172,8 +176,9 @@ export async function runMeteredProviderCall({
   try {
     result = await fn();
   } catch (error) {
+    // Network/transport failures do not consume paid units (avoid burning budget on dead providers).
     await recordApiUsage(db, {
-      organizationId, provider, operation, units: 1, status: "error",
+      organizationId, provider, operation, units: 0, status: "error",
       errorCode: error?.code || error?.name || "provider_error", env, now
     });
     return { allowed: true, ok: false, errorCode: error?.code || "provider_error", result: null };

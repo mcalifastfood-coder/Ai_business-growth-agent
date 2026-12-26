@@ -43,13 +43,13 @@ export function chooseProvider(env, { messageType = "transactional", preferred }
   }
   const configured = configuredProviders(env);
   if (configured.length === 0) return null;
+  // TurboSMTP is the only sending provider for ScaleFlow.
+  const serversmtp = configured.find((p) => p.id === "serversmtp");
+  if (serversmtp) return serversmtp;
   if (messageType === "transactional") {
     const postmark = configured.find((p) => p.id === "postmark");
     if (postmark) return postmark;
   }
-  // Resend is the default primary provider for campaigns/followups.
-  const resend = configured.find((p) => p.id === "resend");
-  if (resend) return resend;
   return configured[0];
 }
 
@@ -91,7 +91,7 @@ export async function checkProviderConnection(env, providerId) {
     else if (providerId === "mailgun") headers.authorization = `Basic ${btoa(`api:${env.MAILGUN_API_KEY}`)}`;
     else if (providerId === "postmark") headers["X-Postmark-Server-Token"] = env.POSTMARK_SERVER_TOKEN || env.POSTMARK_API_TOKEN;
     const controller = new AbortController();
-    const t = setTimeout(() => controller.abort(), 8000);
+    const t = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(url, { method: "GET", headers, signal: controller.signal });
     clearTimeout(t);
     if (res.ok) return { ok: true, provider: providerId, status: "connected", error: null };
