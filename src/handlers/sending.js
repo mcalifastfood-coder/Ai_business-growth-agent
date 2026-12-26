@@ -1,9 +1,9 @@
-import { ApiError, json, readJson } from "../http.js";
+import { ApiError, json, readJson, timingSafeEqualString } from "../http.js";
 import { getOrgSettings, resolveActiveMembership } from "../store.js";
 import { assertSafetyGate } from "../safety-gate.js";
 import { requireAdmin } from "./admin.js";
 import {
-  enqueueSend, processSendQueue, remainingDailySends, getDailySendCount, DAILY_SEND_LIMIT,
+  enqueueSend, processSendQueue, reviewHeld, promoteProspectsToQueue, remainingDailySends, getDailySendCount, DAILY_SEND_LIMIT,
   combinedDailySendLimit,
   isSuppressed, outreachSendingStatus, isRecipientAllowed, utcDay, parseTestAllowlist
 } from "../sending-engine.js";
@@ -96,6 +96,19 @@ export async function handleSendProcess(request, env) {
   await assertSafetyGate(env, db, { jobsMatter: true, checkDailyCap: false });
   const status = outreachSendingStatus(env);
   const summary = await processSendQueue(env, db);
+  return json({ ok: true, ...summary });
+}
+
+export async function handleReviewHeld(request, env) {
+  await requireAdmin(request, env);
+  const db = env?.DB;
+  if (!db) throw new ApiError(503, "database_not_configured", "Database is not configured.");
+  const url = new URL(request.url);
+  const batch = Math.min(20, Math.max(1, Number(url.searchParams.get("batch") || 20)));
+  const org = url.searchParams.get("org") || null;
+  const summary = await reviewHeld(db, env, { batch, organizationId: org });
+  const { recordAudit } = await import("../audit.js");
+  await recordAudit(db, { actorType: "admin", action: "review_held", resourceType: "send_queue", metadata: summary });
   return json({ ok: true, ...summary });
 }
 
@@ -290,4 +303,79 @@ export async function handleSequencesProcess(request, env) {
   const sequences = await processFollowUpSequences(env, db, { organizationId: membership.tenantId });
   const sending = await processSendQueue(env, db, { organizationId: membership.tenantId, maxBatch: 25 });
   return json({ ok: true, sequences, sending, mode: status.mode });
+}
+
+export async function handlePromoteToQueue(request, env) {
+  const db = env?.DB;
+  if (!db) throw new ApiError(503, "database_not_configured", "Database is not configured.");
+
+  let isAdmin = false;
+  try {
+    await requireAdmin(request, env);
+    isAdmin = true;
+  } catch {
+    isAdmin = false;
+  }
+
+  const body = await readJson(request).catch(() => ({}));
+
+  if (isAdmin) {
+    const organizationId = body?.organizationId || body?.organization_id || body?.org || body?.orgId || "org_678f07b3797e4a42928cfd3e";
+    const summary = await promoteProspectsToQueue(db, env, {
+      ...body,
+      organizationId,
+      userId: "admin_key",
+      now: new Date()
+    });
+    await (await import("../audit.js")).recordAudit(db, { actorType: "admin", action: "promote_to_queue", resourceType: "send_queue", metadata: summary }).catch(() => {});
+    return json({ ok: true, ...summary });
+  }
+
+  const { db: db2, auth, membership } = await activeMembership(request, env);
+  requireAction(auth, "create");
+  requireRole(auth, ["owner", "admin"]);
+  const organizationId = membership.tenantId;
+  const summary = await promoteProspectsToQueue(db2, env, {
+    ...body,
+    organizationId,
+    userId: auth.principal.userId,
+    now: new Date()
+  });
+  return json({ ok: true, ...summary });
+}
+
+export const handlePromote = handlePromoteToQueue;
+export const handlePromoteProspects = handlePromoteToQueue;
+export const handlePromoteProspectsToQueue = handlePromoteToQueue;
+
+export async function handleSendingStatus(request, env) {
+  const configured = typeof env.STATUS_KEY === "string" && env.STATUS_KEY.length >= 16;
+  const provided = request.headers.get("x-status-key");
+  if (!configured || typeof provided !== "string" || !timingSafeEqualString(provided, env.STATUS_KEY)) {
+    throw new ApiError(401, "unauthorized", "A valid status key is required.");
+  }
+  const db = env.DB;
+  if (!db) throw new ApiError(503, "database_not_configured", "Database is not configured.");
+
+  const today = utcDay();
+  const todayStart = `${today}T00:00:00.000Z`;
+  const hourAgo = new Date(Date.now() - 3600 * 1000).toISOString();
+
+  const sentToday = Number((await db.prepare("SELECT COUNT(*) AS c FROM send_queue WHERE status = 'sent' AND sent_at >= ?").bind(todayStart).first())?.c ?? 0);
+  const sentLastHour = Number((await db.prepare("SELECT COUNT(*) AS c FROM send_queue WHERE status = 'sent' AND sent_at >= ?").bind(hourAgo).first())?.c ?? 0);
+  const queued = Number((await db.prepare("SELECT COUNT(*) AS c FROM send_queue WHERE status = 'queued'").first())?.c ?? 0);
+  const remainingToday = await remainingDailySends(db, today, combinedDailySendLimit(env));
+
+  const lastSentRow = await db.prepare("SELECT sent_at FROM send_queue WHERE status = 'sent' ORDER BY sent_at DESC LIMIT 1").first();
+  const lastErrorRow = await db.prepare("SELECT error FROM send_queue WHERE error IS NOT NULL ORDER BY created_at DESC LIMIT 1").first();
+
+  return json({
+    sent_today: sentToday,
+    sent_last_hour: sentLastHour,
+    queued,
+    remaining_today: remainingToday,
+    provider: "serversmtp",
+    last_sent_at: lastSentRow?.sent_at ?? null,
+    last_error: lastErrorRow?.error ?? null
+  });
 }

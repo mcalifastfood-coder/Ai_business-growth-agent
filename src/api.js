@@ -183,6 +183,7 @@ async function route(request, env, url, method, path) {
   if (method === "POST" && path === "/api/sending/promote-to-queue") return sendingHandlers.handlePromoteToQueue(request, env);
   if (method === "POST" && path === "/api/prospects/promote") return sendingHandlers.handlePromoteToQueue(request, env);
   if (method === "POST" && path === "/api/prospects/promote-to-queue") return sendingHandlers.handlePromoteToQueue(request, env);
+  if (method === "GET" && path === "/api/sending/status") return sendingHandlers.handleSendingStatus(request, env);
   if (method === "GET" && path === "/api/sending/queue") return sendingHandlers.handleSendQueueList(request, env);
   if (method === "GET" && path === "/api/sending/quota") return sendingHandlers.handleSendingQuota(request, env);
   if (method === "GET" && path === "/api/sequences") return sendingHandlers.handleSequencesList(request, env);
