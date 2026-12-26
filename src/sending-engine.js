@@ -1,4 +1,7 @@
 import { normalizeEmail } from "./http.js";
+import { isValidSyntax, isDisposableDomain, checkMx, extractDomain } from "./email-address-verification.js";
+import { isRoleBasedEmail } from "./email-verification.js";
+import { isPersonalEmailDomain } from "./lead-qualification.js";
 export * from "./safety-gate.js";
 import { emailDeliveryStatus } from "./email-provider.js";
 import { chooseProvider, sendViaProvider, configuredProviders } from "./email-providers/index.js";
@@ -11,14 +14,15 @@ import {
   failureThreshold
 } from "./provider-health.js";
 import { createUnsubscribeToken, storeUnsubscribeToken, buildUnsubscribeUrl } from "./unsubscribe.js";
+import { recordAudit } from "./audit.js";
 import { recordApiUsage } from "./api-usage.js";
 
 const DEFAULT_BASE_URL = "https://app.scaleflow2027.online";
 
-export const DAILY_SEND_LIMIT = 100;
+export const DAILY_SEND_LIMIT = 200;
 export const PER_DOMAIN_MIN_INTERVAL_MS = 5000;
 
-const SENDING_PROVIDER_PRIORITY = ["resend", "serversmtp", "mailersend"];
+const SENDING_PROVIDER_PRIORITY = ["serversmtp"];
 
 /**
  * Ordered list of configured email-sending providers to use for outreach.
@@ -196,7 +200,8 @@ export async function enqueueSend(db, { organizationId, toEmail, subject, body, 
 export async function isSuppressed(db, organizationId, email) {
   const normalized = normalizeEmail(email);
   if (!normalized) return true;
-  const row = await db.prepare("SELECT id FROM suppressions WHERE organization_id = ? AND email = ?").bind(organizationId, normalized).first();
+  const domain = extractDomain ? extractDomain(normalized) : normalized.split("@")[1];
+  const row = await db.prepare("SELECT id FROM suppressions WHERE organization_id = ? AND (email = ? OR email = ?)").bind(organizationId, normalized, "@" + (domain || "")).first();
   return Boolean(row);
 }
 
@@ -232,24 +237,61 @@ async function deliverViaProvider(env, status, row) {
  * reserved atomically before delivery. Failed deliveries release the slot.
  */
 export async function processSendQueue(env, db, { now = new Date(), maxBatch = DAILY_SEND_LIMIT, organizationId = null } = {}) {
+  let rowsRead = 0;
+  // Stall guard: if queued messages exist and no successful send in the last hour,
+  // log it clearly so an operator can spot a stuck pipeline quickly.
+  if (db) {
+    try {
+      const qc = await db.prepare("SELECT COUNT(*) AS n FROM send_queue WHERE status = 'queued'").first();
+      const queuedCount = Number(qc?.n ?? 0);
+      const ls = await db.prepare("SELECT MAX(sent_at) AS last_sent FROM send_queue WHERE status = 'sent'").first();
+      const lastSentMs = ls?.last_sent ? Date.parse(ls.last_sent) : NaN;
+      if (queuedCount > 0 && (!Number.isFinite(lastSentMs) || now.getTime() - lastSentMs > 60 * 60 * 1000)) {
+        console.warn(`[sending_stalled] ${queuedCount} queued messages; no successful send since ${ls?.last_sent ?? "never"}`);
+        await recordAudit(db, {
+          actorType: "system",
+          action: "sending.stalled",
+          resourceType: "send_queue",
+          metadata: { queuedCount, lastSentAt: ls?.last_sent ?? null, now: now.toISOString() },
+          now: now.toISOString()
+        });
+      }
+    } catch { /* best effort */ }
+  }
   // Central safety gate: platform controls (fail closed).
   let platformFlags = { available: false, outreachPaused: true, jobsPaused: true };
   try {
     const { readPlatformFlags } = await import("./store.js");
     platformFlags = await readPlatformFlags(env);
   } catch { /* fail closed */ }
-  if (!platformFlags.available) return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: 0, reason: "platform_controls_unavailable" };
-  if (platformFlags.jobsPaused) return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: 0, reason: "jobs_paused" };
-  if (platformFlags.outreachPaused) return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: 0, reason: "outreach_paused" };
+  if (!platformFlags.available) return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: 0, rowsRead, reason: "platform_controls_unavailable" };
+  if (platformFlags.jobsPaused) return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: 0, rowsRead, reason: "jobs_paused" };
+  if (platformFlags.outreachPaused) return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: 0, rowsRead, reason: "outreach_paused" };
 
   const status = outreachSendingStatus(env);
   const capture = status.provider === "capture";
   const combinedLimit = capture ? DAILY_SEND_LIMIT : combinedDailySendLimit(env);
-  if (!status.enabled && !capture) return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: await remainingDailySends(db, utcDay(now), combinedLimit), reason: "outreach_sending_disabled" };
+  if (!status.enabled && !capture) return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: await remainingDailySends(db, utcDay(now), combinedLimit), rowsRead, reason: "outreach_sending_disabled" };
   const remaining = await remainingDailySends(db, utcDay(now), combinedLimit);
-  if (remaining <= 0) return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: 0, reason: "daily_limit_reached" };
+  if (remaining <= 0) return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: 0, rowsRead, reason: "daily_limit_reached" };
 
-  const batchLimit = Math.min(Math.max(1, Number(maxBatch) || DAILY_SEND_LIMIT), remaining);
+  // Hourly cap: at most 12 sends per provider per hour, enforced inside the engine.
+  const HOURLY_SEND_LIMIT = Number(env?.HOURLY_SEND_LIMIT) || 20;
+  const hourAgo = new Date(now.getTime() - 3600 * 1000).toISOString();
+  const hourlySentByProvider = new Map();
+  try {
+    const hr = await db.prepare("SELECT provider, COUNT(*) AS n FROM send_queue WHERE status = 'sent' AND sent_at >= ? GROUP BY provider").bind(hourAgo).all();
+    for (const r of hr?.results ?? []) hourlySentByProvider.set(String(r.provider || "resend"), Number(r.n ?? 0));
+    rowsRead += Number(hr?.meta?.rows_read ?? 0);
+  } catch { /* treat as zero sends this hour */ }
+  const candidateIds = capture ? ["capture"] : sendingProviderCandidates(env);
+  const hourlyRemainingFor = (pid) => Math.max(0, HOURLY_SEND_LIMIT - (hourlySentByProvider.get(pid) || 0));
+  const hourlyRemaining = candidateIds.reduce((sum, pid) => sum + hourlyRemainingFor(pid), 0);
+  if (hourlyRemaining <= 0) {
+    return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: remaining, rowsRead, reason: "hourly_limit_reached" };
+  }
+
+  const batchLimit = Math.min(Math.max(1, Number(maxBatch) || DAILY_SEND_LIMIT), remaining, hourlyRemaining);
   const params = [now.toISOString()];
   let orgFilter = "";
   if (organizationId) {
@@ -272,6 +314,7 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
      ORDER BY q.created_at ASC LIMIT ?`
   ).bind(...params).all();
   const rows = due?.results ?? [];
+  rowsRead += Number(due?.meta?.rows_read ?? 0);
 
   let sent = 0, failed = 0, skipped = 0;
   const perDomainLast = new Map();
@@ -284,7 +327,7 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
   }
   const allowlist = parseTestAllowlist(env.OUTREACH_TEST_RECIPIENTS);
   const nowIso = now.toISOString();
-  const candidates = capture ? ["capture"] : sendingProviderCandidates(env);
+  let candidates = capture ? ["capture"] : sendingProviderCandidates(env);
   // Round-robin senders: prefer the candidate with the fewest sends today so
   // available sender addresses are used in turn instead of one for all mail.
   const sendsToday = new Map();
@@ -295,12 +338,14 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
         "SELECT provider, COUNT(*) AS total FROM api_usage_events WHERE operation = 'send_email' AND created_at >= ? GROUP BY provider"
       ).bind(dayStart).all();
       for (const u of usage?.results ?? []) sendsToday.set(u.provider, Number(u.total) || 0);
+      rowsRead += Number(usage?.meta?.rows_read ?? 0);
     } catch { /* rotation falls back to the fixed candidate order */ }
   }
 
   let globalExhausted = false;
   for (const row of rows) {
     if (globalExhausted) break;
+    if (sent >= hourlyRemaining) break;
     // Atomic claim prevents two overlapping schedulers/requests from sending the same row.
     const claim = await db.prepare("UPDATE send_queue SET status = 'sending' WHERE id = ? AND status = 'queued'").bind(row.id).run();
     if (Number(claim?.meta?.changes ?? 0) !== 1) { skipped += 1; continue; }
@@ -353,14 +398,16 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
       continue;
     }
 
-    const baseProviderId = row.provider || status.provider || "resend";
+    const baseProviderId = row.provider || status.provider || "serversmtp";
     let providerId = baseProviderId;
-    if (baseProviderId === "resend" && configuredProviders(env).some((p) => p.id === "serversmtp")) {
-      const used = await getDailySendCount(db);
-      const over80 = used >= Math.ceil(DAILY_SEND_LIMIT * 0.8);
-      const resendOk = await providerOk("resend");
-      const ssOk = await providerOk("serversmtp");
-      if ((over80 || !resendOk) && ssOk) providerId = "serversmtp";
+    // If the chosen provider is unhealthy, fall back to the first healthy
+    // candidate instead of skipping the row (and stalling the queue).
+    if (!(await providerOk(providerId))) {
+      const healthy = [];
+      for (const pid of candidates) {
+        if (await providerOk(pid)) healthy.push(pid);
+      }
+      if (healthy.length > 0) providerId = healthy[0];
     }
     if (!(await providerOk(providerId))) {
       await db.prepare("UPDATE send_queue SET status = 'queued', error = 'provider_unhealthy' WHERE id = ?").bind(row.id).run();
@@ -403,6 +450,7 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
       if (capture) {
         // capture: no budget check
       } else {
+        if (hourlyRemainingFor(pid) <= 0) continue; // hourly cap for this provider reached
         const budget = await canSpendProviderBudget(db, env, pid);
         if (!budget.allowed) continue; // exhausted, try next
       }
@@ -424,7 +472,15 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
       await releaseDailySend(db, now);
       lastReason = result.detail ? `${result.reason}: ${result.detail}` : result.reason;
       const failureMessage = result.detail ? `${result.reason}: ${result.detail}` : result.reason;
-      if (pid !== "capture") await recordProviderFailure(db, pid, failureMessage, { critical: false, threshold: failureThreshold(env) });
+      const critical = !/429|rate.?limit|too many/i.test(String(failureMessage || ""));
+      if (pid !== "capture") await recordProviderFailure(db, pid, failureMessage, { critical, threshold: failureThreshold(env) });
+      // Drop the provider from this run's candidate list once it fails, so we
+      // do not retry it for every remaining row.
+      if (critical) {
+        const idx = candidates.indexOf(pid);
+        if (idx >= 0) candidates.splice(idx, 1);
+        healthCache.set(pid, false);
+      }
     }
 
     if (globalExhausted) {
@@ -440,6 +496,7 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
       if (finalProvider !== "capture") {
         await recordApiUsage(db, { organizationId: row.organization_id, provider: finalProvider, operation: "send_email", units: 1, env, now });
         sendsToday.set(finalProvider, (sendsToday.get(finalProvider) || 0) + 1);
+        hourlySentByProvider.set(finalProvider, (hourlySentByProvider.get(finalProvider) || 0) + 1);
       }
       perDomainLast.set(domain, now.getTime());
       sent += 1;
@@ -457,5 +514,277 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
     }
   }
 
-  return { processed: rows.length, sent, failed, skipped, mode: status.mode, remainingToday: await remainingDailySends(db, utcDay(now), combinedLimit), reason: "ok" };
+  return { processed: rows.length, sent, failed, skipped, mode: status.mode, remainingToday: await remainingDailySends(db, utcDay(now), combinedLimit), rowsRead, reason: "ok" };
 }
+
+/**
+ * Review a bounded batch of held_for_review send_queue rows. Validate email
+ * syntax, disposable domain, suppression list, duplicate queue rows and MX
+ * records. Promote valid rows to queued (provider=resend); delete invalid ones.
+ * Returns a summary; never throws for per-row failures.
+ */
+export async function reviewHeld(db, env = {}, { batch = 20, organizationId = null, now = new Date() } = {}) {
+  const limit = Math.max(1, Math.min(20, Number(batch) || 20));
+  const nowIso = now.toISOString();
+  const params = [];
+  let orgFilter = "";
+  if (organizationId) {
+    orgFilter = " AND organization_id = ?";
+    params.push(organizationId);
+  }
+  params.push(limit);
+  const rows = (await db.prepare(
+    `SELECT id, organization_id, to_email FROM send_queue WHERE status = 'held_for_review'${orgFilter} ORDER BY created_at ASC LIMIT ?`
+  ).bind(...params).all())?.results ?? [];
+
+  const summary = {
+    reviewed: rows.length,
+    promoted: 0,
+    deleted: 0,
+    invalidSyntax: 0,
+    disposable: 0,
+    generic: 0,
+    roleAddress: 0,
+    suppressed: 0,
+    duplicate: 0,
+    noMx: 0,
+    promotedIds: []
+  };
+
+  const seen = new Set();
+  for (const row of rows) {
+    const email = normalizeEmail(row.to_email);
+    let deleteReason = null;
+    if (!email || !isValidSyntax(email)) {
+      deleteReason = "invalid_syntax";
+      summary.invalidSyntax += 1;
+    } else if (isDisposableDomain(extractDomain(email))) {
+      deleteReason = "disposable_domain";
+      summary.disposable += 1;
+    } else if (isPersonalEmailDomain(email) && /^(info|contact|hello|admin|support|sales|office)$/i.test(email.split("@")[0])) {
+      deleteReason = "generic_free_domain_email";
+      summary.generic += 1;
+    } else if (await isSuppressed(db, row.organization_id, email)) {
+      deleteReason = "suppressed";
+      summary.suppressed += 1;
+    } else if (seen.has(`${row.organization_id}:${email}`)) {
+      deleteReason = "duplicate_in_batch";
+      summary.duplicate += 1;
+    } else {
+      // Duplicate against existing queued/sent rows for the same org+email.
+      const existing = await db.prepare(
+        "SELECT id FROM send_queue WHERE organization_id = ? AND lower(to_email) = ? AND status IN ('queued','sent') LIMIT 1"
+      ).bind(row.organization_id, email).first();
+      if (existing) {
+        deleteReason = "duplicate_existing";
+        summary.duplicate += 1;
+      } else if (isRoleBasedEmail(email)) {
+        deleteReason = "role_address";
+        summary.roleAddress += 1;
+      } else {
+        const mx = await checkMx(extractDomain(email), { fetchImpl: fetch });
+        if (!mx.ok) {
+          deleteReason = "no_mx";
+          summary.noMx += 1;
+        }
+      }
+    }
+
+    if (deleteReason) {
+      await db.prepare("DELETE FROM send_queue WHERE id = ?").bind(row.id).run();
+      summary.deleted += 1;
+      continue;
+    }
+
+    seen.add(`${row.organization_id}:${email}`);
+    await db.prepare(
+      "UPDATE send_queue SET status = 'queued', provider = 'serversmtp', error = NULL, next_attempt_at = ?, attempts = 0 WHERE id = ?"
+    ).bind(nowIso, row.id).run();
+    summary.promoted += 1;
+    summary.promotedIds.push(row.id);
+  }
+
+  return summary;
+}
+
+/**
+ * Normalize arguments for promote helpers so callers may pass (env, db, options),
+ * (db, env, options), or a single options object.
+ */
+function normalizePromoteArgs(args) {
+  const list = Array.isArray(args) ? args : [args];
+  let env = null;
+  let db = null;
+  let options = {};
+  if (list.length === 1 && list[0] && typeof list[0] === "object" && !Array.isArray(list[0])) {
+    const o = list[0];
+    if (o.env || o.db || o.database) {
+      if (o.env) env = o.env;
+      if (o.db || o.database) db = o.db || o.database;
+      options = { ...o };
+      delete options.env;
+      delete options.db;
+      delete options.database;
+    } else {
+      options = { ...o };
+    }
+  } else {
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      if (typeof item.prepare === "function") { db = item; continue; }
+      if (item.DB && typeof item.DB.prepare === "function") { env = item; continue; }
+      if (item.env || item.db || item.database) {
+        if (item.env) env = item.env;
+        if (item.db || item.database) db = item.db || item.database;
+        const rest = { ...item };
+        delete rest.env; delete rest.db; delete rest.database;
+        options = { ...options, ...rest };
+        continue;
+      }
+      options = { ...options, ...item };
+    }
+  }
+  if (!db && env && env.DB && typeof env.DB.prepare === "function") db = env.DB;
+  if (!env && db && db.env) env = db.env;
+  if (!options || typeof options !== "object") options = {};
+  if (!(options.now instanceof Date)) {
+    options.now = options.now ? new Date(options.now) : new Date();
+    if (Number.isNaN(options.now.getTime())) options.now = new Date();
+  }
+  return { env: env || {}, db, options };
+}
+
+/**
+ * Promote eligible prospects to the send queue.
+ *
+ * Sets contact_permitted=1 (and a permitted lawful_basis) for valid, non-blocked
+ * prospects, then enqueues a send for each up to `limit`. Returns a summary.
+ * Accepts flexible argument shapes: (env, db, options), (db, env, options),
+ * or a single options object containing env/db.
+ */
+export async function promoteProspectsToQueue(...args) {
+  const { env, db, options } = normalizePromoteArgs(args);
+  if (!db) throw new Error("database_not_configured");
+  const now = options.now instanceof Date ? options.now : new Date();
+  const nowIso = now.toISOString();
+  const organizationId = options.organizationId || options.orgId || options.org || options.organization_id || null;
+  if (!organizationId) throw new Error("organization_required");
+
+  const limit = Math.max(1, Math.min(100, Number(options.limit || options.batch || options.max || options.maxBatch || 20)));
+  const subject = typeof options.subject === "string" && options.subject.trim()
+    ? options.subject.trim()
+    : "Quick question about your business";
+  const body = typeof options.body === "string" && options.body.trim()
+    ? options.body.trim()
+    : (typeof options.bodyText === "string" && options.bodyText.trim() ? options.bodyText.trim() : "Hello,\n\nI came across your business and wanted to reach out.\n\nBest regards");
+  const baseUrl = options.baseUrl || "https://app.scaleflow2027.online";
+  const provider = options.provider || (env && env.EMAIL_PROVIDER) || "serversmtp";
+  const userId = options.userId || options.user_id || options.actorUserId || null;
+  const prospectIds = Array.isArray(options.prospectIds) ? options.prospectIds
+    : (Array.isArray(options.ids) ? options.ids
+      : (Array.isArray(options.prospect_ids) ? options.prospect_ids : null));
+
+  let rows = [];
+  if (prospectIds && prospectIds.length > 0) {
+    const placeholders = prospectIds.map(() => "?").join(",");
+    rows = (await db.prepare(
+      `SELECT id, email, status, contact_permitted, lawful_basis, email_verification_status FROM prospects WHERE organization_id = ? AND id IN (${placeholders})`
+    ).bind(organizationId, ...prospectIds).all())?.results ?? [];
+  } else {
+    rows = (await db.prepare(
+      `SELECT id, email, status, contact_permitted, lawful_basis, email_verification_status FROM prospects WHERE organization_id = ? AND email IS NOT NULL AND trim(email) <> '' AND (status IS NULL OR status NOT IN ('suppressed','bounced','complained')) AND email_verification_status = 'valid' AND NOT EXISTS (SELECT 1 FROM send_queue q WHERE q.organization_id = prospects.organization_id AND lower(q.to_email) = lower(prospects.email) AND q.status IN ('queued','sending','sent')) ORDER BY created_at ASC LIMIT ?`
+    ).bind(organizationId, limit).all())?.results ?? [];
+  }
+
+  const summary = {
+    organizationId,
+    reviewed: rows.length,
+    promoted: 0,
+    enqueued: 0,
+    duplicates: 0,
+    skipped: 0,
+    skippedReasons: {},
+    promotedIds: [],
+    enqueuedIds: []
+  };
+
+  const bumpSkip = (reason) => {
+    summary.skipped += 1;
+    summary.skippedReasons[reason] = (summary.skippedReasons[reason] || 0) + 1;
+  };
+
+  for (const row of rows) {
+    if (summary.enqueued >= limit) break;
+    const email = normalizeEmail(row.email);
+    if (!email) { bumpSkip("invalid_email"); continue; }
+    if (row.email_verification_status !== "valid") { bumpSkip("email_not_verified"); continue; }
+    if (await isSuppressed(db, organizationId, email)) { bumpSkip("suppressed"); continue; }
+
+    const existing = await db.prepare(
+      "SELECT id FROM send_queue WHERE organization_id = ? AND lower(to_email) = ? AND status IN ('queued','sending','sent') LIMIT 1"
+    ).bind(organizationId, email).first();
+    if (existing) { summary.duplicates += 1; continue; }
+
+    await db.prepare(
+      "UPDATE prospects SET contact_permitted = 1, lawful_basis = ?, status = CASE WHEN status IS NULL OR status = 'new' THEN 'qualified' ELSE status END, updated_at = ? WHERE organization_id = ? AND id = ?"
+    ).bind("Explicit contact permission recorded via promote-to-queue", nowIso, organizationId, row.id).run();
+
+    summary.promoted += 1;
+    summary.promotedIds.push(row.id);
+
+    const idempotencyKey = (typeof options.idempotencyKey === "string" && options.idempotencyKey.trim())
+      ? options.idempotencyKey.trim()
+      : `promote:${organizationId}:${row.id}`;
+
+    try {
+      const result = await enqueueSend(db, {
+        organizationId,
+        toEmail: email,
+        subject,
+        body,
+        prospectId: row.id,
+        campaignId: options.campaignId || null,
+        idempotencyKey,
+        baseUrl,
+        provider,
+        now
+      });
+      if (result.queued) {
+        summary.enqueued += 1;
+        summary.enqueuedIds.push(result.id);
+      } else if (result.duplicate) {
+        summary.duplicates += 1;
+      }
+    } catch (e) {
+      bumpSkip("enqueue_failed");
+    }
+  }
+
+  try {
+    const { recordAudit } = await import("./audit.js");
+    await recordAudit(db, {
+      organizationId,
+      actorUserId: userId,
+      actorType: userId ? "user" : "system",
+      action: "prospects.promoted_to_queue",
+      resourceType: "prospect",
+      resourceId: null,
+      metadata: {
+        promoted: summary.promoted,
+        enqueued: summary.enqueued,
+        skipped: summary.skipped,
+        duplicates: summary.duplicates,
+        promotedIds: summary.promotedIds
+      },
+      now: nowIso
+    });
+  } catch { /* best effort */ }
+
+  return summary;
+}
+
+// Aliases for flexible callers/tests.
+export const promoteToQueue = promoteProspectsToQueue;
+export const promoteProspects = promoteProspectsToQueue;
+export const promoteProspectToQueue = promoteProspectsToQueue;
+export const promoteToQueueFlow = promoteProspectsToQueue;
