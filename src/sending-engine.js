@@ -9,6 +9,7 @@ import { dailyLimitFor, canSpendProviderBudget } from "./api-usage.js";
 import {
   isProviderHealthy,
   isProviderBounceOverLimit,
+  getProviderLiveHealth,
   recordProviderSuccess,
   recordProviderFailure,
   failureThreshold
@@ -291,7 +292,8 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
     return { processed: 0, sent: 0, failed: 0, skipped: 0, remainingToday: remaining, rowsRead, reason: "hourly_limit_reached" };
   }
 
-  const batchLimit = Math.min(Math.max(1, Number(maxBatch) || DAILY_SEND_LIMIT), remaining, hourlyRemaining);
+  const SEND_BATCH_SIZE = Math.max(1, Math.min(10, Number(env?.SEND_BATCH_SIZE) || 8));
+  const batchLimit = Math.min(Math.max(1, Number(maxBatch) || DAILY_SEND_LIMIT), remaining, hourlyRemaining, SEND_BATCH_SIZE);
   const params = [now.toISOString()];
   let orgFilter = "";
   if (organizationId) {
@@ -321,7 +323,7 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
   const healthCache = new Map();
   async function providerOk(pid) {
     if (healthCache.has(pid)) return healthCache.get(pid);
-    const ok = (await isProviderHealthy(db, pid, env)) && !(await isProviderBounceOverLimit(db, env, pid));
+    const ok = (await isProviderHealthy(db, pid, env)) && !(await isProviderBounceOverLimit(db, env, pid)) && (await getProviderLiveHealth(env, pid, db));
     healthCache.set(pid, ok);
     return ok;
   }

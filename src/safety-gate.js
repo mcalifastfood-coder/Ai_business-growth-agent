@@ -1,13 +1,7 @@
 import { ApiError } from "./http.js";
 import { readPlatformFlags, getOrgSettings } from "./store.js";
-import { isProviderHealthy, isProviderBounceOverLimit, getProviderHealth } from "./provider-health.js";
+import { isProviderHealthy, isProviderBounceOverLimit, getProviderHealth, getProviderLiveHealth } from "./provider-health.js";
 import { normalizeEmail } from "./http.js";
-
-// In-memory cache of the last successful TurboSMTP health check. A transient
-// failure of the health endpoint does not immediately block the queue; the
-// last known good result is reused for up to 10 minutes.
-const HEALTH_CHECK_CACHE = new Map();
-const HEALTH_CHECK_CACHE_TTL_MS = 10 * 60 * 1000;
 
 /**
  * Central safety gate for every sending path.
@@ -49,46 +43,9 @@ export async function evaluateSafetyGate(env, db, options = {}) {
         for (const pid of candidates) {
           const h = await isProviderHealthy(db, pid, env);
           const bounceOver = await isProviderBounceOverLimit(db, env, pid);
-          let connected = false;
-          const nowMs = Date.now();
-          const cached = HEALTH_CHECK_CACHE.get(pid);
-          if (cached && nowMs - cached.at < HEALTH_CHECK_CACHE_TTL_MS) {
-            connected = cached.ok;
-          } else {
-            // Live check (best effort). A transient failure must not block
-            // the queue when the provider is known healthy in shared state.
-            let liveOk = false;
-            let liveThrew = false;
-            try {
-              const { checkProviderConnection } = await import("./email-providers/index.js");
-              const result = await checkProviderConnection(env, pid);
-              liveOk = Boolean(result?.ok);
-            } catch {
-              liveThrew = true;
-            }
-            if (liveOk) {
-              connected = true;
-              HEALTH_CHECK_CACHE.set(pid, { ok: true, at: nowMs });
-            } else if (cached && cached.ok && nowMs - cached.at < HEALTH_CHECK_CACHE_TTL_MS) {
-              // Reuse the last known good result if it is still fresh.
-              connected = true;
-            } else {
-              // Fall back to shared DB health status: if the provider is
-              // marked healthy there, a transient live-check failure (or a
-              // stale cache) must not block sending.
-              try {
-                const h = await getProviderHealth(db, pid);
-                if (h && h.status === "healthy") {
-                  connected = true;
-                  HEALTH_CHECK_CACHE.set(pid, { ok: true, at: nowMs });
-                } else {
-                  connected = false;
-                }
-              } catch {
-                connected = false;
-              }
-            }
-          }
+          // Memoized + KV-cached live check (once per invocation/isolate);
+          // transient failures fall back to shared DB health status.
+          const connected = await getProviderLiveHealth(env, pid, db);
           if (h && !bounceOver && connected) { healthy = true; break; }
         }
       }

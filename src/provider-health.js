@@ -163,6 +163,71 @@ export async function isProviderBounceOverLimit(db, env, provider) {
   return count >= bounceStopThreshold(env);
 }
 
+// In-memory memo of the last provider live-health check (per isolate).
+const LIVE_HEALTH_MEMO = new Map();
+const LIVE_HEALTH_TTL_MS = 10 * 60 * 1000;
+const LIVE_HEALTH_TTL_SEC = 600;
+const liveHealthKey = (pid) => `sf:provider_live_health:${pid}`;
+
+/**
+ * Live connectivity health for a provider, memoized per invocation/isolate and
+ * cached in KV with a 5-10 minute TTL so that a transient TurboSMTP health
+ * check failure does not (a) block the queue or (b) burn subrequests by
+ * re-running the check for every queued row.
+ *
+ * On a live-check failure, falls back to the shared DB health status: if the
+ * provider is marked healthy there, the failure is treated as transient.
+ * Returns a boolean. Never throws.
+ */
+export async function getProviderLiveHealth(env, pid, db = null) {
+  if (!pid || pid === "capture") return true;
+  const now = Date.now();
+  const mem = LIVE_HEALTH_MEMO.get(pid);
+  if (mem && now - mem.at < LIVE_HEALTH_TTL_MS) return mem.ok;
+
+  // KV cache (shared across isolates).
+  try {
+    if (env?.KV) {
+      const v = await env.KV.get(liveHealthKey(pid));
+      if (v === "1" || v === "0") {
+        const ok = v === "1";
+        LIVE_HEALTH_MEMO.set(pid, { ok, at: now });
+        return ok;
+      }
+    }
+  } catch { /* fall through to live check */ }
+
+  let liveOk = false;
+  try {
+    const { checkProviderConnection } = await import("./email-providers/index.js");
+    const r = await checkProviderConnection(env, pid);
+    liveOk = Boolean(r?.ok);
+  } catch {
+    liveOk = false;
+  }
+
+  let connected;
+  if (liveOk) {
+    connected = true;
+  } else {
+    // Transient failure: fall back to shared DB health status.
+    try {
+      const h = db ? await getProviderHealth(db, pid) : null;
+      connected = Boolean(h && h.status === "healthy");
+    } catch {
+      connected = false;
+    }
+  }
+
+  try {
+    if (env?.KV) {
+      await env.KV.put(liveHealthKey(pid), connected ? "1" : "0", { expirationTtl: LIVE_HEALTH_TTL_SEC });
+    }
+  } catch { /* best effort */ }
+  LIVE_HEALTH_MEMO.set(pid, { ok: connected, at: now });
+  return connected;
+}
+
 export default {
   DEFAULT_FAILURE_THRESHOLD,
   DEFAULT_BOUNCE_STOP_THRESHOLD,
@@ -175,6 +240,7 @@ export default {
   recordProviderFailure,
   resetProviderHealth,
   isProviderHealthy,
+  getProviderLiveHealth,
   unhealthyCooldownMs,
   DEFAULT_UNHEALTHY_COOLDOWN_MS,
   providerBounceComplaintCount,
