@@ -38,4 +38,4 @@ pattern = "app.scaleflow2027.online"
 custom_domain = true
 
 [triggers]
-crons = ["*/15 * * * *"]
+crons = ["*/5 * * * *"]

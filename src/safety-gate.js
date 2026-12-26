@@ -1,6 +1,6 @@
 import { ApiError } from "./http.js";
 import { readPlatformFlags, getOrgSettings } from "./store.js";
-import { isProviderHealthy, isProviderBounceOverLimit } from "./provider-health.js";
+import { isProviderHealthy, isProviderBounceOverLimit, getProviderHealth } from "./provider-health.js";
 import { normalizeEmail } from "./http.js";
 
 // In-memory cache of the last successful TurboSMTP health check. A transient
@@ -55,16 +55,36 @@ export async function evaluateSafetyGate(env, db, options = {}) {
           if (cached && nowMs - cached.at < HEALTH_CHECK_CACHE_TTL_MS) {
             connected = cached.ok;
           } else {
+            // Live check (best effort). A transient failure must not block
+            // the queue when the provider is known healthy in shared state.
+            let liveOk = false;
+            let liveThrew = false;
             try {
               const { checkProviderConnection } = await import("./email-providers/index.js");
               const result = await checkProviderConnection(env, pid);
-              connected = Boolean(result?.ok);
-              if (connected) HEALTH_CHECK_CACHE.set(pid, { ok: true, at: nowMs });
+              liveOk = Boolean(result?.ok);
             } catch {
+              liveThrew = true;
+            }
+            if (liveOk) {
+              connected = true;
+              HEALTH_CHECK_CACHE.set(pid, { ok: true, at: nowMs });
+            } else if (cached && cached.ok && nowMs - cached.at < HEALTH_CHECK_CACHE_TTL_MS) {
               // Reuse the last known good result if it is still fresh.
-              if (cached && cached.ok && nowMs - cached.at < HEALTH_CHECK_CACHE_TTL_MS) {
-                connected = true;
-              } else {
+              connected = true;
+            } else {
+              // Fall back to shared DB health status: if the provider is
+              // marked healthy there, a transient live-check failure (or a
+              // stale cache) must not block sending.
+              try {
+                const h = await getProviderHealth(db, pid);
+                if (h && h.status === "healthy") {
+                  connected = true;
+                  HEALTH_CHECK_CACHE.set(pid, { ok: true, at: nowMs });
+                } else {
+                  connected = false;
+                }
+              } catch {
                 connected = false;
               }
             }

@@ -102,7 +102,10 @@ export async function recordProviderFailure(db, provider, error, { critical = fa
   const t = threshold ?? DEFAULT_FAILURE_THRESHOLD;
   const current = await getProviderHealth(db, provider);
   const nextFailures = (current.consecutive_failures || 0) + 1;
-  const isUnhealthy = critical || nextFailures >= t;
+  // A single (even critical) failure must not immediately trip the circuit
+  // breaker and stall the queue; require consecutive failures to reach the
+  // threshold. Bounce-driven stops are enforced separately by the bounce gate.
+  const isUnhealthy = nextFailures >= t;
   await upsert(db, provider, {
     status: isUnhealthy ? "unhealthy" : "degraded",
     last_error: String(error ?? "unknown").slice(0, 500),
