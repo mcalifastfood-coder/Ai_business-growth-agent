@@ -214,4 +214,35 @@ body[data-page="app"] .main{padding:14px 20px 48px;max-width:1400px;width:100%;m
 @media (max-width:1180px){.sf-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.sf-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:900px){body[data-page="app"] .app-shell{flex-direction:column;padding:8px;gap:8px}body[data-page="app"] .sidebar{width:auto;flex:0 0 auto;height:auto;position:static;flex-direction:row;align-items:center;flex-wrap:wrap;padding:10px 12px;gap:8px;overflow:visible}.sf-brand{padding:2px 6px 2px 4px;font-size:19px}.sidebar-workspace{display:none}.side-nav{flex-direction:row;overflow-x:auto;flex:1;min-width:0}body[data-page="app"] .sidebar .side-nav a{white-space:nowrap;padding:8px 10px;gap:7px}.sidebar-foot{margin:0;padding:0;border:0;flex-direction:row;align-items:center;width:100%;justify-content:space-between}body[data-page="app"] .sidebar-foot .who{text-align:right}body[data-page="app"] .main{padding:8px 4px 40px}.sf-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.sf-grid-2,.sf-grid-3{grid-template-columns:1fr}}
 @media (max-width:640px){.sf-kpis,.sf-grid-3{grid-template-columns:1fr}.sf-head h1{font-size:24px}.sf-funnel-meta{flex-basis:104px}}
-`;
+
+;
+
+/* Visitor chat widget */
+.sf-chat-btn{position:fixed;right:20px;bottom:20px;z-index:60;width:52px;height:52px;border-radius:50%;border:none;background:#6C5CE7;color:#fff;font-size:22px;cursor:pointer;box-shadow:0 4px 16px rgba(108,92,231,.4)}
+.sf-chat-panel{position:fixed;right:20px;bottom:80px;z-index:60;width:340px;max-width:calc(100vw - 40px);height:460px;max-height:70vh;background:#111a2e;border:1px solid #26304b;border-radius:14px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,.4)}
+.sf-chat-panel[hidden]{display:none}
+.sf-chat-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:#0f1730;border-bottom:1px solid #26304b;font-weight:600}
+.sf-chat-close{background:none;border:none;color:#9ba8c7;font-size:22px;cursor:pointer}
+.sf-chat-messages{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.sf-chat-msg{padding:8px 12px;border-radius:10px;font-size:14px;max-width:85%;word-wrap:break-word}
+.sf-chat-user{background:#6C5CE7;color:#fff;align-self:flex-end}
+.sf-chat-assistant{background:#1c2540;color:#f2f5ff;align-self:flex-start}
+.sf-chat-form{display:flex;gap:8px;padding:10px;border-top:1px solid #26304b}
+.sf-chat-input{flex:1;padding:8px 10px;border-radius:8px;border:1px solid #26304b;background:#0b1020;color:#f2f5ff}
+.sf-chat-send{padding:8px 12px;border-radius:8px;border:none;background:#6C5CE7;color:#fff;cursor:pointer}
+@media (max-width:480px){.sf-chat-panel{right:10px;left:10px;width:auto;bottom:76px}}
+
+.announcement-bar{background:#1a2440;color:#f6d98a;text-align:center;padding:8px 12px;font-size:13px;border-bottom:1px solid #26304b}
+.brand{display:inline-flex;align-items:center;gap:10px}
+.brand-name{font-weight:750}
+.site-header{position:sticky;top:0;z-index:20}
+
+/* Visual texture layers (fluted glass, grainy gradients, blueprint grids, topo, noise) */
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.06;background-image:radial-gradient(circle at 20% 20%,#6C5CE7 0,transparent 40%),radial-gradient(circle at 80% 60%,#F5B041 0,transparent 35%);filter:blur(40px)}
+.card{position:relative;overflow:hidden}
+.card::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.04;background-image:repeating-linear-gradient(0deg,transparent 0 3px,rgba(255,255,255,.4) 3px 4px);mix-blend-mode:overlay}
+.hero{background-image:linear-gradient(135deg,rgba(108,92,231,.08),transparent 60%),repeating-linear-gradient(90deg,transparent 0 40px,rgba(108,92,231,.06) 40px 41px),repeating-linear-gradient(0deg,transparent 0 40px,rgba(108,92,231,.06) 40px 41px)}
+.price{background:linear-gradient(120deg,#F5B041,#6C5CE7,#fff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.announcement-bar{background:linear-gradient(90deg,#1a2440,#0f1730);backdrop-filter:blur(6px)}
+.site-header{backdrop-filter:blur(12px) saturate(1.2)}
+`

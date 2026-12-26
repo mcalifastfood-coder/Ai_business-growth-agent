@@ -5,6 +5,8 @@ import { handlePage } from "./ui/pages.js";
 import { SITE_CSS } from "./ui/styles.js";
 import { APP_JS } from "./ui/app-client.js";
 import { ADMIN_JS } from "./ui/admin-client.js";
+import { CHAT_JS } from "./ui/chat-client.js";
+import { LOGO_SVG } from "./ui/logo.js";
 import { ApiError, SECURITY_HEADERS, errorJson, htmlResponse } from "./http.js";
 import { emailDeliveryStatus } from "./email-provider.js";
 import { aiStatus } from "./ai-client.js";
@@ -19,10 +21,12 @@ export { GrowthOpsAgent };
 const ASSETS = Object.freeze({
   "/assets/site.css": { body: SITE_CSS, type: "text/css; charset=utf-8" },
   "/assets/app.js": { body: APP_JS, type: "text/javascript; charset=utf-8" },
-  "/assets/admin.js": { body: ADMIN_JS, type: "text/javascript; charset=utf-8" }
+  "/assets/admin.js": { body: ADMIN_JS, type: "text/javascript; charset=utf-8" },
+  "/assets/chat.js": { body: CHAT_JS, type: "text/javascript; charset=utf-8" },
+  "/favicon.svg": { body: LOGO_SVG, type: "image/svg+xml" }
 });
 
-const NOT_FOUND_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found — AI Business Growth Agent</title><link rel="stylesheet" href="/assets/site.css"></head><body><main class="auth-wrap"><div class="card auth-card"><h1 style="font-size:26px">Page not found</h1><p class="muted">The page you requested does not exist.</p><a class="btn" href="/">Back to home</a></div></main></body></html>`;
+const NOT_FOUND_HTML = `<!doctype html><html lang="en"><head><script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TTPCX5QL"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}</script><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found — AI Business Growth Agent</title><link rel="stylesheet" href="/assets/site.css"></head><body><noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TTPCX5QL" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript><main class="auth-wrap"><div class="card auth-card"><h1 style="font-size:26px">Page not found</h1><p class="muted">The page you requested does not exist.</p><a class="btn" href="/">Back to home</a></div></main></body></html>`;
 
 function assetResponse(request, asset) {
   return new Response(request.method === "HEAD" ? null : asset.body, {

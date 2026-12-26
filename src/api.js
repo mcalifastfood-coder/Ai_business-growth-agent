@@ -13,10 +13,12 @@ import * as inboundHandlers from "./handlers/inbound.js";
 import * as unsubscribeHandlers from "./handlers/unsubscribe.js";
 import * as sendingHandlers from "./handlers/sending.js";
 import * as prospectDiscoveryHandlers from "./handlers/prospect-discovery.js";
+import { runProspectDiscovery } from "./prospect-discovery.js";
 import * as trainingHandlers from "./handlers/training.js";
 import * as emailIntelligenceHandlers from "./handlers/email-intelligence.js";
 import * as adminDashboardHandlers from "./handlers/admin-dashboard.js";
 import * as dataProviderHandlers from "./handlers/data-providers.js";
+import * as visitorChatHandlers from "./handlers/visitor-chat.js";
 import { runScheduledCycle } from "./automation.js";
 
 function decodeSegment(value) {
@@ -53,8 +55,9 @@ export async function handleApi(request, env, url) {
     const isAdminPath = path === "/api/admin" || path.startsWith("/api/admin/");
     const isWebhookPath = path === "/api/webhooks/polar" || path.startsWith("/api/webhooks/");
     const isUnsubscribePath = path === "/unsubscribe" || path === "/api/unsubscribe";
-    const isAdminActionPath = path === "/api/sending/process";
-    if (!isAdminPath && !isWebhookPath && !isUnsubscribePath && !isAdminActionPath && !["GET", "HEAD"].includes(method)) {
+    const isChatPath = path === "/api/chat";
+    const isAdminActionPath = path === "/api/sending/process" || path === "/api/sending/review-held" || path === "/api/sending/promote" || path === "/api/sending/promote-to-queue" || path === "/api/prospects/promote" || path === "/api/prospects/promote-to-queue";
+    if (!isAdminPath && !isWebhookPath && !isUnsubscribePath && !isAdminActionPath && !isChatPath && !["GET", "HEAD"].includes(method)) {
       const csrf = validateCsrfRequest({
         method,
         origin: request.headers.get("origin"),
@@ -169,9 +172,17 @@ async function route(request, env, url, method, path) {
   if (method === "POST" && path === "/unsubscribe") return unsubscribeHandlers.handleUnsubscribe(request, env, url);
   if (method === "POST" && path === "/api/unsubscribe") return unsubscribeHandlers.handleUnsubscribe(request, env, url);
 
+  // ---- Visitor chatbot (public, rate-limited, AI-backed) ----
+  if (method === "POST" && path === "/api/chat") return visitorChatHandlers.handleVisitorChat(request, env);
+
   // ---- Sending engine and autonomous follow-up sequences ----
   if (method === "POST" && path === "/api/sending/enqueue") return sendingHandlers.handleSendEnqueue(request, env);
   if (method === "POST" && path === "/api/sending/process") return sendingHandlers.handleSendProcess(request, env);
+  if (method === "POST" && path === "/api/sending/review-held") return sendingHandlers.handleReviewHeld(request, env);
+  if (method === "POST" && path === "/api/sending/promote") return sendingHandlers.handlePromoteToQueue(request, env);
+  if (method === "POST" && path === "/api/sending/promote-to-queue") return sendingHandlers.handlePromoteToQueue(request, env);
+  if (method === "POST" && path === "/api/prospects/promote") return sendingHandlers.handlePromoteToQueue(request, env);
+  if (method === "POST" && path === "/api/prospects/promote-to-queue") return sendingHandlers.handlePromoteToQueue(request, env);
   if (method === "GET" && path === "/api/sending/queue") return sendingHandlers.handleSendQueueList(request, env);
   if (method === "GET" && path === "/api/sending/quota") return sendingHandlers.handleSendingQuota(request, env);
   if (method === "GET" && path === "/api/sequences") return sendingHandlers.handleSequencesList(request, env);
@@ -286,6 +297,20 @@ async function route(request, env, url, method, path) {
   if (method === "POST" && path === "/api/admin/automation/run") {
     await adminHandlers.requireAdmin(request, env);
     return json({ ok: true, ...(await runScheduledCycle(env, { now: new Date() })) });
+  }
+  if (method === "POST" && path === "/api/admin/discovery/run") {
+    await adminHandlers.requireAdmin(request, env);
+    const body = await request.json().catch(() => ({}));
+    const result = await runProspectDiscovery({
+      env,
+      organizationId: "org_678f07b3797e4a42928cfd3e",
+      userId: "usr_5b05dfc820c4427fa1d63b39",
+      country: typeof body?.country === "string" ? body.country : "United Kingdom",
+      industry: typeof body?.industry === "string" ? body.industry : "marketing agency",
+      limit: Number.isInteger(body?.limit) ? body.limit : 10,
+      triggerSource: "manual"
+    });
+    return json({ ok: true, ...result }, 201);
   }
 
   throw new ApiError(404, "not_found", "Not found");

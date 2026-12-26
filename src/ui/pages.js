@@ -2,12 +2,16 @@ import { htmlResponse, withSetCookies, redirect } from "../http.js";
 import { csrfCookieIfMissing } from "../session-guard.js";
 import { PLAN_CATALOG, FOUNDING_OFFER, billingStatus, publicPlanCatalog } from "../plan-catalog.js";
 import { SCREENSHOTS } from "./screenshots.js";
+import { LOGO_SVG } from "./logo.js";
 
 const SUPPORT_URL = "mailto:support@scaleflow2027.online?subject=ScaleFlow%20Support%20Request";
+const GTM_HEAD = `<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TTPCX5QL"></script>\n<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}</script>`;
+const GTM_NOSCRIPT = `<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TTPCX5QL" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>`;
 
 function publicHeader() {
-  return `<header class="site-header"><div class="container nav-wrap">
-  <a class="brand" href="/">AI Business Growth Agent</a>
+  return `<div class="announcement-bar" id="seat-bar">Founding 100: loading seats... at $149 one-time (regular $999/mo).</div>
+<header class="site-header"><div class="container nav-wrap">
+  <a class="brand" href="/">${LOGO_SVG}<span class="brand-name">ScaleFlow</span></a>
   <nav class="nav" aria-label="Main navigation">
     <a href="/#features">Features</a>
     <a href="/#workflow">Workflow</a>
@@ -42,14 +46,17 @@ function publicPage({ title, description, body }) {
   return `<!doctype html>
 <html lang="en">
 <head>
+${GTM_HEAD}
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="${description}">
 <title>${title} — AI Business Growth Agent</title>
 <link rel="stylesheet" href="/assets/site.css">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <script src="/assets/app.js" defer></script>
+<script src="/assets/chat.js" defer></script>
 </head>
-<body>
+<body>${GTM_NOSCRIPT}
 <a class="skip-link" href="#main">Skip to content</a>
 ${publicHeader()}
 <main id="main">${body}</main>
@@ -115,7 +122,6 @@ body{background:var(--bg);color:var(--text)}
 details{background:#ffffff}
 img.screenshot{border:1px solid var(--line);border-radius:10px}
 </style>
-<div id="seat-bar" class="announcement-bar">Founding 100: loading seats... at $149 one-time (regular $999/mo).</div>
 <section class="hero"><div class="container">
   <p class="eyebrow">AI Business Growth Agent</p>
   <h1>Get 6 AI Agents That Find, Verify, and Pitch Your B2B Prospects — Automatically.</h1>
@@ -331,15 +337,18 @@ function authPage({ title, description, body }) {
   return `<!doctype html>
 <html lang="en">
 <head>
+${GTM_HEAD}
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="description" content="${description}">
 <title>${title} — AI Business Growth Agent</title>
 <link rel="stylesheet" href="/assets/site.css">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <script src="/assets/app.js" defer></script>
+<script src="/assets/chat.js" defer></script>
 </head>
-<body>
+<body>${GTM_NOSCRIPT}
 <a class="skip-link" href="#main">Skip to content</a>
 ${publicHeader()}
 <main id="main" class="auth-wrap">${body}</main>
@@ -380,7 +389,7 @@ function signupPage() {
         <div class="field"><label for="signup-password">Password</label><input id="signup-password" name="password" type="password" autocomplete="new-password" minlength="12" required><span class="hint">At least 12 characters.</span><span class="error" data-error-for="password"></span></div>
         <button class="btn" type="submit">Create account</button>
       </form>
-      <p class="muted small" style="margin-top:14px">By creating an account you agree to the <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>. Already registered? <a href="/login">Sign in</a>.</p>
+      <p class="muted small" style="margin-top:14px">By signing up you agree to our <a href="/terms">Terms of Service</a> and <a href="/privacy">Privacy Policy</a>. Already registered? <a href="/login">Sign in</a>.</p>
     </div>`
   });
 }
@@ -475,6 +484,7 @@ function appPage() {
   return `<!doctype html>
 <html lang="en">
 <head>
+${GTM_HEAD}
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
@@ -482,11 +492,11 @@ function appPage() {
 <link rel="stylesheet" href="/assets/site.css">
 <script src="/assets/app.js" defer></script>
 </head>
-<body data-page="app">
+<body data-page="app">${GTM_NOSCRIPT}
 <a class="skip-link" href="#view">Skip to content</a>
 <div class="app-shell" id="app">
   <aside class="sidebar" aria-label="Workspace navigation">
-    <a class="sf-brand" href="#/overview" aria-label="ScaleFlow workspace home">SCALE<span>FLOW</span></a>
+    <a class="sf-brand" href="#/overview" aria-label="ScaleFlow workspace home">${LOGO_SVG}<span>SCALE<span>FLOW</span></span></a>
     <div class="sidebar-workspace"><span class="badge" id="org-badge">Workspace</span></div>
     <nav class="side-nav" aria-label="Workspace sections">${nav}</nav>
     <div class="sidebar-foot">
@@ -507,6 +517,7 @@ function adminPage() {
   return `<!doctype html>
 <html lang="en">
 <head>
+${GTM_HEAD}
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
@@ -514,7 +525,7 @@ function adminPage() {
 <link rel="stylesheet" href="/assets/site.css">
 <script src="/assets/admin.js" defer></script>
 </head>
-<body data-page="admin">
+<body data-page="admin">${GTM_NOSCRIPT}
 <a class="skip-link" href="#admin-main">Skip to content</a>
 <header class="topbar">
   <span class="brand">AI Business Growth Agent &middot; Administration</span>
