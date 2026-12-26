@@ -63,7 +63,7 @@ export async function sendViaProvider(env, providerId, message) {
 const PROVIDER_CHECK_ENDPOINTS = {
   resend: "https://api.resend.com/domains",
   mailersend: "https://api.mailersend.com/v1/domains",
-  serversmtp: "https://api.turbo-smtp.com/api/v2/users",
+  serversmtp: "https://pro.api.serversmtp.com/api/v2/user/info",
   mailgun: "https://api.mailgun.net/v3/domains",
   postmark: "https://api.postmarkapp.com/server",
   ses: null
