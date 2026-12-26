@@ -3,6 +3,12 @@ import { readPlatformFlags, getOrgSettings } from "./store.js";
 import { isProviderHealthy, isProviderBounceOverLimit } from "./provider-health.js";
 import { normalizeEmail } from "./http.js";
 
+// In-memory cache of the last successful TurboSMTP health check. A transient
+// failure of the health endpoint does not immediately block the queue; the
+// last known good result is reused for up to 10 minutes.
+const HEALTH_CHECK_CACHE = new Map();
+const HEALTH_CHECK_CACHE_TTL_MS = 10 * 60 * 1000;
+
 /**
  * Central safety gate for every sending path.
  *
@@ -44,10 +50,25 @@ export async function evaluateSafetyGate(env, db, options = {}) {
           const h = await isProviderHealthy(db, pid, env);
           const bounceOver = await isProviderBounceOverLimit(db, env, pid);
           let connected = false;
-          try {
-            const { checkProviderConnection } = await import("./email-providers/index.js");
-            connected = Boolean((await checkProviderConnection(env, pid))?.ok);
-          } catch { connected = false; }
+          const nowMs = Date.now();
+          const cached = HEALTH_CHECK_CACHE.get(pid);
+          if (cached && nowMs - cached.at < HEALTH_CHECK_CACHE_TTL_MS) {
+            connected = cached.ok;
+          } else {
+            try {
+              const { checkProviderConnection } = await import("./email-providers/index.js");
+              const result = await checkProviderConnection(env, pid);
+              connected = Boolean(result?.ok);
+              if (connected) HEALTH_CHECK_CACHE.set(pid, { ok: true, at: nowMs });
+            } catch {
+              // Reuse the last known good result if it is still fresh.
+              if (cached && cached.ok && nowMs - cached.at < HEALTH_CHECK_CACHE_TTL_MS) {
+                connected = true;
+              } else {
+                connected = false;
+              }
+            }
+          }
           if (h && !bounceOver && connected) { healthy = true; break; }
         }
       }
