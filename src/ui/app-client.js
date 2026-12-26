@@ -1228,8 +1228,19 @@ export const APP_JS = String.raw`
       button.disabled = true;
       try {
         var order = await api("/api/billing/polar/checkout", { method: "POST", body: {} });
-        if (!order.url && !order.checkoutUrl && !order.approvalUrl) throw new Error("Polar did not return a checkout link.");
-        window.location.href = order.url || order.checkoutUrl || order.approvalUrl;
+        var checkoutUrl = order.url || order.checkoutUrl || order.approvalUrl;
+        if (!checkoutUrl) throw new Error("Polar did not return a checkout link.");
+        // GA4: track the CTA click (with the real checkout URL) and begin_checkout.
+        try {
+          var fire = function (name, params) {
+            if (typeof window.gtag === "function") window.gtag("event", name, params);
+            else if (Array.isArray(window.dataLayer)) window.dataLayer.push(Object.assign({ event: name }, params));
+          };
+          var pagePath = window.location.pathname + window.location.search;
+          fire("cta_click", { page_path: pagePath, button_text: "Buy Now with Polar", section: "billing", link_url: checkoutUrl });
+          fire("begin_checkout", { page_path: pagePath, currency: "USD", value: offer.priceUsd, items: [{ item_name: "Founding 100", price: offer.priceUsd, quantity: 1 }] });
+        } catch (e) { /* tracking must not block checkout */ }
+        window.location.href = checkoutUrl;
       } catch (err) { showMessage("billing-msg", err.message, "error"); button.disabled = false; }
     });
     if (state.billingMessage) { showMessage("billing-msg", state.billingMessage.text, state.billingMessage.kind); state.billingMessage = null; }
@@ -1433,7 +1444,8 @@ export const APP_JS = String.raw`
         return;
       }
       // CTA clicks for important internal links/buttons
-      var isCta = target.hasAttribute("data-cta") || /signup|login|pricing|contact|offer|founding|demo|survey|checkout|start/i.test(href + " " + text);
+      if (target.id === "polar-buy-btn") return; // handled manually with checkout URL
+      var isCta = target.hasAttribute("data-cta") || /signup|login|pricing|contact|offer|founding|demo|survey|checkout|start|buy|polar|claim/i.test(href + " " + text);
       if (isCta) {
         if (href && !/^#/.test(href) && target.tagName === "A") {
           e.preventDefault();

@@ -52,10 +52,10 @@ ${GTM_HEAD}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="${description}">
 <title>${title} — AI Business Growth Agent</title>
-<link rel="stylesheet" href="/assets/site.css?v=ga9">
+<link rel="stylesheet" href="/assets/site.css?v=ga10">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<script src="/assets/app.js?v=ga9" defer></script>
-<script src="/assets/chat.js?v=ga9" defer></script>
+<script src="/assets/app.js?v=ga10" defer></script>
+<script src="/assets/chat.js?v=ga10" defer></script>
 </head>
 <body>${GTM_NOSCRIPT}
 <a class="skip-link" href="#main">Skip to content</a>
@@ -344,10 +344,10 @@ ${GTM_HEAD}
 <meta name="robots" content="noindex">
 <meta name="description" content="${description}">
 <title>${title} — AI Business Growth Agent</title>
-<link rel="stylesheet" href="/assets/site.css?v=ga9">
+<link rel="stylesheet" href="/assets/site.css?v=ga10">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<script src="/assets/app.js?v=ga9" defer></script>
-<script src="/assets/chat.js?v=ga9" defer></script>
+<script src="/assets/app.js?v=ga10" defer></script>
+<script src="/assets/chat.js?v=ga10" defer></script>
 </head>
 <body>${GTM_NOSCRIPT}
 <a class="skip-link" href="#main">Skip to content</a>
@@ -523,7 +523,7 @@ ${GTM_HEAD}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Platform administration — AI Business Growth Agent</title>
-<link rel="stylesheet" href="/assets/site.css?v=ga9">
+<link rel="stylesheet" href="/assets/site.css?v=ga10">
 <script src="/assets/admin.js?v=ga9" defer></script>
 </head>
 <body data-page="admin">${GTM_NOSCRIPT}
