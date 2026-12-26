@@ -193,7 +193,7 @@ async function handleBounceOrComplaint(db, { parsed, payload, organizationId, pr
     if (originalProvider && originalProvider !== "capture") {
       const ph = await import("../provider-health.js");
       const overLimit = await ph.isProviderBounceOverLimit(db, env, originalProvider);
-      await ph.recordProviderFailure(db, originalProvider, reason, { critical: overLimit, threshold: ph.failureThreshold(env) });
+      await ph.recordProviderFailure(db, originalProvider, reason, { critical: overLimit, threshold: ph.failureThreshold(env), env });
     }
   } catch { /* best-effort */ }
 

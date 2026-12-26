@@ -59,17 +59,14 @@ export async function handleAdminSendingDashboard(request, env) {
     "SELECT status, COUNT(*) AS total FROM send_queue GROUP BY status"
   ).all();
   const daily = await db.prepare("SELECT day, count FROM daily_send_totals ORDER BY day DESC LIMIT 7").all();
-  const healthRows = await listProviderHealth(db);
+    const healthRows = await listProviderHealth(db, env);
   const configuredMap = Object.fromEntries(providers.map((p) => [p.id, p.configured]));
   const health = healthRows.map((h) => ({
     ...h,
     configured: Boolean(configuredMap[h.provider]),
     status: configuredMap[h.provider] ? h.status : "not_configured"
   }));
-  return json({
-    ok: true,
-    providers,
-    queue: queueStats?.results ?? [],
+  return json({ ok: true, providers, queue: queueStats?.results ?? [],
     dailyTotals: daily?.results ?? [],
     providerHealth: health,
     generatedAt: new Date().toISOString()
@@ -83,7 +80,7 @@ export async function handleProviderHealth(request, env) {
   for (const p of providers) {
     try { await ensureProviderHealthRow(db, p.id); } catch { /* ignore */ }
   }
-  const healthRows = await listProviderHealth(db);
+  const healthRows = await listProviderHealth(db, env);
   const configuredMap = Object.fromEntries(providers.map((p) => [p.id, p.configured]));
   const health = healthRows.map((h) => ({
     ...h,
@@ -100,8 +97,8 @@ export async function handleProviderHealthReset(request, env) {
   const provider = body?.provider;
   if (typeof provider !== "string" || !provider.trim()) throw new ApiError(400, "provider_required", "provider is required.");
   await ensureProviderHealthRow(db, provider);
-  await resetProviderHealth(db, provider);
-  return json({ ok: true, provider, health: await getProviderHealth(db, provider) });
+  await resetProviderHealth(db, provider, env);
+  return json({ ok: true, provider, health: await getProviderHealth(db, provider, env) });
 }
 
 export async function handleAdminEmailSenders(request, env) {

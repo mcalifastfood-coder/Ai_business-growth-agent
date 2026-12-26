@@ -29,7 +29,19 @@ export function bounceStopThreshold(env) {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : DEFAULT_BOUNCE_STOP_THRESHOLD;
 }
 
-async function upsert(db, provider, fields) {
+const PH_CACHE_TTL_SEC = 30;
+const phKey = (p) => `sf:provider_health:${p}`;
+const phListKey = "sf:provider_health:list";
+
+async function invalidateProviderHealthCache(env, provider) {
+  try {
+    if (!env?.KV) return;
+    if (provider) await env.KV.delete(phKey(provider));
+    await env.KV.delete(phListKey);
+  } catch { /* best effort */ }
+}
+
+async function upsert(db, provider, fields, env) {
   const nowIso = new Date().toISOString();
   const existing = await db.prepare("SELECT provider FROM provider_health WHERE provider = ?").bind(provider).first();
   if (existing) {
@@ -54,6 +66,7 @@ async function upsert(db, provider, fields) {
       nowIso
     ).run();
   }
+  await invalidateProviderHealthCache(env, provider);
 }
 
 export async function ensureProviderHealthRow(db, provider) {
@@ -65,42 +78,61 @@ export async function ensureProviderHealthRow(db, provider) {
   }
 }
 
-export async function getProviderHealth(db, provider) {
+export async function getProviderHealth(db, provider, env = null) {
+  if (env?.KV) {
+    try {
+      const cached = await env.KV.get(phKey(provider));
+      if (cached) return JSON.parse(cached);
+    } catch { /* fall through */ }
+  }
   const row = await db.prepare(
     "SELECT provider, status, last_error, consecutive_failures, updated_at FROM provider_health WHERE provider = ?"
   ).bind(provider).first();
-  if (!row) return { provider, status: "unknown", last_error: null, consecutive_failures: 0, updated_at: null };
-  return {
+  const result = !row ? { provider, status: "unknown", last_error: null, consecutive_failures: 0, updated_at: null } : {
     provider: row.provider,
     status: row.status,
     last_error: row.last_error ?? null,
     consecutive_failures: Number(row.consecutive_failures ?? 0),
     updated_at: row.updated_at ?? null
   };
+  if (env?.KV) {
+    try { await env.KV.put(phKey(provider), JSON.stringify(result), { expirationTtl: PH_CACHE_TTL_SEC }); } catch { /* best effort */ }
+  }
+  return result;
 }
 
-export async function listProviderHealth(db) {
+export async function listProviderHealth(db, env = null) {
+  if (env?.KV) {
+    try {
+      const cached = await env.KV.get(phListKey);
+      if (cached) return JSON.parse(cached);
+    } catch { /* fall through */ }
+  }
   const res = await db.prepare(
     "SELECT provider, status, last_error, consecutive_failures, updated_at FROM provider_health ORDER BY provider ASC"
   ).all();
-  return (res?.results ?? []).map((r) => ({
+  const result = (res?.results ?? []).map((r) => ({
     provider: r.provider,
     status: r.status,
     last_error: r.last_error ?? null,
     consecutive_failures: Number(r.consecutive_failures ?? 0),
     updated_at: r.updated_at ?? null
   }));
+  if (env?.KV) {
+    try { await env.KV.put(phListKey, JSON.stringify(result), { expirationTtl: PH_CACHE_TTL_SEC }); } catch { /* best effort */ }
+  }
+  return result;
 }
 
-export async function recordProviderSuccess(db, provider) {
+export async function recordProviderSuccess(db, provider, env = null) {
   if (!provider) return;
-  await upsert(db, provider, { status: "healthy", last_error: null, consecutive_failures: 0 });
+  await upsert(db, provider, { status: "healthy", last_error: null, consecutive_failures: 0 }, env);
 }
 
-export async function recordProviderFailure(db, provider, error, { critical = false, threshold } = {}) {
+export async function recordProviderFailure(db, provider, error, { critical = false, threshold, env = null } = {}) {
   if (!provider) return;
   const t = threshold ?? DEFAULT_FAILURE_THRESHOLD;
-  const current = await getProviderHealth(db, provider);
+  const current = await getProviderHealth(db, provider, env);
   const nextFailures = (current.consecutive_failures || 0) + 1;
   // A single (even critical) failure must not immediately trip the circuit
   // breaker and stall the queue; require consecutive failures to reach the
@@ -110,12 +142,12 @@ export async function recordProviderFailure(db, provider, error, { critical = fa
     status: isUnhealthy ? "unhealthy" : "degraded",
     last_error: String(error ?? "unknown").slice(0, 500),
     consecutive_failures: nextFailures
-  });
+  }, env);
 }
 
-export async function resetProviderHealth(db, provider) {
+export async function resetProviderHealth(db, provider, env = null) {
   if (!provider) return;
-  await upsert(db, provider, { status: "healthy", last_error: null, consecutive_failures: 0 });
+  await upsert(db, provider, { status: "healthy", last_error: null, consecutive_failures: 0 }, env);
 }
 
 export const DEFAULT_UNHEALTHY_COOLDOWN_MS = 15 * 60 * 1000;
@@ -128,7 +160,7 @@ export function unhealthyCooldownMs(env) {
 
 export async function isProviderHealthy(db, provider, env = undefined) {
   if (!provider) return true;
-  const h = await getProviderHealth(db, provider);
+  const h = await getProviderHealth(db, provider, env);
   if (h.status !== "unhealthy") return true;
   // Allow a single probe after a cooldown so a transient failure cannot
   // permanently deadlock the send queue until a manual reset.

@@ -49,11 +49,15 @@ function whereFrom(filters, { dateColumn = null, sourceColumn = null, campaignCo
   return { clause: parts.length ? ` AND ${parts.join(" AND ")}` : "", where: parts.length ? ` WHERE ${parts.join(" AND ")}` : "", params };
 }
 
+let activeAdminStats = null;
+
 async function all(db, sql, params = []) {
   try {
     const stmt = db.prepare(sql);
     const bound = params.length ? stmt.bind(...params) : stmt;
-    return (await bound.all())?.results ?? [];
+    const res = await bound.all();
+    if (activeAdminStats) activeAdminStats.rowsRead += Number(res?.meta?.rows_read ?? 0);
+    return res?.results ?? [];
   } catch {
     return [];
   }
@@ -63,7 +67,10 @@ async function first(db, sql, params = []) {
   try {
     const stmt = db.prepare(sql);
     const bound = params.length ? stmt.bind(...params) : stmt;
-    return (await bound.first()) ?? null;
+    // Use .all() so D1 exposes meta.rows_read for single-row aggregates too.
+    const res = await bound.all();
+    if (activeAdminStats) activeAdminStats.rowsRead += Number(res?.meta?.rows_read ?? 0);
+    return (res?.results ?? [])[0] ?? null;
   } catch {
     return null;
   }
@@ -330,7 +337,23 @@ export async function handleAdminDashboard(request, env) {
   const db = env?.DB;
   if (!db) throw new ApiError(503, "database_not_configured", "Database is not configured.");
   const url = new URL(request.url);
+
+  // Short-lived KV cache for the full dashboard response (60s). Cuts repeated
+  // D1 reads for refreshes/admin polling. Keyed by the full request URL.
+  const cacheKey = `sf:admin_dashboard:${request.url}`;
+  try {
+    if (env?.KV) {
+      const cached = await env.KV.get(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        parsed.cached = true;
+        return json(parsed);
+      }
+    }
+  } catch { /* fall through */ }
+
   const filters = parseFilters(url);
+  activeAdminStats = { rowsRead: 0 };
 
   const d = whereFrom(filters, { dateColumn: "verified_at", sourceColumn: "source" });
   const p = whereFrom(filters, { dateColumn: "created_at", sourceColumn: "source" });
@@ -485,6 +508,13 @@ export async function handleAdminDashboard(request, env) {
   dashboard.health.webhooks = webhookRows.map((row) => ({
     provider: row.provider, eventType: row.event_type, total: n(row.total), lastReceivedAt: row.lastReceivedAt
   }));
+  const rowsRead = activeAdminStats ? activeAdminStats.rowsRead : 0;
+  dashboard.rowsRead = rowsRead;
+  activeAdminStats = null;
+  // Cache the response for 60s.
+  try {
+    if (env?.KV) await env.KV.put(cacheKey, JSON.stringify(dashboard), { expirationTtl: 60 });
+  } catch { /* best effort */ }
   return json(dashboard);
 }
 

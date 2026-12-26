@@ -304,7 +304,8 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
   const testOrgFilter = " AND organization_id NOT IN (SELECT id FROM organizations WHERE lower(name) LIKE '%e2e%')";
   params.push(batchLimit);
   const due = await db.prepare(
-    `SELECT q.*, os.automation_paused AS workspace_paused,
+    `SELECT q.id, q.organization_id, q.prospect_id, q.campaign_id, q.to_email, q.subject, q.body, q.status, q.attempts, q.next_attempt_at, q.created_at, q.provider,
+            os.automation_paused AS workspace_paused,
             os.training_mode AS training_mode, os.auto_send_enabled AS auto_send_enabled,
             os.panic_stopped AS panic_stopped, os.auto_send_approved_at AS auto_send_approved_at,
             p.contact_permitted AS contact_permitted, p.lawful_basis AS lawful_basis,
@@ -475,7 +476,7 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
       lastReason = result.detail ? `${result.reason}: ${result.detail}` : result.reason;
       const failureMessage = result.detail ? `${result.reason}: ${result.detail}` : result.reason;
       const critical = !/429|rate.?limit|too many/i.test(String(failureMessage || ""));
-      if (pid !== "capture") await recordProviderFailure(db, pid, failureMessage, { critical, threshold: failureThreshold(env) });
+      if (pid !== "capture") await recordProviderFailure(db, pid, failureMessage, { critical, threshold: failureThreshold(env), env });
       // Drop the provider from this run's candidate list once it fails, so we
       // do not retry it for every remaining row.
       if (critical) {
@@ -492,7 +493,7 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
     }
 
     if (delivered && finalProvider) {
-      if (finalProvider !== "capture") await recordProviderSuccess(db, finalProvider);
+      if (finalProvider !== "capture") await recordProviderSuccess(db, finalProvider, env);
       await db.prepare("UPDATE send_queue SET status = 'sent', sent_at = ?, provider_message_id = ?, attempts = attempts + 1, error = NULL, delivery_status = 'accepted', provider = ? WHERE id = ?")
         .bind(nowIso, result.messageId, finalProvider, row.id).run();
       if (finalProvider !== "capture") {
