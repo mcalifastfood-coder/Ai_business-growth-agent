@@ -241,21 +241,29 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
   let rowsRead = 0;
   // Stall guard: if queued messages exist and no successful send in the last hour,
   // log it clearly so an operator can spot a stuck pipeline quickly.
+  // Gated to at most once per hour via KV to reduce D1 reads.
   if (db) {
     try {
-      const qc = await db.prepare("SELECT COUNT(*) AS n FROM send_queue WHERE status = 'queued'").first();
-      const queuedCount = Number(qc?.n ?? 0);
-      const ls = await db.prepare("SELECT MAX(sent_at) AS last_sent FROM send_queue WHERE status = 'sent'").first();
-      const lastSentMs = ls?.last_sent ? Date.parse(ls.last_sent) : NaN;
-      if (queuedCount > 0 && (!Number.isFinite(lastSentMs) || now.getTime() - lastSentMs > 60 * 60 * 1000)) {
-        console.warn(`[sending_stalled] ${queuedCount} queued messages; no successful send since ${ls?.last_sent ?? "never"}`);
-        await recordAudit(db, {
-          actorType: "system",
-          action: "sending.stalled",
-          resourceType: "send_queue",
-          metadata: { queuedCount, lastSentAt: ls?.last_sent ?? null, now: now.toISOString() },
-          now: now.toISOString()
-        });
+      const lastCheck = await env?.KV?.get?.("sending:stall_check_at");
+      const lastCheckMs = lastCheck ? Date.parse(lastCheck) : NaN;
+      if (Number.isFinite(lastCheckMs) && now.getTime() - lastCheckMs < 60 * 60 * 1000) {
+        // skip this cycle
+      } else {
+        const qc = await db.prepare("SELECT COUNT(*) AS n FROM send_queue WHERE status = 'queued'").first();
+        const queuedCount = Number(qc?.n ?? 0);
+        const ls = await db.prepare("SELECT MAX(sent_at) AS last_sent FROM send_queue WHERE status = 'sent'").first();
+        const lastSentMs = ls?.last_sent ? Date.parse(ls.last_sent) : NaN;
+        if (queuedCount > 0 && (!Number.isFinite(lastSentMs) || now.getTime() - lastSentMs > 60 * 60 * 1000)) {
+          console.warn(`[sending_stalled] ${queuedCount} queued messages; no successful send since ${ls?.last_sent ?? "never"}`);
+          await recordAudit(db, {
+            actorType: "system",
+            action: "sending.stalled",
+            resourceType: "send_queue",
+            metadata: { queuedCount, lastSentAt: ls?.last_sent ?? null, now: now.toISOString() },
+            now: now.toISOString()
+          });
+        }
+        try { await env?.KV?.put?.("sending:stall_check_at", now.toISOString()); } catch { /* best effort */ }
       }
     } catch { /* best effort */ }
   }
@@ -510,6 +518,7 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
       }
       perDomainLast.set(domain, now.getTime());
       sent += 1;
+      try { await env?.KV?.put?.("sending:last_sent_at", now.toISOString()); } catch { /* best effort */ }
     } else {
       const attempts = (Number(row.attempts) || 0) + 1;
       const terminal = attempts >= 5;
