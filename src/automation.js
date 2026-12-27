@@ -9,19 +9,19 @@
  * allowlisted controlled test inboxes.
  */
 import { readPlatformFlags } from "./store.js";
-import { processSendQueue } from "./sending-engine.js";
+import { processSendQueue, promoteProspectsToQueue } from "./sending-engine.js";
 import { processFollowUpSequences } from "./follow-up-sequences.js";
 import { runProspectDiscovery, resolveDiscoveryCountry } from "./prospect-discovery.js";
 import { runAutoPromote, autoPromoteEnabled } from "./auto-promote.js";
 import { runAutoDraftCampaigns } from "./campaign-autoprep.js";
 
-const DISCOVERY_INTERVAL_MS = 24 * 3600 * 1000;
+const DISCOVERY_INTERVAL_MS = 1 * 3600 * 1000;
 const MAX_DISCOVERY_WORKSPACES_PER_CYCLE = 2;
-const SCHEDULED_DISCOVERY_LIMIT = 5;
+const SCHEDULED_DISCOVERY_LIMIT = 60;
 
-export async function runAutonomousDiscovery(env, { now = new Date(), maxWorkspaces = MAX_DISCOVERY_WORKSPACES_PER_CYCLE, fetchImpl = fetch, verifyEmailImpl, enrichImpl, findContactPageImpl } = {}) {
+export async function runAutonomousDiscovery(env, { now = new Date(), maxWorkspaces = MAX_DISCOVERY_WORKSPACES_PER_CYCLE, fetchImpl = fetch, verifyEmailImpl, enrichImpl, findContactPageImpl, discoveryLimit = SCHEDULED_DISCOVERY_LIMIT } = {}) {
   const db = env?.DB;
-  if (!db) return { ran: 0, results: [], reason: "database_not_configured" };
+  if (!db) return { ran: 0, results: [], reason: "database_not_configured", rowsRead: 0 };
   const since = new Date(now.getTime() - DISCOVERY_INTERVAL_MS).toISOString();
   const workspaces = await db.prepare(`
     SELECT o.id AS organization_id, o.owner_user_id, COALESCE(s.country, '') AS country, COALESCE(s.industry, '') AS industry,
@@ -48,7 +48,7 @@ export async function runAutonomousDiscovery(env, { now = new Date(), maxWorkspa
         userId: row.owner_user_id,
         country: country.code,
         industry,
-        limit: SCHEDULED_DISCOVERY_LIMIT,
+        limit: discoveryLimit,
         importResults: true,
         triggerSource: "scheduled",
         fetchImpl,
@@ -83,21 +83,38 @@ export async function runScheduledCycle(env, { now = new Date(), discovery = tru
   const db = env?.DB;
   if (!db) return { ok: false, reason: "database_not_configured" };
 
-  const summary = { ok: true, discovery: null, campaignDrafts: null, sequences: null, sending: null };
-  if (discovery) {
+  // Heavy cycle: first run of each hour (minute < 15). Light cycles otherwise.
+  const minute = now.getUTCMinutes();
+  const heavy = minute < 15;
+  const discoveryLimit = 60;
+  const workspaces = heavy ? Math.max(1, maxDiscoveryWorkspaces) : 1;
+  const draftWorkspaces = heavy ? maxDraftWorkspaces : 1;
+
+  // D1 read-budget guard: ensure the table exists, then check today's usage.
+  const day = now.toISOString().slice(0, 10);
+  const BUDGET = Number(env?.D1_READ_BUDGET_DAILY) || 3500000;
+  let currentReads = 0;
+  try {
+    await db.prepare("CREATE TABLE IF NOT EXISTS d1_read_budget (day TEXT PRIMARY KEY, rows_read INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)").run();
+    const row = await db.prepare("SELECT rows_read FROM d1_read_budget WHERE day = ?").bind(day).first();
+    currentReads = Number(row?.rows_read ?? 0);
+  } catch { currentReads = 0; }
+
+  const estimatedThisCycle = (heavy ? 200 : 50) + (sending ? 40 : 0) + (drafts ? 20 : 0) + (sequences ? 10 : 0);
+  const guardTriggered = currentReads + estimatedThisCycle > BUDGET;
+  if (guardTriggered) {
+    // Reduce: skip discovery and drafts; keep sending and sequences.
     try {
-      summary.discovery = await runAutonomousDiscovery(env, { now, maxWorkspaces: maxDiscoveryWorkspaces, fetchImpl, verifyEmailImpl, enrichImpl, findContactPageImpl });
-    } catch (error) {
-      summary.discovery = { ran: 0, reason: "discovery_cycle_failed", errorCode: error?.code ?? "discovery_failed" };
-    }
+      const { recordAudit } = await import("./audit.js");
+      // best-effort log to messages_log not available here; log via console
+      console.warn("[read_budget_guard] triggered: current=" + currentReads + " estimated=" + estimatedThisCycle + " budget=" + BUDGET);
+    } catch { /* ignore */ }
   }
-  if (drafts) {
-    try {
-      summary.campaignDrafts = await runAutoDraftCampaigns(env, db, { now, maxWorkspaces: maxDraftWorkspaces });
-    } catch (error) {
-      summary.campaignDrafts = { ran: 0, reason: "draft_cycle_failed", errorCode: error?.code ?? "draft_failed" };
-    }
-  }
+
+  const runDiscovery = discovery && !guardTriggered;
+  const runDrafts = drafts && !guardTriggered;
+
+  const summary = { ok: true, heavy, discovery: null, campaignDrafts: null, sequences: null, sending: null, readBudget: { current: currentReads, estimated: estimatedThisCycle, guardTriggered } };
   if (sequences) {
     try {
       summary.sequences = await processFollowUpSequences(env, db, { now });
@@ -105,12 +122,44 @@ export async function runScheduledCycle(env, { now = new Date(), discovery = tru
       summary.sequences = { processed: 0, queued: 0, stopped: 0, reason: "sequence_cycle_failed" };
     }
   }
+  // Top up the send queue to 50 with newly valid prospects.
+  try {
+    const queueCount = await db.prepare("SELECT COUNT(*) AS c FROM send_queue WHERE organization_id IN (SELECT id FROM organizations) AND status = 'queued'").first();
+    const current = Number(queueCount?.c ?? 0);
+    const topUp = Math.max(0, 50 - current);
+    if (topUp > 0) {
+      for (const row of (await db.prepare("SELECT o.id FROM organizations o LEFT JOIN organization_settings s ON s.organization_id = o.id WHERE lower(o.name) NOT LIKE '%e2e%' AND COALESCE(s.auto_send_enabled,0)=1 AND s.auto_send_approved_at IS NOT NULL").all())?.results ?? []) {
+        await promoteProspectsToQueue(db, env, { organizationId: row.id, limit: topUp, now });
+      }
+    }
+  } catch (e) { /* ignore */ }
+
   if (sending) {
     try {
       summary.sending = await processSendQueue(env, db, { now });
     } catch (error) {
       summary.sending = { processed: 0, sent: 0, failed: 0, skipped: 0, reason: "send_cycle_failed" };
     }
+  }
+  // Discovery and campaign drafting run after sending so the (limited) per-invocation
+  // subrequest budget is spent on outreach delivery first; heavy discovery last.
+  if (runDiscovery) {
+    try {
+      summary.discovery = await runAutonomousDiscovery(env, { now, maxWorkspaces: workspaces, fetchImpl, verifyEmailImpl, enrichImpl, findContactPageImpl, discoveryLimit });
+    } catch (error) {
+      summary.discovery = { ran: 0, reason: "discovery_cycle_failed", errorCode: error?.code ?? "discovery_failed" };
+    }
+  } else if (discovery) {
+    summary.discovery = { ran: 0, reason: guardTriggered ? "read_budget_guard" : "disabled" };
+  }
+  if (runDrafts) {
+    try {
+      summary.campaignDrafts = await runAutoDraftCampaigns(env, db, { now, maxWorkspaces: draftWorkspaces });
+    } catch (error) {
+      summary.campaignDrafts = { ran: 0, reason: "draft_cycle_failed", errorCode: error?.code ?? "draft_failed" };
+    }
+  } else if (drafts) {
+    summary.campaignDrafts = { ran: 0, reason: guardTriggered ? "read_budget_guard" : "disabled" };
   }
   if (autoPromoteEnabled(env)) {
     try {
@@ -119,5 +168,13 @@ export async function runScheduledCycle(env, { now = new Date(), discovery = tru
       summary.autoPromote = { ran: 0, reason: "auto_promote_failed", errorCode: error?.code ?? "auto_promote_failed" };
     }
   }
+
+  // Persist estimated read budget (best effort).
+  try {
+    const actual = (summary.sending?.rowsRead ?? 0) + (summary.discovery?.rowsRead ?? 0);
+    const add = Math.max(estimatedThisCycle, actual);
+    await db.prepare("INSERT INTO d1_read_budget (day, rows_read, updated_at) VALUES (?, ?, ?) ON CONFLICT(day) DO UPDATE SET rows_read = rows_read + ?, updated_at = ?").bind(day, add, now.toISOString(), add, now.toISOString()).run();
+  } catch { /* ignore */ }
+
   return summary;
 }

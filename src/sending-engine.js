@@ -324,7 +324,11 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
   const healthCache = new Map();
   async function providerOk(pid) {
     if (healthCache.has(pid)) return healthCache.get(pid);
-    const ok = (await isProviderHealthy(db, pid, env)) && !(await isProviderBounceOverLimit(db, env, pid)) && (await getProviderLiveHealth(env, pid, db));
+    // Live connectivity probe is intentionally NOT invoked here: it costs a
+    // subrequest per provider and, under cron's shared invocation budget,
+    // starves sending. DB health status (KV-cached) plus the actual send
+    // result (recordProviderFailure on error) is sufficient to gate sends.
+    const ok = (await isProviderHealthy(db, pid, env)) && !(await isProviderBounceOverLimit(db, env, pid));
     healthCache.set(pid, ok);
     return ok;
   }
@@ -476,7 +480,10 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
       lastReason = result.detail ? `${result.reason}: ${result.detail}` : result.reason;
       const failureMessage = result.detail ? `${result.reason}: ${result.detail}` : result.reason;
       const critical = !/429|rate.?limit|too many/i.test(String(failureMessage || ""));
-      if (pid !== "capture") await recordProviderFailure(db, pid, failureMessage, { critical, threshold: failureThreshold(env), env });
+      // Do not trip the circuit breaker on transient runtime/infra errors
+      // (e.g. Worker subrequest limit) — those are not provider failures.
+      const isInfraError = /subrequest|too many subrequests|worker invocation|runtime/i.test(String(failureMessage || ""));
+      if (pid !== "capture" && !isInfraError) await recordProviderFailure(db, pid, failureMessage, { critical, threshold: failureThreshold(env), env });
       // Drop the provider from this run's candidate list once it fails, so we
       // do not retry it for every remaining row.
       if (critical) {

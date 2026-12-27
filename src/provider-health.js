@@ -217,15 +217,17 @@ export async function getProviderLiveHealth(env, pid, db = null) {
   const mem = LIVE_HEALTH_MEMO.get(pid);
   if (mem && now - mem.at < LIVE_HEALTH_TTL_MS) return mem.ok;
 
-  // KV cache (shared across isolates).
+  // KV cache (shared across isolates). Only a positive result is trusted from
+  // cache; a cached negative is re-checked so a transient failure cannot block
+  // sends for the whole TTL.
   try {
     if (env?.KV) {
       const v = await env.KV.get(liveHealthKey(pid));
-      if (v === "1" || v === "0") {
-        const ok = v === "1";
-        LIVE_HEALTH_MEMO.set(pid, { ok, at: now });
-        return ok;
+      if (v === "1") {
+        LIVE_HEALTH_MEMO.set(pid, { ok: true, at: now });
+        return true;
       }
+      // v === "0" or miss: fall through to a fresh check.
     }
   } catch { /* fall through to live check */ }
 
@@ -252,8 +254,13 @@ export async function getProviderLiveHealth(env, pid, db = null) {
   }
 
   try {
-    if (env?.KV) {
-      await env.KV.put(liveHealthKey(pid), connected ? "1" : "0", { expirationTtl: LIVE_HEALTH_TTL_SEC });
+    if (env?.KV && connected) {
+      // Cache only positive results; negatives are never persisted so recovery
+      // is immediate once the provider responds again.
+      await env.KV.put(liveHealthKey(pid), "1", { expirationTtl: LIVE_HEALTH_TTL_SEC });
+    } else if (env?.KV && !connected) {
+      // Short TTL negative cache (30s) to avoid hammering a down provider.
+      await env.KV.put(liveHealthKey(pid), "0", { expirationTtl: 30 });
     }
   } catch { /* best effort */ }
   LIVE_HEALTH_MEMO.set(pid, { ok: connected, at: now });
