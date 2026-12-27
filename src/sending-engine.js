@@ -744,6 +744,34 @@ export async function promoteProspectsToQueue(...args) {
     if (isExcludedActivity(industryText, row.website)) { bumpSkip("excluded_activity"); continue; }
     if (row.website && !isCompanyDomain(row.website, email)) { bumpSkip("company_domain_mismatch"); continue; }
 
+    // Enterprise / large-brand filter: skip known big brands and global firms.
+    const companyLower = String(row.company || "").toLowerCase();
+    const ENTERPRISE_BRANDS = ["nielseniq", "prophet", "kinsta", "havas", "accenture", "wpp", "omnicom", "publicis", "dentsu", "interpublic", "ipg", "groupm", "kantar", "gartner", "forrester", "mckinsey", "deloitte", "pwc", "kpmg", "ibm", "oracle", "salesforce", "adobe", "google", "microsoft", "meta", "amazon", "hubspot", "semrush", "ahrefs"];
+    const ENTERPRISE_KEYWORDS = ["global", "international", "worldwide", "holdings", "corporation", "group plc", " plc", "inc.", " llc", "enterprise"];
+    if (ENTERPRISE_BRANDS.some((b) => companyLower.includes(b)) || ENTERPRISE_KEYWORDS.some((k) => companyLower.includes(k))) {
+      bumpSkip("enterprise_brand");
+      continue;
+    }
+
+    // Email format validation: reject malformed (u0022, typo, bad chars).
+    if (email.includes("u0022") || email.includes("\\") || !/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)) {
+      bumpSkip("invalid_email_format");
+      continue;
+    }
+
+    // Domain dedup: one email per company domain (skip if domain already queued/sent).
+    const emailDomain = extractDomain(email);
+    const domainTaken = await db.prepare(
+      "SELECT id FROM send_queue WHERE organization_id = ? AND status IN ('queued','sending','sent') AND substr(lower(to_email), instr(lower(to_email),'@')+1) = ? LIMIT 1"
+    ).bind(organizationId, emailDomain).first();
+    if (domainTaken) { bumpSkip("domain_duplicate"); continue; }
+
+    // Role mailbox preference: skip role mailbox if a personal email for same domain already queued/sent.
+    const personalExists = await db.prepare(
+      "SELECT q.id FROM send_queue q WHERE q.organization_id = ? AND q.status IN ('queued','sending','sent') AND substr(lower(q.to_email), instr(lower(q.to_email),'@')+1) = ? AND q.to_email NOT LIKE 'info@%' AND q.to_email NOT LIKE 'contact@%' AND q.to_email NOT LIKE 'hello@%' AND q.to_email NOT LIKE 'sales@%' AND q.to_email NOT LIKE 'support@%' AND q.to_email NOT LIKE 'admin@%' LIMIT 1"
+    ).bind(organizationId, emailDomain).first();
+    if (isRoleBasedEmail(email) && personalExists) { bumpSkip("role_mailbox_superseded"); continue; }
+
     await db.prepare(
       "UPDATE prospects SET contact_permitted = 1, lawful_basis = ?, status = CASE WHEN status IS NULL OR status = 'new' THEN 'qualified' ELSE status END, updated_at = ? WHERE organization_id = ? AND id = ?"
     ).bind("Explicit contact permission recorded via promote-to-queue", nowIso, organizationId, row.id).run();
