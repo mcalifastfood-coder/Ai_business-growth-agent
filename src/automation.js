@@ -16,6 +16,46 @@ import { runAutoPromote, autoPromoteEnabled } from "./auto-promote.js";
 import { runAutoDraftCampaigns } from "./campaign-autoprep.js";
 
 const DISCOVERY_INTERVAL_MS = 1 * 3600 * 1000;
+
+/**
+ * Best-effort fetch of real D1 row reads for a day from Cloudflare GraphQL Analytics.
+ * Returns the number of rows read, or null on failure. Requires CF_API_TOKEN + CF_ACCOUNT_ID.
+ */
+export async function fetchCloudflareD1Reads(env, day) {
+  const token = env?.CF_API_TOKEN;
+  const accountId = env?.CF_ACCOUNT_ID;
+  if (!token || !accountId) return null;
+  const query = `query D1Reads($accountTag: String!, $date: Date!) {
+    viewer {
+      accounts(filter: { accountTag: $accountTag }) {
+        d1AnalyticsAdaptive(filter: { date: $date }, limit: 1000) {
+          sum { rowsRead }
+        }
+      }
+    }
+  }`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2000);
+  try {
+    const res = await fetch("https://api.cloudflare.com/client/v4/graphql", {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ query, variables: { accountTag: accountId, date: day } }),
+      signal: controller.signal
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    const accounts = json?.data?.viewer?.accounts ?? [];
+    let total = 0;
+    for (const a of accounts) {
+      for (const r of (a?.d1AnalyticsAdaptive ?? [])) {
+        total += Number(r?.sum?.rowsRead ?? 0);
+      }
+    }
+    return total;
+  } catch { return null; }
+  finally { clearTimeout(timer); }
+}
 const MAX_DISCOVERY_WORKSPACES_PER_CYCLE = 2;
 const SCHEDULED_DISCOVERY_LIMIT = 60;
 
@@ -90,9 +130,10 @@ export async function runScheduledCycle(env, { now = new Date(), discovery = fal
   const workspaces = heavy ? Math.max(1, maxDiscoveryWorkspaces) : 1;
   const draftWorkspaces = heavy ? maxDraftWorkspaces : 1;
 
-  // D1 read-budget guard: ensure the table exists, then check today's usage.
+  // D1 read-budget guard: prefer real Cloudflare analytics when CF_API_TOKEN + CF_ACCOUNT_ID
+  // are configured; fall back to the internal (under-counting) counter otherwise.
   const day = now.toISOString().slice(0, 10);
-  const BUDGET = Number(env?.D1_READ_BUDGET_DAILY) || 3500000;
+  const BUDGET = Number(env?.D1_READ_BUDGET_DAILY) || 1000000;
   let currentReads = 0;
   try {
     await db.prepare("CREATE TABLE IF NOT EXISTS d1_read_budget (day TEXT PRIMARY KEY, rows_read INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)").run();
@@ -100,8 +141,16 @@ export async function runScheduledCycle(env, { now = new Date(), discovery = fal
     currentReads = Number(row?.rows_read ?? 0);
   } catch { currentReads = 0; }
 
+  // Attempt real Cloudflare D1 analytics (best effort, 2s timeout).
+  if (env?.CF_API_TOKEN && env?.CF_ACCOUNT_ID) {
+    try {
+      const cfReads = await fetchCloudflareD1Reads(env, day);
+      if (Number.isFinite(cfReads)) currentReads = Math.max(currentReads, cfReads);
+    } catch { /* fall back to internal counter */ }
+  }
+
   const estimatedThisCycle = (heavy ? 200 : 50) + (sending ? 40 : 0) + (drafts ? 20 : 0) + (sequences ? 10 : 0);
-  const guardTriggered = currentReads > Math.floor(BUDGET * 0.5) || currentReads + estimatedThisCycle > BUDGET;
+  const guardTriggered = currentReads > Math.floor(BUDGET * 0.7) || currentReads + estimatedThisCycle > BUDGET;
   if (guardTriggered) {
     // Reduce: skip discovery and drafts; keep sending and sequences.
     try {
@@ -123,9 +172,12 @@ export async function runScheduledCycle(env, { now = new Date(), discovery = fal
     }
   }
   // Auto-refill from staging (Canada -> Australia -> Ireland) when UK queued < 100.
+  let ukQueued = 0;
   try {
     const qRow = await db.prepare("SELECT COUNT(*) AS c FROM send_queue WHERE organization_id = ? AND status = 'queued'").bind("org_678f07b3797e4a42928cfd3e").first();
-    const ukQueued = Number(qRow?.c ?? 0);
+    ukQueued = Number(qRow?.c ?? 0);
+  } catch { ukQueued = 0; }
+  try {
     if (ukQueued < 100) {
       const need = Math.min(100, 100 - ukQueued);
       const pending = (await db.prepare("SELECT * FROM staging_leads WHERE imported = 0 ORDER BY CASE country WHEN 'CA' THEN 1 WHEN 'AU' THEN 2 WHEN 'IE' THEN 3 ELSE 9 END, created_at ASC LIMIT ?").bind(need).all())?.results ?? [];
@@ -149,9 +201,8 @@ export async function runScheduledCycle(env, { now = new Date(), discovery = fal
 
   // Top up the send queue to 50 with newly valid prospects.
   try {
-    // Lightweight: count only main org's queued (avoid full scan across orgs).
-    const queueCount = await db.prepare("SELECT COUNT(*) AS c FROM send_queue WHERE organization_id = ? AND status = 'queued'").bind("org_678f07b3797e4a42928cfd3e").first();
-    const current = Number(queueCount?.c ?? 0);
+    // Reuse ukQueued counted above (avoid duplicate COUNT).
+    const current = ukQueued;
     const topUp = Math.max(0, 50 - current);
     if (topUp > 0) {
       const orgs = (await db.prepare("SELECT o.id FROM organizations o LEFT JOIN organization_settings s ON s.organization_id = o.id WHERE o.id = ? AND COALESCE(s.auto_send_enabled,0)=1 AND s.auto_send_approved_at IS NOT NULL LIMIT 1").bind("org_678f07b3797e4a42928cfd3e").all())?.results ?? [];
