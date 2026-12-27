@@ -302,10 +302,14 @@ async function route(request, env, url, method, path) {
   if (method === "POST" && path === "/api/admin/discovery/run") {
     await adminHandlers.requireAdmin(request, env);
     const body = await request.json().catch(() => ({}));
+    const targetOrg = typeof body?.organizationId === "string" && body.organizationId.trim()
+      ? body.organizationId.trim() : "org_678f07b3797e4a42928cfd3e";
+    const targetUser = typeof body?.userId === "string" && body.userId.trim()
+      ? body.userId.trim() : "usr_5b05dfc820c4427fa1d63b39";
     const result = await runProspectDiscovery({
       env,
-      organizationId: "org_678f07b3797e4a42928cfd3e",
-      userId: "usr_5b05dfc820c4427fa1d63b39",
+      organizationId: targetOrg,
+      userId: targetUser,
       country: typeof body?.country === "string" ? body.country : "United Kingdom",
       industry: typeof body?.industry === "string" ? body.industry : "marketing agency",
       limit: Number.isInteger(body?.limit) ? body.limit : 10,

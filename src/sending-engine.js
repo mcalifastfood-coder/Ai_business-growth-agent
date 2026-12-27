@@ -1,7 +1,7 @@
 import { normalizeEmail } from "./http.js";
 import { isValidSyntax, isDisposableDomain, checkMx, extractDomain } from "./email-address-verification.js";
 import { isRoleBasedEmail } from "./email-verification.js";
-import { isPersonalEmailDomain } from "./lead-qualification.js";
+import { isPersonalEmailDomain, isNicheMatch, isExcludedActivity, isCompanyDomain } from "./lead-qualification.js";
 export * from "./safety-gate.js";
 import { emailDeliveryStatus } from "./email-provider.js";
 import { chooseProvider, sendViaProvider, configuredProviders } from "./email-providers/index.js";
@@ -698,11 +698,11 @@ export async function promoteProspectsToQueue(...args) {
   if (prospectIds && prospectIds.length > 0) {
     const placeholders = prospectIds.map(() => "?").join(",");
     rows = (await db.prepare(
-      `SELECT id, email, status, contact_permitted, lawful_basis, email_verification_status FROM prospects WHERE organization_id = ? AND id IN (${placeholders})`
+      `SELECT id, email, status, contact_permitted, lawful_basis, email_verification_status, company, website, industry FROM prospects WHERE organization_id = ? AND id IN (${placeholders})`
     ).bind(organizationId, ...prospectIds).all())?.results ?? [];
   } else {
     rows = (await db.prepare(
-      `SELECT id, email, status, contact_permitted, lawful_basis, email_verification_status FROM prospects WHERE organization_id = ? AND email IS NOT NULL AND trim(email) <> '' AND (status IS NULL OR status NOT IN ('suppressed','bounced','complained')) AND email_verification_status = 'valid' AND NOT EXISTS (SELECT 1 FROM send_queue q WHERE q.organization_id = prospects.organization_id AND lower(q.to_email) = lower(prospects.email) AND q.status IN ('queued','sending','sent')) ORDER BY created_at ASC LIMIT ?`
+      `SELECT id, email, status, contact_permitted, lawful_basis, email_verification_status, company, website, industry FROM prospects WHERE organization_id = ? AND email IS NOT NULL AND trim(email) <> '' AND (status IS NULL OR status NOT IN ('suppressed','bounced','complained')) AND email_verification_status = 'valid' AND NOT EXISTS (SELECT 1 FROM send_queue q WHERE q.organization_id = prospects.organization_id AND lower(q.to_email) = lower(prospects.email) AND q.status IN ('queued','sending','sent')) AND NOT EXISTS (SELECT 1 FROM prospects p2 JOIN send_queue q2 ON q2.prospect_id = p2.id WHERE q2.organization_id = prospects.organization_id AND q2.status = 'sent' AND lower(p2.company) = lower(prospects.company)) ORDER BY created_at ASC LIMIT ?`
     ).bind(organizationId, limit).all())?.results ?? [];
   }
 
@@ -734,6 +734,15 @@ export async function promoteProspectsToQueue(...args) {
       "SELECT id FROM send_queue WHERE organization_id = ? AND lower(to_email) = ? AND status IN ('queued','sending','sent') LIMIT 1"
     ).bind(organizationId, email).first();
     if (existing) { summary.duplicates += 1; continue; }
+
+    // Quality gate: disposable / role / personal-domain / niche / domain-match.
+    const domain = extractDomain(email);
+    if (isDisposableDomain(domain)) { bumpSkip("disposable_domain"); continue; }
+    if (isPersonalEmailDomain(email)) { bumpSkip("personal_email_domain"); continue; }
+    const industryText = String(row.industry || "").trim();
+    if (industryText && !isNicheMatch(industryText)) { bumpSkip("niche_mismatch"); continue; }
+    if (isExcludedActivity(industryText, row.website)) { bumpSkip("excluded_activity"); continue; }
+    if (row.website && !isCompanyDomain(row.website, email)) { bumpSkip("company_domain_mismatch"); continue; }
 
     await db.prepare(
       "UPDATE prospects SET contact_permitted = 1, lawful_basis = ?, status = CASE WHEN status IS NULL OR status = 'new' THEN 'qualified' ELSE status END, updated_at = ? WHERE organization_id = ? AND id = ?"

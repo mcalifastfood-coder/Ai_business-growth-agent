@@ -9,6 +9,7 @@ FREE_EMAIL_VERIFICATION_ONLY = "1"
 PROVIDER_BOUNCE_STOP_THRESHOLD = "10"
 SERVERSMTP_DAILY_LIMIT = "200"
 HOURLY_SEND_LIMIT = "20"
+D1_READ_BUDGET_DAILY = "2000000"
 
 [observability]
 enabled = true
@@ -38,4 +39,5 @@ pattern = "app.scaleflow2027.online"
 custom_domain = true
 
 [triggers]
-crons = ["*/5 * * * *"]
+# crons disabled temporarily to stop D1 read quota exhaustion
+crons = []

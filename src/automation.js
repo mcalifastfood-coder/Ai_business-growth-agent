@@ -101,7 +101,7 @@ export async function runScheduledCycle(env, { now = new Date(), discovery = tru
   } catch { currentReads = 0; }
 
   const estimatedThisCycle = (heavy ? 200 : 50) + (sending ? 40 : 0) + (drafts ? 20 : 0) + (sequences ? 10 : 0);
-  const guardTriggered = currentReads + estimatedThisCycle > BUDGET;
+  const guardTriggered = currentReads > Math.floor(BUDGET * 0.5) || currentReads + estimatedThisCycle > BUDGET;
   if (guardTriggered) {
     // Reduce: skip discovery and drafts; keep sending and sequences.
     try {
@@ -124,11 +124,13 @@ export async function runScheduledCycle(env, { now = new Date(), discovery = tru
   }
   // Top up the send queue to 50 with newly valid prospects.
   try {
-    const queueCount = await db.prepare("SELECT COUNT(*) AS c FROM send_queue WHERE organization_id IN (SELECT id FROM organizations) AND status = 'queued'").first();
+    // Lightweight: count only main org's queued (avoid full scan across orgs).
+    const queueCount = await db.prepare("SELECT COUNT(*) AS c FROM send_queue WHERE organization_id = ? AND status = 'queued'").bind("org_678f07b3797e4a42928cfd3e").first();
     const current = Number(queueCount?.c ?? 0);
     const topUp = Math.max(0, 50 - current);
     if (topUp > 0) {
-      for (const row of (await db.prepare("SELECT o.id FROM organizations o LEFT JOIN organization_settings s ON s.organization_id = o.id WHERE lower(o.name) NOT LIKE '%e2e%' AND COALESCE(s.auto_send_enabled,0)=1 AND s.auto_send_approved_at IS NOT NULL").all())?.results ?? []) {
+      const orgs = (await db.prepare("SELECT o.id FROM organizations o LEFT JOIN organization_settings s ON s.organization_id = o.id WHERE o.id = ? AND COALESCE(s.auto_send_enabled,0)=1 AND s.auto_send_approved_at IS NOT NULL LIMIT 1").bind("org_678f07b3797e4a42928cfd3e").all())?.results ?? [];
+      for (const row of orgs) {
         await promoteProspectsToQueue(db, env, { organizationId: row.id, limit: topUp, now });
       }
     }
