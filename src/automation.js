@@ -76,7 +76,7 @@ export async function runAutonomousDiscovery(env, { now = new Date(), maxWorkspa
   return { ran: results.length, results, reason: "ok" };
 }
 
-export async function runScheduledCycle(env, { now = new Date(), discovery = true, sequences = true, sending = true, drafts = true, maxDiscoveryWorkspaces = MAX_DISCOVERY_WORKSPACES_PER_CYCLE, maxDraftWorkspaces = 2, fetchImpl = fetch, verifyEmailImpl, enrichImpl, findContactPageImpl } = {}) {
+export async function runScheduledCycle(env, { now = new Date(), discovery = false, sequences = true, sending = true, drafts = false, maxDiscoveryWorkspaces = MAX_DISCOVERY_WORKSPACES_PER_CYCLE, maxDraftWorkspaces = 2, fetchImpl = fetch, verifyEmailImpl, enrichImpl, findContactPageImpl } = {}) {
   const flags = await readPlatformFlags(env);
   if (!flags.available) return { ok: false, reason: "platform_controls_unavailable" };
   if (flags.jobsPaused) return { ok: false, reason: "jobs_paused" };
@@ -138,7 +138,7 @@ export async function runScheduledCycle(env, { now = new Date(), discovery = tru
 
   if (sending) {
     try {
-      summary.sending = await processSendQueue(env, db, { now });
+      summary.sending = await processSendQueue(env, db, { now, maxBatch: 8 });
     } catch (error) {
       summary.sending = { processed: 0, sent: 0, failed: 0, skipped: 0, reason: "send_cycle_failed" };
     }
