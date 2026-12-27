@@ -122,6 +122,31 @@ export async function runScheduledCycle(env, { now = new Date(), discovery = fal
       summary.sequences = { processed: 0, queued: 0, stopped: 0, reason: "sequence_cycle_failed" };
     }
   }
+  // Auto-refill from staging (Canada -> Australia -> Ireland) when UK queued < 100.
+  try {
+    const qRow = await db.prepare("SELECT COUNT(*) AS c FROM send_queue WHERE organization_id = ? AND status = 'queued'").bind("org_678f07b3797e4a42928cfd3e").first();
+    const ukQueued = Number(qRow?.c ?? 0);
+    if (ukQueued < 100) {
+      const need = Math.min(100, 100 - ukQueued);
+      const pending = (await db.prepare("SELECT * FROM staging_leads WHERE imported = 0 ORDER BY CASE country WHEN 'CA' THEN 1 WHEN 'AU' THEN 2 WHEN 'IE' THEN 3 ELSE 9 END, created_at ASC LIMIT ?").bind(need).all())?.results ?? [];
+      const orgId = "org_678f07b3797e4a42928cfd3e";
+      const ownerId = "usr_5b05dfc820c4427fa1d63b39";
+      for (const s of pending) {
+        const id = `prospect_staging_${s.id}`;
+        try {
+          await db.prepare("INSERT OR IGNORE INTO prospects (id, organization_id, user_id, email, company, website, industry, country, status, contact_permitted, lawful_basis, email_verification_status, source, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(
+            id, orgId, ownerId, s.email, s.company || s.domain, s.website || ('https://' + s.domain), "Digital marketing agency", s.country, "new", 0, null, "valid", `staging_${String(s.country).toLowerCase()}`, now.toISOString(), now.toISOString()
+          ).run();
+          await db.prepare("UPDATE staging_leads SET imported = 1 WHERE id = ?").bind(s.id).run();
+        } catch { /* ignore */ }
+      }
+      // Promote the newly imported prospects.
+      try {
+        await promoteProspectsToQueue(db, env, { organizationId: orgId, limit: need, now });
+      } catch { /* ignore */ }
+    }
+  } catch (e) { /* ignore */ }
+
   // Top up the send queue to 50 with newly valid prospects.
   try {
     // Lightweight: count only main org's queued (avoid full scan across orgs).
