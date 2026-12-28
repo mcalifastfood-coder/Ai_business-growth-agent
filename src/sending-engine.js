@@ -311,19 +311,37 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
   // Never send for test/E2E workspaces.
   const testOrgFilter = " AND organization_id NOT IN (SELECT id FROM organizations WHERE lower(name) LIKE '%e2e%')";
   params.push(batchLimit);
-  const due = await db.prepare(
-    `SELECT q.id, q.organization_id, q.prospect_id, q.campaign_id, q.to_email, q.subject, q.body, q.status, q.attempts, q.next_attempt_at, q.created_at, q.provider,
-            os.automation_paused AS workspace_paused,
-            os.training_mode AS training_mode, os.auto_send_enabled AS auto_send_enabled,
-            os.panic_stopped AS panic_stopped, os.auto_send_approved_at AS auto_send_approved_at,
-            p.contact_permitted AS contact_permitted, p.lawful_basis AS lawful_basis,
-            p.email_verification_status AS email_verification_status, p.status AS prospect_status
-     FROM send_queue q
-     LEFT JOIN organization_settings os ON os.organization_id = q.organization_id
-     LEFT JOIN prospects p ON p.organization_id = q.organization_id AND p.id = q.prospect_id
-     WHERE q.status = 'queued' AND q.next_attempt_at <= ?${orgFilter.replaceAll("organization_id", "q.organization_id")}${testOrgFilter.replaceAll("organization_id", "q.organization_id")}
-     ORDER BY q.created_at ASC LIMIT ?`
-  ).bind(...params).all();
+  // Two-step fetch: select candidate ids cheaply, then fetch joined rows by PK.
+  // Avoids a full join scan over send_queue/prospects/organization_settings.
+  const idParams = [now.toISOString()];
+  if (organizationId) idParams.push(organizationId);
+  idParams.push(batchLimit);
+  const idRows = (await db.prepare(
+    `SELECT sq.id FROM send_queue sq
+     WHERE sq.status = 'queued' AND sq.next_attempt_at <= ?${orgFilter.replaceAll("organization_id", "sq.organization_id")}${testOrgFilter.replaceAll("organization_id", "sq.organization_id")}
+     ORDER BY sq.created_at ASC LIMIT ?`
+  ).bind(...idParams).all())?.results ?? [];
+  rowsRead += Number(idRows?.meta?.rows_read ?? 0);
+  const ids = idRows.map((r) => r.id).filter(Boolean);
+  let due;
+  if (ids.length === 0) {
+    due = { results: [], meta: { rows_read: 0 } };
+  } else {
+    const placeholders = ids.map(() => "?").join(",");
+    due = await db.prepare(
+      `SELECT q.id, q.organization_id, q.prospect_id, q.campaign_id, q.to_email, q.subject, q.body, q.status, q.attempts, q.next_attempt_at, q.created_at, q.provider,
+              os.automation_paused AS workspace_paused,
+              os.training_mode AS training_mode, os.auto_send_enabled AS auto_send_enabled,
+              os.panic_stopped AS panic_stopped, os.auto_send_approved_at AS auto_send_approved_at,
+              p.contact_permitted AS contact_permitted, p.lawful_basis AS lawful_basis,
+              p.email_verification_status AS email_verification_status, p.status AS prospect_status
+       FROM send_queue q
+       LEFT JOIN organization_settings os ON os.organization_id = q.organization_id
+       LEFT JOIN prospects p ON p.organization_id = q.organization_id AND p.id = q.prospect_id
+       WHERE q.id IN (${placeholders})
+       ORDER BY q.created_at ASC`
+    ).bind(...ids).all();
+  }
   const rows = due?.results ?? [];
   rowsRead += Number(due?.meta?.rows_read ?? 0);
 
@@ -533,6 +551,8 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
     }
   }
 
+  // Invalidate cached sending status so polling sees fresh counts.
+  try { await env?.KV?.delete?.("sf:sending_status:v1"); } catch { /* best effort */ }
   return { processed: rows.length, sent, failed, skipped, mode: status.mode, remainingToday: await remainingDailySends(db, utcDay(now), combinedLimit), rowsRead, reason: "ok" };
 }
 

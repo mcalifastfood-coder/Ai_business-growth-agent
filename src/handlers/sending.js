@@ -357,25 +357,47 @@ export async function handleSendingStatus(request, env) {
   const db = env.DB;
   if (!db) throw new ApiError(503, "database_not_configured", "Database is not configured.");
 
+  // KV cache (60s) to cut repeated D1 reads from polling. Invalidated on send.
+  const cacheKey = "sf:sending_status:v1";
+  try {
+    const cached = await env?.KV?.get?.(cacheKey);
+    if (cached) {
+      const parsed = JSON.parse(cached);
+      if (parsed && typeof parsed === "object") return json(parsed);
+    }
+  } catch { /* fall through */ }
+
   const today = utcDay();
   const todayStart = `${today}T00:00:00.000Z`;
   const hourAgo = new Date(Date.now() - 3600 * 1000).toISOString();
 
-  const sentToday = Number((await db.prepare("SELECT COUNT(*) AS c FROM send_queue WHERE status = 'sent' AND sent_at >= ?").bind(todayStart).first())?.c ?? 0);
-  const sentLastHour = Number((await db.prepare("SELECT COUNT(*) AS c FROM send_queue WHERE status = 'sent' AND sent_at >= ?").bind(hourAgo).first())?.c ?? 0);
-  const queued = Number((await db.prepare("SELECT COUNT(*) AS c FROM send_queue WHERE status = 'queued'").first())?.c ?? 0);
+  // Single aggregate scan instead of multiple COUNT queries.
+  const agg = await db.prepare(
+    `SELECT
+       SUM(CASE WHEN status = 'sent' AND sent_at >= ? THEN 1 ELSE 0 END) AS sent_today,
+       SUM(CASE WHEN status = 'sent' AND sent_at >= ? THEN 1 ELSE 0 END) AS sent_last_hour,
+       SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END) AS queued,
+       MAX(CASE WHEN status = 'sent' THEN sent_at END) AS last_sent_at
+     FROM send_queue`
+  ).bind(todayStart, hourAgo).first();
+
+  const sentToday = Number(agg?.sent_today ?? 0);
+  const sentLastHour = Number(agg?.sent_last_hour ?? 0);
+  const queued = Number(agg?.queued ?? 0);
+  const lastSentAt = agg?.last_sent_at ?? null;
   const remainingToday = await remainingDailySends(db, today, combinedDailySendLimit(env));
 
-  const lastSentRow = await db.prepare("SELECT sent_at FROM send_queue WHERE status = 'sent' ORDER BY sent_at DESC LIMIT 1").first();
   const lastErrorRow = await db.prepare("SELECT error FROM send_queue WHERE error IS NOT NULL ORDER BY created_at DESC LIMIT 1").first();
 
-  return json({
+  const payload = {
     sent_today: sentToday,
     sent_last_hour: sentLastHour,
     queued,
     remaining_today: remainingToday,
     provider: "serversmtp",
-    last_sent_at: lastSentRow?.sent_at ?? null,
+    last_sent_at: lastSentAt,
     last_error: lastErrorRow?.error ?? null
-  });
+  };
+  try { await env?.KV?.put?.(cacheKey, JSON.stringify(payload), { expirationTtl: 60 }); } catch { /* best effort */ }
+  return json(payload);
 }

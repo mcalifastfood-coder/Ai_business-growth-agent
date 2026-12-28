@@ -22,8 +22,8 @@ const DISCOVERY_INTERVAL_MS = 1 * 3600 * 1000;
  * Returns the number of rows read, or null on failure. Requires CF_API_TOKEN + CF_ACCOUNT_ID.
  */
 export async function fetchCloudflareD1Reads(env, day) {
-  const token = env?.CF_API_TOKEN;
-  const accountId = env?.CF_ACCOUNT_ID;
+  const token = env?.CF_API_TOKEN || env?.CLOUDFLARE_API_TOKEN;
+  const accountId = env?.CF_ACCOUNT_ID || env?.CLOUDFLARE_ACCOUNT_ID;
   if (!token || !accountId) return null;
   const query = `query D1Reads($accountTag: String!, $date: Date!) {
     viewer {
@@ -142,7 +142,9 @@ export async function runScheduledCycle(env, { now = new Date(), discovery = fal
   } catch { currentReads = 0; }
 
   // Attempt real Cloudflare D1 analytics (best effort, 2s timeout).
-  if (env?.CF_API_TOKEN && env?.CF_ACCOUNT_ID) {
+  const cfToken = env?.CF_API_TOKEN || env?.CLOUDFLARE_API_TOKEN;
+  const cfAccount = env?.CF_ACCOUNT_ID || env?.CLOUDFLARE_ACCOUNT_ID;
+  if (cfToken && cfAccount) {
     try {
       const cfReads = await fetchCloudflareD1Reads(env, day);
       if (Number.isFinite(cfReads)) currentReads = Math.max(currentReads, cfReads);
@@ -177,10 +179,17 @@ export async function runScheduledCycle(env, { now = new Date(), discovery = fal
     const qRow = await db.prepare("SELECT COUNT(*) AS c FROM send_queue WHERE organization_id = ? AND status = 'queued'").bind("org_678f07b3797e4a42928cfd3e").first();
     ukQueued = Number(qRow?.c ?? 0);
   } catch { ukQueued = 0; }
+  // Hourly gate: heavy discovery/top-up/auto-refill at most once per hour.
+  let heavyAllowed = true;
   try {
-    if (ukQueued < 100) {
+    const last = await env?.KV?.get?.("sf:cron:heavy_last_run");
+    const lastMs = last ? Date.parse(last) : NaN;
+    if (Number.isFinite(lastMs) && now.getTime() - lastMs < 3600 * 1000) heavyAllowed = false;
+  } catch { heavyAllowed = true; }
+  try {
+    if (heavyAllowed && ukQueued < 100) {
       const need = Math.min(100, 100 - ukQueued);
-      const pending = (await db.prepare("SELECT * FROM staging_leads WHERE imported = 0 ORDER BY CASE country WHEN 'CA' THEN 1 WHEN 'AU' THEN 2 WHEN 'IE' THEN 3 ELSE 9 END, created_at ASC LIMIT ?").bind(need).all())?.results ?? [];
+      const pending = (await db.prepare("SELECT id, country, domain, email, company, website, created_at FROM staging_leads WHERE imported = 0 ORDER BY CASE country WHEN 'CA' THEN 1 WHEN 'AU' THEN 2 WHEN 'IE' THEN 3 ELSE 9 END, created_at ASC LIMIT ?").bind(need).all())?.results ?? [];
       const orgId = "org_678f07b3797e4a42928cfd3e";
       const ownerId = "usr_5b05dfc820c4427fa1d63b39";
       for (const s of pending) {
@@ -204,7 +213,7 @@ export async function runScheduledCycle(env, { now = new Date(), discovery = fal
     // Reuse ukQueued counted above (avoid duplicate COUNT).
     const current = ukQueued;
     const topUp = Math.max(0, 50 - current);
-    if (topUp > 0) {
+    if (heavyAllowed && ukQueued < 100 && topUp > 0) {
       const orgs = (await db.prepare("SELECT o.id FROM organizations o LEFT JOIN organization_settings s ON s.organization_id = o.id WHERE o.id = ? AND COALESCE(s.auto_send_enabled,0)=1 AND s.auto_send_approved_at IS NOT NULL LIMIT 1").bind("org_678f07b3797e4a42928cfd3e").all())?.results ?? [];
       for (const row of orgs) {
         await promoteProspectsToQueue(db, env, { organizationId: row.id, limit: topUp, now });
@@ -221,7 +230,7 @@ export async function runScheduledCycle(env, { now = new Date(), discovery = fal
   }
   // Discovery and campaign drafting run after sending so the (limited) per-invocation
   // subrequest budget is spent on outreach delivery first; heavy discovery last.
-  if (runDiscovery) {
+  if (runDiscovery && heavyAllowed && ukQueued < 100) {
     try {
       summary.discovery = await runAutonomousDiscovery(env, { now, maxWorkspaces: workspaces, fetchImpl, verifyEmailImpl, enrichImpl, findContactPageImpl, discoveryLimit });
     } catch (error) {
@@ -247,6 +256,10 @@ export async function runScheduledCycle(env, { now = new Date(), discovery = fal
     }
   }
 
+  // Record heavy-run timestamp when heavy work actually ran.
+  if (heavyAllowed && (runDiscovery || ukQueued < 100)) {
+    try { await env?.KV?.put?.("sf:cron:heavy_last_run", now.toISOString()); } catch { /* best effort */ }
+  }
   // Persist estimated read budget (best effort).
   try {
     const actual = (summary.sending?.rowsRead ?? 0) + (summary.discovery?.rowsRead ?? 0);

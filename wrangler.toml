@@ -39,5 +39,5 @@ pattern = "app.scaleflow2027.online"
 custom_domain = true
 
 [triggers]
-# Cron disabled: D1 free-tier daily row read limit exceeded. Re-enable after midnight UTC.
-crons = []
+# Cron re-enabled after D1 daily reset; sending only (discovery stays off in cron).
+crons = ["*/15 * * * *"]
