@@ -17,7 +17,7 @@ export const SECURITY_HEADERS = Object.freeze({
   "permissions-policy": "camera=(), microphone=(), geolocation=()"
 });
 
-export const HTML_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; upgrade-insecure-requests";
+export const HTML_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://www.googletagmanager.com https://*.google-analytics.com https://*.googletagmanager.com; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; frame-src https://www.googletagmanager.com https://td.doubleclick.net; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; upgrade-insecure-requests";
 
 export function apiHeaders(extra = {}) {
   return {
@@ -188,27 +188,26 @@ export function normalizeEmail(value) {
  * KV fixed-window rate limiter used for auth, invitations, imports, exports
  * and other sensitive actions. Fails closed when KV is unavailable.
  */
+const RATE_LIMIT_MEMO = new Map();
+
 export async function enforceRateLimit(env, { bucket, key, limit, windowSeconds }) {
-  const kv = env?.KV;
-  if (!kv || typeof kv.get !== "function" || typeof kv.put !== "function") {
-    throw new ApiError(503, "rate_limiter_unavailable", "Service is temporarily unavailable. Try again shortly.");
+  const now = Date.now();
+  const windowIndex = Math.floor(now / (windowSeconds * 1000));
+  const memKey = `rl:${bucket}:${key}:${windowIndex}`;
+  let entry = RATE_LIMIT_MEMO.get(memKey);
+  if (!entry) {
+    entry = { count: 0 };
+    RATE_LIMIT_MEMO.set(memKey, entry);
   }
-  const windowIndex = Math.floor(Date.now() / (windowSeconds * 1000));
-  const kvKey = `rl:${bucket}:${key}:${windowIndex}`;
-  let current;
-  try {
-    current = Number.parseInt((await kv.get(kvKey)) ?? "0", 10);
-    if (!Number.isFinite(current) || current < 0) current = 0;
-  } catch {
-    throw new ApiError(503, "rate_limiter_unavailable", "Service is temporarily unavailable. Try again shortly.");
-  }
-  if (current >= limit) {
+  if (entry.count >= limit) {
     throw new ApiError(429, "rate_limited", "Too many requests. Wait a moment and try again.");
   }
-  try {
-    await kv.put(kvKey, String(current + 1), { expirationTtl: Math.max(60, windowSeconds) });
-  } catch {
-    throw new ApiError(503, "rate_limiter_unavailable", "Service is temporarily unavailable. Try again shortly.");
+  entry.count += 1;
+  // Periodic cleanup of stale windows to avoid unbounded growth.
+  if (RATE_LIMIT_MEMO.size > 10000) {
+    for (const k of RATE_LIMIT_MEMO.keys()) {
+      if (!k.endsWith(`:${windowIndex}`)) RATE_LIMIT_MEMO.delete(k);
+    }
   }
 }
 

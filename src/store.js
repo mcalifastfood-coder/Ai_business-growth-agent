@@ -172,21 +172,33 @@ export function platformFlagsUnavailable() {
 }
 
 /** Read platform-wide pause controls from KV. Fail closed if KV is unavailable. */
+const PLATFORM_FLAGS_MEMO = new WeakMap();
 export async function readPlatformFlags(env) {
+  const now = Date.now();
+  const cached = PLATFORM_FLAGS_MEMO.get(env);
+  if (cached && now - cached.at < 60000) return cached.value;
   const kv = env?.KV;
-  if (!kv || typeof kv.get !== "function") return platformFlagsUnavailable();
+  if (!kv || typeof kv.get !== "function") {
+    const v = platformFlagsUnavailable();
+    PLATFORM_FLAGS_MEMO.set(env, { value: v, at: now });
+    return v;
+  }
   try {
     const [outreach, jobs] = await Promise.all([
       kv.get("platform:pause_outreach"),
       kv.get("platform:pause_jobs")
     ]);
-    return Object.freeze({
+    const v = Object.freeze({
       outreachPaused: outreach === "1",
       jobsPaused: jobs === "1",
       available: true
     });
+    PLATFORM_FLAGS_MEMO.set(env, { value: v, at: now });
+    return v;
   } catch {
-    return platformFlagsUnavailable();
+    const v = platformFlagsUnavailable();
+    PLATFORM_FLAGS_MEMO.set(env, { value: v, at: now });
+    return v;
   }
 }
 

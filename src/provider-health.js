@@ -29,12 +29,24 @@ export function bounceStopThreshold(env) {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : DEFAULT_BOUNCE_STOP_THRESHOLD;
 }
 
-const PH_CACHE_TTL_SEC = 30;
+const PH_CACHE_TTL_SEC = 60;
+const PH_MEMO_TTL_MS = 60 * 1000;
 const phKey = (p) => `sf:provider_health:${p}`;
 const phListKey = "sf:provider_health:list";
 
+// In-memory per-isolate memo for provider health (cuts KV reads).
+const PH_MEMO = new WeakMap();
+const PH_LIST_MEMO = new WeakMap();
+
 async function invalidateProviderHealthCache(env, provider) {
   try {
+    const db0 = env?.DB;
+    if (db0 && typeof db0 === 'object') {
+      const dbMemo = PH_MEMO.get(db0);
+      if (dbMemo && provider) dbMemo.delete(provider);
+      const listMemo = PH_LIST_MEMO.get(db0);
+      if (listMemo) { listMemo.value = null; listMemo.at = 0; }
+    }
     if (!env?.KV) return;
     if (provider) await env.KV.delete(phKey(provider));
     await env.KV.delete(phListKey);
@@ -79,10 +91,20 @@ export async function ensureProviderHealthRow(db, provider) {
 }
 
 export async function getProviderHealth(db, provider, env = null) {
+  if (!provider) return { provider, status: "unknown", last_error: null, consecutive_failures: 0, updated_at: null };
+  const now = Date.now();
+  const dbMemo = (db && typeof db === 'object') ? (PH_MEMO.get(db) || new Map()) : null;
+  if (dbMemo) PH_MEMO.set(db, dbMemo);
+  const mem = dbMemo.get(provider);
+  if (mem && now - mem.at < PH_MEMO_TTL_MS) return mem.value;
   if (env?.KV) {
     try {
       const cached = await env.KV.get(phKey(provider));
-      if (cached) return JSON.parse(cached);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (dbMemo) dbMemo.set(provider, { value: parsed, at: now });
+        return parsed;
+      }
     } catch { /* fall through */ }
   }
   const row = await db.prepare(
@@ -98,14 +120,23 @@ export async function getProviderHealth(db, provider, env = null) {
   if (env?.KV) {
     try { await env.KV.put(phKey(provider), JSON.stringify(result), { expirationTtl: PH_CACHE_TTL_SEC }); } catch { /* best effort */ }
   }
+  if (dbMemo) dbMemo.set(provider, { value: result, at: Date.now() });
   return result;
 }
 
 export async function listProviderHealth(db, env = null) {
+  const now = Date.now();
+  const listMemo = (db && typeof db === 'object') ? (PH_LIST_MEMO.get(db) || { value: null, at: 0 }) : null;
+  if (listMemo) PH_LIST_MEMO.set(db, listMemo);
+  if (listMemo.value && now - listMemo.at < PH_MEMO_TTL_MS) return listMemo.value;
   if (env?.KV) {
     try {
       const cached = await env.KV.get(phListKey);
-      if (cached) return JSON.parse(cached);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (listMemo) { listMemo.value = parsed; listMemo.at = now; }
+        return parsed;
+      }
     } catch { /* fall through */ }
   }
   const res = await db.prepare(
@@ -121,6 +152,7 @@ export async function listProviderHealth(db, env = null) {
   if (env?.KV) {
     try { await env.KV.put(phListKey, JSON.stringify(result), { expirationTtl: PH_CACHE_TTL_SEC }); } catch { /* best effort */ }
   }
+  if (listMemo) { listMemo.value = result; listMemo.at = Date.now(); }
   return result;
 }
 
@@ -174,24 +206,57 @@ export async function isProviderHealthy(db, provider, env = undefined) {
  * was delivered by `provider`. Best-effort join via send_queue.provider on
  * recipient email.
  */
-export async function providerBounceComplaintCount(db, provider, hours = 24) {
+const BOUNCE_MEMO_TTL_MS = 5 * 60 * 1000;
+const BOUNCE_MEMO = new WeakMap();
+
+export async function invalidateBounceCountCache(env, provider, hours = 24) {
+  const db0 = env?.DB;
+  if (db0 && typeof db0 === 'object') {
+    const m = BOUNCE_MEMO.get(db0);
+    if (m) m.delete(`${provider}:${hours}`);
+  }
+  try { if (env?.KV) await env.KV.delete(`sf:bounce_count:${provider}:${hours}`); } catch { /* best effort */ }
+}
+
+export async function providerBounceComplaintCount(db, provider, hours = 24, env = null) {
   if (!provider) return 0;
+  const key = `${provider}:${hours}`;
+  const now = Date.now();
+  const dbMemo = (db && typeof db === 'object') ? (BOUNCE_MEMO.get(db) || new Map()) : null;
+  if (dbMemo) BOUNCE_MEMO.set(db, dbMemo);
+  const mem = dbMemo ? dbMemo.get(key) : null;
+  if (mem && now - mem.at < BOUNCE_MEMO_TTL_MS) return mem.value;
+  const kvKey = `sf:bounce_count:${provider}:${hours}`;
+  try {
+    if (env?.KV) {
+      const cached = await env.KV.get(kvKey);
+      if (cached !== null && cached !== undefined) {
+        const n = Number(cached);
+        if (Number.isFinite(n)) {
+          if (dbMemo) dbMemo.set(key, { value: n, at: now });
+          return n;
+        }
+      }
+    }
+  } catch { /* fall through */ }
   const cutoff = new Date(Date.now() - hours * 3600 * 1000).toISOString();
+  let n = 0;
   try {
     const row = await db.prepare(
       `SELECT COUNT(DISTINCT i.id) AS n FROM inbound_emails i
-       JOIN send_queue q ON (lower(q.to_email) = lower(i.from_email) OR lower(q.to_email) = lower(i.to_email)) AND q.provider = ?
-       WHERE i.event_type IN ('bounce','complaint') AND i.received_at >= ?`
-    ).bind(provider, cutoff).first();
-    return Number(row?.n ?? 0);
-  } catch {
-    return 0;
-  }
+       WHERE i.event_type IN ('bounce','complaint') AND i.received_at >= ?
+         AND EXISTS (SELECT 1 FROM send_queue q WHERE q.provider = ? AND (lower(q.to_email) = lower(i.from_email) OR lower(q.to_email) = lower(i.to_email)))`
+    ).bind(cutoff, provider).first();
+    n = Number(row?.n ?? 0);
+  } catch { n = 0; }
+  if (dbMemo) dbMemo.set(key, { value: n, at: now });
+  try { if (env?.KV) await env.KV.put(kvKey, String(n), { expirationTtl: 300 }); } catch { /* best effort */ }
+  return n;
 }
 
 export async function isProviderBounceOverLimit(db, env, provider) {
   if (!provider) return false;
-  const count = await providerBounceComplaintCount(db, provider, 24);
+  const count = await providerBounceComplaintCount(db, provider, 24, env);
   return count >= bounceStopThreshold(env);
 }
 

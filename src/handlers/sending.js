@@ -7,6 +7,7 @@ import {
   combinedDailySendLimit,
   isSuppressed, outreachSendingStatus, isRecipientAllowed, utcDay, parseTestAllowlist
 } from "../sending-engine.js";
+import { reviewUnsentMessages } from "../inbound-auto-reply.js";
 import { chooseProvider } from "../email-providers/index.js";
 import { isNicheMatch, isPersonalEmailDomain, isCompanyDomain, isExcludedActivity } from "../lead-qualification.js";
 import { requireSession, requireAction, requireRole } from "../session-guard.js";
@@ -109,6 +110,16 @@ export async function handleReviewHeld(request, env) {
   const summary = await reviewHeld(db, env, { batch, organizationId: org });
   const { recordAudit } = await import("../audit.js");
   await recordAudit(db, { actorType: "admin", action: "review_held", resourceType: "send_queue", metadata: summary });
+  return json({ ok: true, ...summary });
+}
+
+export async function handleReviewUnsent(request, env) {
+  await requireAdmin(request, env);
+  const db = env?.DB;
+  if (!db) throw new ApiError(503, "database_not_configured", "Database is not configured.");
+  const summary = await reviewUnsentMessages(db, env, { limit: 50 });
+  const { recordAudit } = await import("../audit.js");
+  await recordAudit(db, { actorType: "admin", action: "review_unsent", resourceType: "send_queue", metadata: summary });
   return json({ ok: true, ...summary });
 }
 
@@ -348,6 +359,8 @@ export const handlePromote = handlePromoteToQueue;
 export const handlePromoteProspects = handlePromoteToQueue;
 export const handlePromoteProspectsToQueue = handlePromoteToQueue;
 
+const SENDING_STATUS_MEMO = new WeakMap();
+
 export async function handleSendingStatus(request, env) {
   const configured = typeof env.STATUS_KEY === "string" && env.STATUS_KEY.length >= 16;
   const provided = request.headers.get("x-status-key");
@@ -357,8 +370,14 @@ export async function handleSendingStatus(request, env) {
   const db = env.DB;
   if (!db) throw new ApiError(503, "database_not_configured", "Database is not configured.");
 
+  const now = Date.now();
+  const memCached = SENDING_STATUS_MEMO.get(env);
+  if (memCached && now - memCached.at < 60000) {
+    return json(memCached.payload);
+  }
+
   // KV cache (60s) to cut repeated D1 reads from polling. Invalidated on send.
-  const cacheKey = "sf:sending_status:v1";
+  const cacheKey = "sf:sending_status:v2";
   try {
     const cached = await env?.KV?.get?.(cacheKey);
     if (cached) {
@@ -370,13 +389,19 @@ export async function handleSendingStatus(request, env) {
   const today = utcDay();
   const todayStart = `${today}T00:00:00.000Z`;
   const hourAgo = new Date(Date.now() - 3600 * 1000).toISOString();
+  const dayAgo = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
 
-  // Single aggregate scan instead of multiple COUNT queries.
+  // Single aggregate scan of send_queue: counts by status + sent_today/hour + last_sent_at.
   const agg = await db.prepare(
     `SELECT
        SUM(CASE WHEN status = 'sent' AND sent_at >= ? THEN 1 ELSE 0 END) AS sent_today,
        SUM(CASE WHEN status = 'sent' AND sent_at >= ? THEN 1 ELSE 0 END) AS sent_last_hour,
        SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END) AS queued,
+       SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) AS sent,
+       SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
+       SUM(CASE WHEN status = 'held_for_review' THEN 1 ELSE 0 END) AS held_for_review,
+       SUM(CASE WHEN error LIKE '%contact_suppressed%' THEN 1 ELSE 0 END) AS contact_suppressed,
+       SUM(CASE WHEN error LIKE '%email_not_verified%' THEN 1 ELSE 0 END) AS email_not_verified,
        MAX(CASE WHEN status = 'sent' THEN sent_at END) AS last_sent_at
      FROM send_queue`
   ).bind(todayStart, hourAgo).first();
@@ -384,8 +409,62 @@ export async function handleSendingStatus(request, env) {
   const sentToday = Number(agg?.sent_today ?? 0);
   const sentLastHour = Number(agg?.sent_last_hour ?? 0);
   const queued = Number(agg?.queued ?? 0);
+  const sent = Number(agg?.sent ?? 0);
+  const failed = Number(agg?.failed ?? 0);
+  const heldForReview = Number(agg?.held_for_review ?? 0);
+  const contactSuppressed = Number(agg?.contact_suppressed ?? 0);
+  const emailNotVerified = Number(agg?.email_not_verified ?? 0);
   const lastSentAt = agg?.last_sent_at ?? null;
   const remainingToday = await remainingDailySends(db, today, combinedDailySendLimit(env));
+
+  // Inbound aggregate: bounced_today, replies_today (24h), replies_total.
+  const inbAgg = await db.prepare(
+    `SELECT
+       SUM(CASE WHEN event_type = 'bounce' AND received_at >= ? THEN 1 ELSE 0 END) AS bounced_today,
+       SUM(CASE WHEN event_type = 'reply' AND classification IS NOT 'auto_responder' AND received_at >= ? THEN 1 ELSE 0 END) AS replies_today,
+       SUM(CASE WHEN event_type = 'reply' AND classification IS NOT 'auto_responder' THEN 1 ELSE 0 END) AS replies_total
+     FROM inbound_emails`
+  ).bind(todayStart, dayAgo).first();
+
+  const bouncedToday = Number(inbAgg?.bounced_today ?? 0);
+  const repliesToday = Number(inbAgg?.replies_today ?? 0);
+  const repliesTotal = Number(inbAgg?.replies_total ?? 0);
+
+  // Last 5 replies (no body).
+  const lastRepliesRows = await db.prepare(
+    "SELECT from_email, subject, classification, received_at FROM inbound_emails WHERE event_type = 'reply' AND classification IS NOT 'auto_responder' ORDER BY received_at DESC LIMIT 5"
+  ).all();
+  const lastReplies = (lastRepliesRows?.results ?? []).map((r) => ({
+    from: r.from_email ?? null,
+    subject: r.subject ?? null,
+    classification: r.classification ?? null,
+    received_at: r.received_at ?? null
+  }));
+
+  // Open follow_up_tasks: count + last 3.
+  const openTasksCountRow = await db.prepare(
+    "SELECT COUNT(*) AS c FROM follow_up_tasks WHERE status = 'open'"
+  ).first();
+  const openTasksCount = Number(openTasksCountRow?.c ?? 0);
+  const openTasksRows = await db.prepare(
+    "SELECT id, title, priority, due_at, created_at FROM follow_up_tasks WHERE status = 'open' ORDER BY created_at DESC LIMIT 3"
+  ).all();
+  const openTasksLast3 = (openTasksRows?.results ?? []).map((r) => ({
+    id: r.id ?? null,
+    title: r.title ?? null,
+    priority: r.priority ?? null,
+    due_at: r.due_at ?? null,
+    created_at: r.created_at ?? null
+  }));
+
+  // Last 5 errors: kind + count.
+  const errorRows = await db.prepare(
+    "SELECT error AS kind, COUNT(*) AS count FROM send_queue WHERE error IS NOT NULL GROUP BY error ORDER BY count DESC, MAX(created_at) DESC LIMIT 5"
+  ).all();
+  const lastErrors = (errorRows?.results ?? []).map((r) => ({
+    kind: r.kind ?? null,
+    count: Number(r.count ?? 0)
+  }));
 
   const lastErrorRow = await db.prepare("SELECT error FROM send_queue WHERE error IS NOT NULL ORDER BY created_at DESC LIMIT 1").first();
 
@@ -394,10 +473,29 @@ export async function handleSendingStatus(request, env) {
     sent_last_hour: sentLastHour,
     queued,
     remaining_today: remainingToday,
-    provider: "serversmtp",
+    provider: outreachSendingStatus(env).provider,
     last_sent_at: lastSentAt,
-    last_error: lastErrorRow?.error ?? null
+    last_error: lastErrorRow?.error ?? null,
+    counts: {
+      queued,
+      sent,
+      failed,
+      held_for_review: heldForReview,
+      contact_suppressed: contactSuppressed,
+      email_not_verified: emailNotVerified
+    },
+    bounced_today: bouncedToday,
+    replies_today: repliesToday,
+    replies_total: repliesTotal,
+    last_replies: lastReplies,
+    follow_up_tasks: {
+      open_count: openTasksCount,
+      last_3: openTasksLast3
+    },
+    last_errors: lastErrors
   };
+  // Remove duplicate sent_today? keep one (already set). Ensure no duplicate key issue (object literal last wins, same value).
   try { await env?.KV?.put?.(cacheKey, JSON.stringify(payload), { expirationTtl: 60 }); } catch { /* best effort */ }
+  SENDING_STATUS_MEMO.set(env, { payload, at: Date.now() });
   return json(payload);
 }

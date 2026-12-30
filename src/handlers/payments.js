@@ -355,19 +355,38 @@ export async function handleAdminOrganizationPlan(request, env, organizationId) 
 }
 
 /** Public platform stats derived from persisted rows only. */
+const PUBLIC_STATS_MEMO = new WeakMap();
+
 export async function handlePublicStats(request, env) {
+  const now = Date.now();
+  const memCached = PUBLIC_STATS_MEMO.get(env);
+  if (memCached && now - memCached.at < 60000) return json(memCached.payload);
   const db = env?.DB;
   if (!db) return json({ prospectsDiscovered: 0, emailsVerified: 0, agentRuns: 0 });
+  const kvKey = "sf:public_stats:v1";
+  try {
+    const cached = await env?.KV?.get?.(kvKey);
+    if (cached) {
+      const parsed = JSON.parse(cached);
+      if (parsed && typeof parsed === "object") {
+        PUBLIC_STATS_MEMO.set(env, { payload: parsed, at: now });
+        return json(parsed);
+      }
+    }
+  } catch { /* fall through */ }
   const [prospects, verified, runs] = await Promise.all([
     db.prepare("SELECT COUNT(*) AS total FROM prospects").first(),
     db.prepare("SELECT COUNT(*) AS total FROM prospects WHERE email_verification_status = 'valid'").first(),
     db.prepare("SELECT COUNT(*) AS total FROM ai_agent_runs WHERE status = 'completed'").first()
   ]);
-  return json({
+  const payload = {
     prospectsDiscovered: Number(prospects?.total) || 0,
     emailsVerified: Number(verified?.total) || 0,
     agentRuns: Number(runs?.total) || 0
-  });
+  };
+  try { await env?.KV?.put?.(kvKey, JSON.stringify(payload), { expirationTtl: 60 }); } catch { /* best effort */ }
+  PUBLIC_STATS_MEMO.set(env, { payload, at: Date.now() });
+  return json(payload);
 }
 
 /** Super Admin: AI usage and error overview from ai_agent_runs. */

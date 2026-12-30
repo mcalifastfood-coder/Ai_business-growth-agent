@@ -23,7 +23,7 @@ const DEFAULT_BASE_URL = "https://app.scaleflow2027.online";
 export const DAILY_SEND_LIMIT = 200;
 export const PER_DOMAIN_MIN_INTERVAL_MS = 5000;
 
-const SENDING_PROVIDER_PRIORITY = ["serversmtp"];
+const SENDING_PROVIDER_PRIORITY = ["resend", "serversmtp"];
 
 /**
  * Ordered list of configured email-sending providers to use for outreach.
@@ -431,7 +431,7 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
       continue;
     }
 
-    const baseProviderId = row.provider || status.provider || "serversmtp";
+    const baseProviderId = row.provider || status.provider || "resend";
     let providerId = baseProviderId;
     // If the chosen provider is unhealthy, fall back to the first healthy
     // candidate instead of skipping the row (and stalling the queue).
@@ -553,6 +553,7 @@ export async function processSendQueue(env, db, { now = new Date(), maxBatch = D
 
   // Invalidate cached sending status so polling sees fresh counts.
   try { await env?.KV?.delete?.("sf:sending_status:v1"); } catch { /* best effort */ }
+  try { await env?.KV?.delete?.("sf:sending_status:v2"); } catch { /* best effort */ }
   return { processed: rows.length, sent, failed, skipped, mode: status.mode, remainingToday: await remainingDailySends(db, utcDay(now), combinedLimit), rowsRead, reason: "ok" };
 }
 
@@ -637,7 +638,7 @@ export async function reviewHeld(db, env = {}, { batch = 20, organizationId = nu
 
     seen.add(`${row.organization_id}:${email}`);
     await db.prepare(
-      "UPDATE send_queue SET status = 'queued', provider = 'serversmtp', error = NULL, next_attempt_at = ?, attempts = 0 WHERE id = ?"
+      "UPDATE send_queue SET status = 'queued', provider = 'resend', error = NULL, next_attempt_at = ?, attempts = 0 WHERE id = ?"
     ).bind(nowIso, row.id).run();
     summary.promoted += 1;
     summary.promotedIds.push(row.id);
@@ -717,7 +718,7 @@ export async function promoteProspectsToQueue(...args) {
     ? options.body.trim()
     : (typeof options.bodyText === "string" && options.bodyText.trim() ? options.bodyText.trim() : "Hello,\n\nI came across your business and wanted to reach out.\n\nBest regards");
   const baseUrl = options.baseUrl || "https://app.scaleflow2027.online";
-  const provider = options.provider || (env && env.EMAIL_PROVIDER) || "serversmtp";
+  const provider = options.provider || (env && env.EMAIL_PROVIDER) || "resend";
   const userId = options.userId || options.user_id || options.actorUserId || null;
   const prospectIds = Array.isArray(options.prospectIds) ? options.prospectIds
     : (Array.isArray(options.ids) ? options.ids

@@ -6,6 +6,7 @@ import {
 import { addSuppression } from "../store.js";
 import { stopSequencesForProspect } from "../follow-up-sequences.js";
 import { recordAudit } from "../audit.js";
+import { processInboundAutoReply } from "../inbound-auto-reply.js";
 
 function isBounceEvent(eventType) {
   return /bounc/i.test(eventType);
@@ -194,6 +195,7 @@ async function handleBounceOrComplaint(db, { parsed, payload, organizationId, pr
       const ph = await import("../provider-health.js");
       const overLimit = await ph.isProviderBounceOverLimit(db, env, originalProvider);
       await ph.recordProviderFailure(db, originalProvider, reason, { critical: overLimit, threshold: ph.failureThreshold(env), env });
+      try { await ph.invalidateBounceCountCache(env, originalProvider, 24); } catch { /* best effort */ }
     }
   } catch { /* best-effort */ }
 
@@ -434,6 +436,40 @@ export async function handleInboundEmailWebhook(request, env) {
     }
   }
 
+  // Forward a copy to owner (best effort, never blocks webhook response).
+  // Skip if the sender IS the owner (avoid forwarding own emails).
+  if (eventType === "reply" && normalizeEmail(parsed.from || matchAddress) !== "mcali.fastfood1@gmail.com") {
+    try {
+      const { chooseProvider, sendViaProvider } = await import("../email-providers/index.js");
+      const provider = chooseProvider(env, { messageType: "transactional" });
+      if (provider) {
+        const fromAddr = env.SERVERSMTP_FROM || env.EMAIL_FROM || "support@scaleflow2027.online";
+        await sendViaProvider(env, provider.id, {
+          from: fromAddr,
+          to: "mcali.fastfood1@gmail.com",
+          subject: `[FWD] ${parsed.subject || "(no subject)"}`,
+          text: `Forwarded from ${parsed.from || matchAddress}\n\n${parsed.text || ""}`
+        });
+      }
+    } catch { /* best effort */ }
+  }
+
+  // Auto-reply to inbound replies (best effort, never blocks the webhook response).
+  if (eventType === "reply" && match.organizationId) {
+    try {
+      await processInboundAutoReply(env, db, {
+        fromEmail: parsed.from || matchAddress,
+        toEmail: parsed.to,
+        subject: parsed.subject,
+        text: parsed.text,
+        intent: summary.classification,
+        organizationId: match.organizationId,
+        prospectId: match.prospectId,
+        headers: parsed.headers
+      });
+    } catch { /* best effort */ }
+  }
+
   await recordAudit(db, {
     organizationId: match.organizationId,
     action: suppressed ? "outreach.opt_out_suppressed" : "inbox.inbound_reply",
@@ -458,4 +494,130 @@ export async function handleInboundEmailWebhook(request, env) {
     tasksCancelled,
     taskCreated
   });
+}
+
+// Cloudflare Email Routing handler: process an inbound email delivered
+// directly to the Worker (no webhook needed).
+export async function handleCloudflareEmail(message, env) {
+  const db = env?.DB;
+  if (!db) return;
+  const from = (message?.from || "").trim();
+  const to = (message?.to || "").trim();
+  // Skip if sender is the owner (avoid processing own emails).
+  if (from.toLowerCase() === "mcali.fastfood1@gmail.com") return;
+  // Read raw email body.
+  let raw = "";
+  try {
+    const reader = message.raw.getReader();
+    const chunks = [];
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(chunks.reduce((a, c) => a + c.length, 0));
+    let off = 0;
+    for (const c of chunks) { bytes.set(c, off); off += c.length; }
+    raw = new TextDecoder().decode(bytes);
+  } catch { raw = ""; }
+  // Extract subject from headers.
+  const headers = message?.headers || new Headers();
+  const subject = headers.get?.("subject") || headers.get?.("Subject") || "";
+  // Extract text body: find text/plain part in multipart, or use everything after blank line.
+  let text = "";
+  const boundary = (raw.match(/boundary="?([^"\r\n;]+)"?/i) || [])[1];
+  if (boundary) {
+    const parts = raw.split("--" + boundary);
+    for (const part of parts) {
+      if (/content-type:\s*text\/plain/i.test(part)) {
+        const idx = part.indexOf("\r\n\r\n");
+        text = idx >= 0 ? part.slice(idx + 4) : part;
+        break;
+      }
+    }
+  }
+  if (!text) {
+    const idx = raw.indexOf("\r\n\r\n");
+    text = idx >= 0 ? raw.slice(idx + 4) : raw;
+  }
+  // Clean up.
+  text = text.replace(/=\r?\n/g, "").trim().slice(0, 10000);
+
+  // Build a synthetic inbound payload and process it.
+  const syntheticPayload = {
+    type: "email.received",
+    data: { from, to, subject, text, email_id: `cf_${Date.now()}` }
+  };
+  // Reuse the webhook handler logic by calling handleInboundEmailWebhook with a fake request.
+  const body = JSON.stringify(syntheticPayload);
+  const fakeRequest = new Request("https://app.scaleflow2027.online/api/webhooks/inbound", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-inbound-signature": "" },
+    body
+  });
+  // Since we bypass signature (internal), call the core logic directly.
+  // Instead, just call processInboundAutoReply after a minimal inbound_emails insert.
+  try {
+    // Insert into inbound_emails
+    const { normalizeEmail } = await import("../http.js");
+    const { classifyInboundEmail } = await import("../inbound-email.js");
+    const { newId } = await import("../http.js");
+    const { addSuppression } = await import("../store.js");
+    const { stopSequencesForProspect } = await import("../follow-up-sequences.js");
+    const { recordAudit } = await import("../audit.js");
+    const parsed = { from: normalizeEmail(from), to: normalizeEmail(to), subject, text, providerEventId: `cf_${Date.now()}`, eventType: "reply" };
+    const summary = classifyInboundEmail(text);
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const id = newId("inb");
+    const matchAddress = normalizeEmail(from);
+    // Simple match: find prospect by email
+    let orgId = null, prospectId = null;
+    try {
+      const prospect = await db.prepare("SELECT id, organization_id FROM prospects WHERE lower(email) = ? LIMIT 1").bind(matchAddress).first();
+      if (prospect) { orgId = prospect.organization_id; prospectId = prospect.id; }
+    } catch { /* ignore */ }
+    await db.prepare(`INSERT INTO inbound_emails (id, provider_event_id, organization_id, prospect_id, from_email, to_email, subject, text_body, classification, event_type, received_at, raw_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(id, parsed.providerEventId, orgId, prospectId, from, to, subject, text, summary.classification, "reply", nowIso, JSON.stringify({ source: "cloudflare_email_routing" }).slice(0, 4000)).run();
+    // Forward a copy to owner (best effort, never blocks auto-reply).
+    try {
+      if (typeof message?.forward === "function") {
+        await message.forward("mcali.fastfood1@gmail.com");
+      } else {
+        // Fallback: send via TurboSMTP from support@ to owner.
+        try {
+          const { chooseProvider, sendViaProvider } = await import("../email-providers/index.js");
+          const provider = chooseProvider(env, { messageType: "transactional" });
+          if (provider) {
+            await sendViaProvider(env, provider.id, {
+              from: env.SERVERSMTP_FROM || env.EMAIL_FROM || "support@scaleflow2027.online",
+              to: "mcali.fastfood1@gmail.com",
+              subject: `[FWD] ${subject || "(no subject)"}`,
+              text: `Forwarded from ${from}\n\n${text || ""}`
+            });
+          }
+        } catch { /* best effort */ }
+      }
+    } catch (fwdErr) {
+      console.error("email_forward_error", fwdErr?.message);
+    }
+
+    // Build headers object from message.headers for auto-responder detection.
+    const headerObj = {};
+    try {
+      if (message?.headers && typeof message.headers.forEach === "function") {
+        message.headers.forEach((v, k) => { headerObj[k] = v; });
+      } else if (message?.headers && typeof message.headers.entries === "function") {
+        for (const [k, v] of message.headers.entries()) headerObj[k] = v;
+      }
+    } catch { /* ignore */ }
+    // Auto-reply
+    const { processInboundAutoReply } = await import("../inbound-auto-reply.js");
+    await processInboundAutoReply(env, db, {
+      fromEmail: from, toEmail: to, subject, text, intent: summary.classification,
+      organizationId: orgId, prospectId, headers: headerObj
+    });
+  } catch (e) {
+    console.error("cloudflare_email_handler_error", e?.message);
+  }
 }
