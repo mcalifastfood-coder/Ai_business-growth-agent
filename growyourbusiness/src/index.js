@@ -1393,6 +1393,8 @@ function adminPage() {
 }
 
 let POLAR_CACHE = null;
+const CHECKOUT_STATUS_CACHE = new Map();
+const CHECKOUT_RATE = new Map();
 
 async function handleApi(request, env, url) {
   try {
@@ -1438,6 +1440,43 @@ async function handleApi(request, env, url) {
     let results = [];
     try { const r = await withSchema(env, () => env.DB.prepare("SELECT id,score,level,created_at FROM results ORDER BY created_at DESC LIMIT 100").all()); results = r.results||[]; } catch (e) { results = []; }
     return json({orders, results});
+  }
+
+  if (path === "/api/checkout-status" && method === "GET") {
+    const u = new URL(request.url);
+    const checkoutId = (u.searchParams.get("checkout_id") || "").trim();
+    if (!checkoutId) return json({error:"checkout_id_required"},400);
+    const ip = request.headers.get("cf-connecting-ip") || request.headers.get("x-forwarded-for") || "unknown";
+    const now = Date.now();
+    const rl = CHECKOUT_RATE.get(ip);
+    if (!rl || now - rl.start > 60000) { CHECKOUT_RATE.set(ip, {start: now, count: 1}); }
+    else { rl.count += 1; if (rl.count > 5) return json({error:"rate_limited"},429); }
+    const cached = CHECKOUT_STATUS_CACHE.get(checkoutId);
+    if (cached && now - cached.at < 30000) return json(cached.payload);
+    const token = env.POLAR_API_KEY;
+    if (!token) return json({error:"polar_not_configured"},503);
+    let resp, data;
+    try {
+      resp = await fetch("https://api.polar.sh/v1/checkouts/" + encodeURIComponent(checkoutId), { headers: { "Authorization": "Bearer " + token } });
+      data = await resp.json();
+    } catch (e) { return json({error:"polar_error"},502); }
+    if (!resp.ok) {
+      if (resp.status === 404) return json({error:"not_found"},404);
+      return json({error:"polar_error"},502);
+    }
+    const status = String(data.status || "");
+    const paid = status === "succeeded" || status === "confirmed" || status === "paid";
+    const payload = {
+      checkout_id: data.id,
+      status,
+      amount: data.amount,
+      currency: data.currency,
+      product_name: (data.product && data.product.name) ? data.product.name : null,
+      paid,
+      created_at: data.created_at
+    };
+    CHECKOUT_STATUS_CACHE.set(checkoutId, {at: now, payload});
+    return json(payload);
   }
 
   if (path === "/api/admin/polar" && method === "GET") {
