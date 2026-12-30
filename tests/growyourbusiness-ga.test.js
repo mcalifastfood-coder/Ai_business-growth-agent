@@ -23,3 +23,14 @@ test("growyourbusiness pages send GA4 events for CTAs, quiz, result, buy, outbou
   assert.match(source, /outbound_click/);
   assert.match(source, /lead_submit/);
 });
+
+test("growyourbusiness shipped tracking script parses without SyntaxError", async () => {
+  const mod = await import(new URL("../growyourbusiness/src/index.js", import.meta.url));
+  const res = await mod.default.fetch(new Request("https://growyourbusiness.store/"), {});
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  const tracker = scripts.find((s) => s.includes("cta_click"));
+  assert.ok(tracker, "tracker script found");
+  assert.doesNotThrow(() => new Function(tracker));
+});

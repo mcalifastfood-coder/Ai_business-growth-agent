@@ -528,7 +528,7 @@ ${head}<link rel="preconnect" href="https://fonts.googleapis.com">
     var href = t.getAttribute('href') || t.getAttribute('data-href') || '';
     var text = buttonText(t);
     var section = sectionOf(t);
-    if (href && /^https?:\/\//i.test(href) && href.indexOf(window.location.origin) !== 0) {
+    if (href && (href.indexOf('http://') === 0 || href.indexOf('https://') === 0) && href.indexOf(window.location.origin) !== 0) {
       send('outbound_click', { page_path: pagePath(), button_text: text, section: section, link_url: href });
     }
     var lower = (href + ' ' + text).toLowerCase();
