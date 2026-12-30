@@ -1,6 +1,7 @@
 import ASSETS from "./assets.js";
 import { CSS_R3 } from "./redesign.js";
 import { CSS_TEXTURES } from "./textures.js";
+import { OG_PNG_B64 } from "./og.js";
 
 const ICON = {
   check: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -30,6 +31,17 @@ function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", ...headers } });
 }
 function uid() { return crypto.randomUUID(); }
+function escapeHtml(s) { return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+function nicheLabel(slug) {
+  const map = {
+    "local-service-businesses": "Local service businesses",
+    "dental-and-medical-clinics": "Dental and medical clinics",
+    "contractors-and-trades": "Contractors and trades",
+    "marketing-agencies": "Marketing agencies",
+    "saas-startups": "SaaS startups"
+  };
+  return map[slug] || slug;
+}
 function now() { return new Date().toISOString(); }
 
 function asset(name) {
@@ -374,18 +386,32 @@ function levelFor(score) {
   return { key: "scaling", label: "Scaling", desc: "You operate like a growth engine. Optimize attribution and alignment to scale further." };
 }
 
-function pageShell(title, body, head = "", bodyClass = "") {
+function ogImage() {
+  const bin = atob(OG_PNG_B64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Response(bytes, { headers: { "content-type": "image/png", "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
+}
+
+function favicon() {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#2B4BFF"/><stop offset="55%" stop-color="#C8F53C"/><stop offset="100%" stop-color="#FF7A59"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#g)"/><path d="M18 34l8 8L46 22" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
+  return new Response(svg, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
+}
+
+function pageShell(title, body, head = "", bodyClass = "", desc = null, titleSuffix = " — Business Growth Check") {
+  const metaDesc = desc || "Business Growth Check: 7 questions to score your growth readiness.";
   return `<!doctype html><html lang="en"><head><script>document.documentElement.classList.add('js');</script>
-<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PG2P9CNC"></script>
-<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}</script>
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-4Y3SHJNMMT"></script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-4Y3SHJNMMT');</script>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#FFF3E8">
-<title>${title} — Business Growth Check</title>
-<meta name="description" content="Business Growth Check: 7 questions to score your growth readiness.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="any">
+<title>${title}${titleSuffix}</title>
+<meta name="description" content="${metaDesc}">
 ${head}<link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Inter:wght@400..700&display=swap" rel="stylesheet">
-<style>${CSS}${CSS_R3}${CSS_TEXTURES}</style></head><body class="${bodyClass}"><noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-PG2P9CNC" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript><div class="wrap">${body}</div>
+<style>${CSS}${CSS_R3}${CSS_TEXTURES}</style></head><body class="${bodyClass}"><div class="wrap">${body}</div>
 <script>
 (function(){
   var rm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -488,19 +514,369 @@ ${head}<link rel="preconnect" href="https://fonts.googleapis.com">
     });
   }
 })();
+</script>
+<script>
+(function(){
+  function gtag(){ if (typeof window.gtag === 'function') window.gtag.apply(null, arguments); }
+  function pagePath(){ return window.location.pathname + window.location.search; }
+  function sectionOf(el){ var n = el; while (n && n !== document.body) { if (n.getAttribute && n.getAttribute('data-section')) return n.getAttribute('data-section'); if (n.id) return n.id; n = n.parentElement; } return ''; }
+  function buttonText(el){ return (el.innerText || el.textContent || el.getAttribute('aria-label') || '').trim().slice(0,100); }
+  function send(name, params){ try { gtag('event', name, params || {}); } catch (e) {} }
+  document.addEventListener('click', function(e){
+    var t = e.target && e.target.closest ? e.target.closest('a,button') : null;
+    if (!t) return;
+    var href = t.getAttribute('href') || t.getAttribute('data-href') || '';
+    var text = buttonText(t);
+    var section = sectionOf(t);
+    if (href && /^https?:\/\//i.test(href) && href.indexOf(window.location.origin) !== 0) {
+      send('outbound_click', { page_path: pagePath(), button_text: text, section: section, link_url: href });
+    }
+    var lower = (href + ' ' + text).toLowerCase();
+    if (/polar|checkout|buy/.test(lower) || href.indexOf('/plan') === 0) {
+      if (/polar|checkout/.test(lower)) send('checkout_click', { page_path: pagePath(), button_text: text, section: section, link_url: href, product: 'growth-check-49' });
+      send('buy_click', { page_path: pagePath(), button_text: text, section: section, link_url: href, product: 'growth-check-49' });
+    }
+    var isCta = t.hasAttribute('data-cta') || /start|check|plan|\$49|roadmap|templates|result|quiz|free|send|copy/i.test(lower);
+    if (isCta) {
+      send('cta_click', { page_path: pagePath(), button_text: text, section: section, link_url: href });
+    }
+  }, true);
+  document.addEventListener('submit', function(e){
+    var form = e.target;
+    if (!form) return;
+    var id = form.id || form.getAttribute('name') || '';
+    send('form_submit', { page_path: pagePath(), form_id: id });
+    if (form.querySelector && form.querySelector('input[type="email"]')) {
+      send('lead_submit', { page_path: pagePath(), form_id: id });
+    }
+  }, true);
+})();
 </script></body></html>`;
 }
 
 function nav() {
-  return `<nav class="nav"><a class="wordmark" href="/">Business Growth <span>Check</span></a><div class="navlinks"><a class="nav-opt" href="/#how">How it works</a><a class="nav-opt" href="/#result">Result</a><a class="nav-opt" href="/#faq">FAQ</a><a href="/plan">Plan</a><a href="/test" class="nav-cta">Start free</a></div></nav>`;
+  return `<nav class="nav"><a class="wordmark" href="/">Business Growth <span>Check</span></a><div class="navlinks"><a class="nav-opt" href="/#how">How it works</a><a class="nav-opt" href="/#result">Result</a><a class="nav-opt" href="/#faq">FAQ</a><a href="/guides">Guides</a><a href="/plan">Plan</a><a href="/test" class="nav-cta">Start free</a></div></nav>`;
 }
 
 function footer() {
-  return `<footer class="footer"><div class="cols"><div><div class="wordmark">Business Growth <span>Check</span></div><p>Score your growth readiness in one minute.</p></div><div><h3>Pages</h3><p class="links"><a href="/">Home</a><br><a href="/test">7-question check</a><br><a href="/plan">$49 plan</a><br><a href="/admin">Admin</a></p></div><div><h3>Contact</h3><p><a href="mailto:support@growyourbusiness.store">support@growyourbusiness.store</a></p><p style="font-size:12.5px;color:var(--muted)">© 2026 Business Growth Check</p></div></div></footer>`;
+  return `<footer class="footer"><div class="cols"><div><div class="wordmark">Business Growth <span>Check</span></div><p>Score your growth readiness in one minute.</p></div><div><h3>Pages</h3><p class="links"><a href="/">Home</a><br><a href="/guides">Guides</a><br><a href="/guides/how-to-grow-a-small-business">How to grow a small business</a><br><a href="/guides/how-to-get-more-google-reviews-for-small-business">Google reviews</a><br><a href="/guides/how-to-get-more-customers-for-small-business">More customers</a><br><a href="/guides/missed-calls-after-hours">Missed calls</a><br><a href="/guides">All guides</a><br><a href="/blog">Resources</a><br><a href="/for/local-service-businesses">Local services</a><br><a href="/for/dental-and-medical-clinics">Clinics</a><br><a href="/for/contractors-and-trades">Trades</a><br><a href="/for/marketing-agencies">Agencies</a><br><a href="/for/saas-startups">SaaS</a><br><a href="/test">7-question check</a><br><a href="/plan">$49 plan</a></p></div><a href="/test">7-question check</a><br><a href="/plan">$49 plan</a></p></div><div><h3>Contact</h3><p><a href="mailto:support@growyourbusiness.store">support@growyourbusiness.store</a></p><p style="font-size:12.5px;color:var(--muted)">© 2026 Business Growth Check</p></div></div></footer>`;
+}
+
+function guidePage(g) {
+  const origin = "https://growyourbusiness.store";
+  const url = origin + g.slug;
+  const sectionsHtml = g.sections.map(s => `<section class="guide-sec"><h2>${s.h2}</h2>${s.body}</section>`).join("");
+  const tableHtml = g.table ? `<div class="guide-table"><h3>${g.table.caption}</h3><table><thead><tr>${g.table.headers.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${g.table.rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : "";
+  const checklistHtml = g.checklist ? `<div class="guide-checklist"><h2>${g.checklist.title}</h2><ul>${g.checklist.items.map(i=>`<li>${i}</li>`).join("")}</ul></div>` : "";
+  const linksHtml = g.internalLinks.map(l=>`<a href="${l.href}">${l.text}</a>`).join(" · ");
+  const jsonLd = `<script type="application/ld+json">${JSON.stringify({
+    "@context":"https://schema.org",
+    "@type":"Article",
+    "headline": g.h1,
+    "description": g.metaDescription,
+    "author": {"@type":"Organization","name":"Business Growth Check team"},
+    "publisher": {"@type":"Organization","name":"Business Growth Check"},
+    "mainEntityOfPage": {"@type":"WebPage","@id": url},
+    "datePublished": "2026-12-28",
+    "dateModified": "2026-12-28"
+  })}</script>
+  <script type="application/ld+json">${JSON.stringify({
+    "@context":"https://schema.org",
+    "@type":"BreadcrumbList",
+    "itemListElement":[
+      {"@type":"ListItem","position":1,"name":"Home","item":"https://growyourbusiness.store/"},
+      {"@type":"ListItem","position":2,"name":"Guides","item":"https://growyourbusiness.store/guides"},
+      {"@type":"ListItem","position":3,"name":g.h1,"item":url}
+    ]
+  })}</script>`;
+  const head = `
+    <meta name="description" content="${g.metaDescription}">
+    <link rel="canonical" href="${url}">
+    <meta property="og:type" content="article">
+    <meta property="og:title" content="${g.h1} — Business Growth Check">
+    <meta property="og:description" content="${g.metaDescription}">
+    <meta property="og:url" content="${url}">
+    <meta property="og:image" content="https://growyourbusiness.store/assets/hero.webp">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="${g.h1} — Business Growth Check">
+    <meta name="twitter:description" content="${g.metaDescription}">
+    <style>.guide-answer{background:#EEF1FF;border:1.5px solid #D7DEFF;border-radius:18px;padding:16px 18px;margin:18px 0;font-size:16px;color:#141A2E}.guide-sec{margin:28px 0}.guide-sec h2{margin-top:8px}.guide-table table{width:100%;border-collapse:collapse;margin:12px 0}.guide-table th,.guide-table td{padding:10px 8px;border-bottom:1px solid #F1E6DA;text-align:left}.guide-table th{color:#5B6478;font-weight:600}.guide-checklist ul{list-style:none;padding:0;margin:12px 0;display:flex;flex-direction:column;gap:8px}.guide-checklist li{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:13px;background:#FFF8F2;border:1px solid #F1E4D7}.guide-checklist li::before{content:"✓";flex:0 0 20px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800;background:#141A2E;color:#C8F53C}.guide-links{margin:24px 0;padding:14px;border-radius:16px;background:#FFF8F2;border:1px solid #F1E4D7}</style>
+    ${jsonLd}`;
+  const body = `
+    ${nav()}
+    <article class="guide">
+      <header class="page-head">
+        <span class="eyebrow">Guide</span>
+        <h1>${g.h1}</h1>
+        <p class="muted">By Business Growth Check team</p>
+      </header>
+      <div class="guide-answer"><strong>Short answer:</strong> ${g.directAnswer}</div>
+      ${g.intro ? `<p class="lead">${g.intro}</p>` : ""}
+      ${sectionsHtml}
+      ${g.extra || ""}
+      ${tableHtml}
+      ${checklistHtml}
+      <div class="guide-links"><p>Read next: ${linksHtml}</p></div>
+      <div class="cta-band"><div class="cta-copy"><h2>Take the free 7-question check</h2><p>${g.cta}</p><div class="cta-actions"><a class="btn" href="/test">Start free check${ICON.arrow}</a><a class="btn secondary" href="/plan">See the $49 plan</a></div></div></div>
+      <p class="muted" style="margin-top:24px">Author: Business Growth Check team</p>
+    </article>
+    ${footer()}`;
+  return pageShell(g.title, body, head, "", g.metaDescription, "");
+}
+
+function guideGrow() {
+  return guidePage({
+    slug: "/guides/how-to-grow-a-small-business",
+    title: "How to Grow a Small Business: Practical Steps",
+    metaDescription: "Grow a small business with a clear ideal customer, steady leads, fast follow-up, better pricing and repeat sales. Free 7-question check.",
+    h1: "How to Grow a Small Business",
+    directAnswer: "Growth comes from five habits: know your best customer, get steady leads, follow up fast, price with care, and bring customers back. Start with a free 7-question check to find your weakest habit.",
+    intro: "This guide is for owners of small shops, salons, trades, and offices. It uses plain words. No jargon, no fake case studies. There are only three ways to grow: more customers, a bigger average sale, or more purchases per customer. Work through the steps in order, or jump to the part you need.",
+    extra: `<section class="guide-sec"><h3>Common mistakes to avoid</h3><p>Many owners try to grow by doing more of everything. That usually leads to burnout, not growth. Focus on one customer type, one lead channel, and one weekly review. Another common mistake is copying a competitor's tactics without knowing why they work. Your customers, area, and skills differ. Test small changes and keep what works for you.</p><p>Do not ignore retention while chasing new customers. A steady base of repeat customers makes every new lead more valuable. Finally, avoid spending on ads before your follow-up is reliable. Traffic without follow-up wastes money.</p></section><section class="guide-sec"><h3>How to review progress each month</h3><p>At the end of each month, compare leads, customers, and revenue to the previous month. Note one thing that worked and one thing that did not. Change only one thing for the next month. Over a year, these small changes compound into steady growth.</p></section><section class="guide-sec"><h3>A simple weekly routine</h3><p>Block 30 minutes each week to review leads, customers, and revenue. Update your one-sentence ideal customer if you learned something new. Send one follow-up to a quiet lead. Ask one happy customer for a review. These small actions, repeated, build a growth habit that does not depend on motivation.</p><p>Write the routine on a single card and keep it visible. When you feel stuck, return to the routine instead of searching for a new tactic. Consistency is the real secret behind most small business growth.</p></section><section class="guide-sec"><h3>A 90-day growth plan</h3><p>Month one: define your ideal customer and write it down. Set up one lead channel and run it weekly. Month two: improve your follow-up speed and add a simple tracking sheet. Ask your last five happy customers for reviews. Month three: review the numbers, drop what did not work, and double down on what did. By the end of 90 days you will have a simple system you can repeat and improve.</p><p>Do not change everything at once. One change per month is enough to learn what works. Write your plan on one page and revisit it at the end of each month.</p></section><section class="guide-sec"><h3>Common mistakes to avoid</h3><p>Trying to grow by working more hours usually leads to burnout. Growth comes from better systems, not more effort. Another mistake is copying a competitor without understanding why it works. Your customers and area are different.</p><p>Do not ignore retention while chasing new customers. A steady base of repeat customers makes every new lead more valuable. Finally, avoid spending on ads before your follow-up is reliable. Traffic without follow-up wastes money.</p></section><section class="guide-sec"><h3>Pricing and repeat business</h3><p>Price is one of the strongest growth levers. Review your true cost, including your own time, and test a modest rise for new customers. Bring customers back with timely reminders, a maintenance plan, or a complementary offer. Selling to an existing customer usually costs less than finding a new one.</p><p>Document one task you do and hand it off. If everything depends on you, the business cannot grow past your hours.</p></section>`,
+    sections: [
+      { h2: "What does growing a small business really mean?", body: "<p>Growth is not more work for the same money. Growth is a steady rise in paying customers and profit, without you working every hour. Most small businesses already have a good product. What they lack is a simple system for finding people, talking to them, and keeping them.</p><p>There are only three ways to grow: more customers, a bigger average sale, or more purchases per customer. A 10 percent gain in all three adds about a third to revenue. None of these needs a big budget or a marketing team. A good system has five parts: a clear picture of your best customer, one or two steady ways to reach them, a fast follow-up habit, fair pricing, and a weekly check on what worked.</p>" },
+      { h2: "Who is your best customer?", body: "<p>Before you spend money on ads or posts, write one sentence that describes the customer who already buys from you and is happy. Include what they need, where they live, and why they chose you. This is your ideal customer.</p><p>Use that sentence in your next post, your next email, and your next conversation. When you know who you want, your message gets shorter and clearer, and the right people reply.</p>" },
+      { h2: "How do you get a steady flow of leads?", body: "<p>Pick one or two channels you can run every week for three months. Options: ask current customers for referrals, post helpful tips on one social platform, partner with a nearby business, or improve your Google Business Profile. Do not try all of them at once.</p><p>Put the chosen channel on your calendar as a recurring task. Consistency beats intensity. A small action every week for a quarter beats a big push that stops after two weeks.</p>" },
+      { h2: "How fast should you follow up?", body: "<p>Reply to every new lead the same day, even with a short message. Speed is one of the strongest signals of care. A lead who waits three days often buys from someone else, even if your price is better.</p><p>Set a simple rule: no new lead waits more than one business day. Keep a short template ready so you can reply in two minutes.</p>" },
+      { h2: "How do you turn leads into customers?", body: "<p>Ask what the person needs before you pitch. Listen, then offer the smallest useful next step: a quote, a short call, or a visit. Remove friction: clear prices, easy booking, and a clear answer to the question they asked. A prospect should know what you do, what they get, why choose you, and what it costs, in under a minute.</p><p>Review your price at least once a year. Many owners set prices at the start and never revisit them. A small rise for new customers flows almost straight to profit. After the sale, ask for feedback and a review. Happy customers are your best channel for the next customer.</p>" },
+      { h2: "How do you know if growth is working?", body: "<p>Track five numbers each week: new leads, new customers, revenue, profit, and cash. Write them in one place. If leads rise but customers do not, your follow-up or offer needs work. If customers rise but revenue does not, your pricing needs work. If revenue rises but profit does not, your costs need work.</p><p>Review the numbers every Friday for ten minutes. Growth uses cash, so keep a simple cash view if you are growing fast. Small, regular reviews beat big quarterly plans that no one reads.</p>" },
+      { h2: "What should you fix first?", body: "<p>Fix the weakest part of your system, not the part you like least. If you get few leads, fix lead flow. If you get leads but few sales, fix follow-up or pricing. If you sell but cannot tell what worked, fix tracking. If everything depends on you, document one task and hand it off.</p><p>Take the free 7-question check to score your readiness and see your three weakest spots and your first fix.</p>" }
+    ],
+    table: { caption: "Growth checklist", headers: ["Area", "Action this week"], rows: [
+      ["Customer", "Write your one-sentence ideal customer"],
+      ["Leads", "Run one lead channel on a fixed day"],
+      ["Follow-up", "Reply to every new lead the same day"],
+      ["Sales", "Offer the smallest useful next step"],
+      ["Tracking", "Record leads, customers, revenue weekly"]
+    ]},
+    internalLinks: [
+      { href: "/test", text: "Take the free 7-question check" },
+      { href: "/plan", text: "See the $49 plan" },
+      { href: "/guides/how-to-get-more-customers-for-small-business", text: "How to get more customers for a small business" },
+      { href: "/guides/how-to-get-more-google-reviews-for-small-business", text: "How to get more Google reviews" }
+    ],
+    cta: "Score your growth readiness in one minute. Seven questions. No account needed."
+  });
+}
+
+function guideReviews() {
+  return guidePage({
+    slug: "/guides/how-to-get-more-google-reviews-for-small-business",
+    title: "How to Get More Google Reviews for Small Business",
+    metaDescription: "Ask every customer, send a direct Google review link, and reply to every review. Honest, policy-safe steps for small businesses.",
+    h1: "How to Get More Google Reviews for Small Business",
+    directAnswer: "Ask every customer at the right moment, send a direct Google review link or QR code, and reply to every review. Do not offer payment, discounts or gifts in exchange.",
+    intro: "Reviews help people choose you. They also help your Google Business Profile show up in local search. This guide covers honest, policy-safe ways to ask for reviews and to handle the ones you get.",
+    extra: `<section class="guide-sec"><h3>Mistakes that hurt your review profile</h3><p>Asking every customer at once can look unnatural and trigger platform filters. Spread requests over time. Another mistake is arguing with a negative review in public. It rarely helps and can make you look defensive. Reply once, calmly, and move on.</p><p>Do not copy and paste the same request to everyone without a personal touch. A short personal line increases the chance of a reply. Also avoid asking for a specific star rating. Ask for an honest review instead.</p></section><section class="guide-sec"><h3>Building a review habit</h3><p>Set a monthly goal for new reviews, such as two or three. Track it alongside your other growth numbers. Celebrate when you reach it. Over time, a steady review flow becomes part of normal business, not a special campaign.</p></section><section class="guide-sec"><h3>What to do with the reviews you receive</h3><p>Read each review and note one thing you can improve. Share good reviews with your team. Use a short quote, with permission, on your website or social page. Reviews are not only for prospects; they are feedback for you.</p><p>If a review mentions a specific person or service, thank them by name in your reply. Personal replies show that a real person runs the business. Over time, this builds a reputation that is hard for competitors to copy.</p></section><section class="guide-sec"><h3>A 90-day review plan</h3><p>Month one: create your short review link and test it. Add it to your follow-up message. Ask your last five happy customers. Month two: build the ask into your closing step. Track requests and reviews weekly. Month three: review your rating and feedback. Improve one thing customers mention. By the end of 90 days, reviews become a normal part of your process, not a one-time push.</p><p>Keep the plan simple and repeatable. A steady flow of honest reviews beats a sudden burst followed by silence.</p></section><section class="guide-sec"><h3>Common mistakes to avoid</h3><p>Buying reviews or offering payment breaks platform rules and can get reviews removed. Another mistake is asking only your happiest customers and ignoring everyone else. Ask all customers fairly. Do not reply to negative reviews with anger or excuses. A calm, helpful reply shows character.</p><p>Finally, do not let your review profile go stale. A steady flow of recent reviews matters more than a large number of old ones.</p></section><section class="guide-sec"><h3>Google rules to follow</h3><p>Google allows you to ask for reviews and gives you a link and a QR code. Google does not allow incentives of any kind, including discounts, freebies, cash, or prize draws. Do not ask only happy customers. Do not set staff review quotas or ask customers to name staff. Do not review your own business or pay for reviews. Breaking these rules can get reviews removed or your profile restricted.</p></section><section class="guide-sec"><h3>How many reviews do you need?</h3><p>There is no magic number. Google says more reviews and positive ratings can help your local ranking, but reviews are only one factor. Many customers look for a recent flow of reviews, not just a large total. Compare your count and pace with the businesses you compete with on Google Maps, then set a steady monthly goal.</p></section>`,
+    sections: [
+      { h2: "Why do Google reviews matter for a small business?", body: "<p>People read reviews before they call, visit, or buy. A steady flow of recent, honest reviews builds trust. It also helps your Google Business Profile show up in local search. Google says more reviews and positive ratings can help your local ranking, but reviews are only one factor alongside relevance and distance.</p><p>Recent reviews matter as much as the total. A business with many old reviews and none this year looks stale. Aim for a steady flow of new reviews each month, earned the right way. Compare your count and pace with the businesses you compete with on Google Maps.</p>" },
+      { h2: "When should you ask for a review?", body: "<p>Ask right after a good experience, while the customer is still pleased. Good moments: after a successful job, after a compliment, after a repeat purchase, or after you solved a problem. Do not ask when the customer is stressed or waiting.</p><p>If you wait a week, the moment passes and the request feels random. Build the ask into your closing step.</p>" },
+      { h2: "How do you ask for a review without being pushy?", body: "<p>Keep it short and personal. Say you are glad they are happy, then ask if they would share their experience on Google. Give them the link. Make clear that a few words are enough.</p><p>Example: \"Thank you for choosing us. If you have a minute, a Google review helps other people find us. Here is the link. A sentence or two is perfect.\"</p>" },
+      { h2: "How do you make leaving a review easy?", body: "<p>Get your direct Google review link from your Business Profile: open Read reviews, then Get more reviews. The link opens the review form in one tap. You can also make a QR code and print it on receipts, cards, or a counter sign.</p><p>Test the link on your own phone before you share it. If it takes more than a few seconds, fix it. A QR code supports your request; it does not replace it. Point to it when you ask.</p>" },
+      { h2: "What should you say in the review request?", body: "<p>Ask for an honest review of their experience, not a specific star rating or specific words. Do not script the review. Real reviews in the customer's own words are more trusted and more useful.</p><p>Ask every customer the same way. Google does not allow asking only happy customers or offering discounts, gifts, cash, or prize draws in exchange. Staff should not have review quotas or be asked to get named in reviews. Breaking these rules can get reviews removed.</p>" },
+      { h2: "How do you handle negative reviews?", body: "<p>Reply calmly and publicly. Thank the person, acknowledge the issue, and offer to fix it offline. Do not argue. A thoughtful reply to a bad review often helps more than the review hurts. Most businesses do not reply at all, so a calm reply stands out.</p><p>If the review is false or spam, report it through Google's tools. Ask Google to remove reviews that break its rules. Otherwise, focus on earning the next good one and learning from the feedback.</p>" },
+      { h2: "How do you keep reviews coming in?", body: "<p>Make review requests part of your routine, not a campaign. Decide who asks and when, such as at sign-off or with the invoice. Ask after every job. Track requests and reviews each month. If the rate is low, simplify the link or change the timing.</p><p>Reply to every review in your own words. Canned replies put people off. A profile where every review has a thoughtful reply shows that reviews get read, which makes the next customer more willing to write one.</p>" }
+    ],
+    checklist: { title: "Review request checklist", items: [
+      "Create a short Google review link and test it on your phone",
+      "Add the link to your follow-up message and email signature",
+      "Ask after a good experience, within the same day",
+      "Keep the ask short and personal",
+      "Reply to every review, good or bad",
+      "Track requests and reviews each month"
+    ]},
+    internalLinks: [
+      { href: "/test", text: "Take the free 7-question check" },
+      { href: "/plan", text: "See the $49 plan" },
+      { href: "/guides/how-to-grow-a-small-business", text: "How to grow a small business" },
+      { href: "/guides/how-to-get-more-customers-for-small-business", text: "How to get more customers" }
+    ],
+    cta: "Find your growth gaps in one minute, then act on the first fix."
+  });
+}
+
+function guideCustomers() {
+  return guidePage({
+    slug: "/guides/how-to-get-more-customers-for-small-business",
+    title: "How to Get More Customers for a Small Business",
+    metaDescription: "Get more customers by winning back past buyers, plugging lead leaks, showing up on Google, and asking for referrals. Free check.",
+    h1: "How to Get More Customers for Small Business",
+    directAnswer: "Get more customers by winning back past buyers, plugging lead leaks, showing up on Google, and asking for referrals. Fix follow-up before you pay for ads.",
+    intro: "More customers rarely comes from one big idea. It comes from a few small, repeated actions, in the right order. Start with people who already know you.",
+    extra: `<section class="guide-sec"><h3>Channels that often work for small businesses</h3><p>Local search, referrals, and partnerships often outperform broad social media for small businesses. A complete Google Business Profile and a simple, clear website can bring steady calls. Referrals from happy customers are usually the cheapest and best leads.</p><p>Partnerships with nearby businesses that serve the same customer can be powerful. For example, a cleaner and a mover, or a salon and a boutique. Share referrals and build trust over time.</p></section><section class="guide-sec"><h3>Keeping your pipeline healthy</h3><p>Do not let leads sit. Review your open leads once a week and follow up. A short, friendly reminder often converts a lead that went quiet. Track which channel each lead came from so you can invest in what works.</p></section><section class="guide-sec"><h3>A simple offer test</h3><p>Try changing one thing in your offer and measure the result for two weeks. For example, add a clear price range, a guarantee, or a faster booking option. Keep the change if more people contact you. Revert it if nothing improves. Small tests beat big guesses.</p><p>Write down what you changed and the result. Over time you build a playbook of what works for your specific customers and area.</p></section><section class="guide-sec"><h3>A 90-day customer growth plan</h3><p>Month one: define your ideal customer and improve your Google Business Profile or main page. Month two: run one lead channel weekly and reply fast. Ask happy customers for reviews. Month three: review which channel brought paying customers. Drop weak channels and keep strong ones. By the end of 90 days you will have a simple, repeatable way to attract customers.</p><p>Keep the plan on one page. Adjust one thing at a time so you know what caused the change.</p></section><section class="guide-sec"><h3>Common mistakes to avoid</h3><p>Trying to be everywhere at once spreads your effort thin. Pick one or two channels and do them well. Another mistake is chasing vanity metrics like followers or likes instead of leads and customers. Focus on numbers that affect revenue.</p><p>Do not ignore existing customers while hunting for new ones. A simple follow-up after the sale often brings repeat business and referrals. Finally, avoid changing your offer too often. Give each change time to show results before you switch again.</p></section><section class="guide-sec"><h3>Turning first-time buyers into repeat customers</h3><p>After the sale, send a short thank-you message and ask if everything went well. Offer a small reason to return, such as a maintenance plan, a seasonal check, or a loyalty discount. Happy customers who return cost far less than new ones.</p><p>Ask for referrals at the right moment, when the customer is pleased. Make it easy by giving them a link or a card. A simple referral thank-you builds goodwill and brings warm leads.</p></section><section class="guide-sec"><h3>Win back past customers first</h3><p>Go through last year's bookings or invoices and contact those who have not been back. A short, personal message works better than a newsletter. Ask if they still need help and offer a small reason to return.</p><p>Also contact people who asked for a price and went quiet. Some picked someone else, but others got busy and will be glad you asked.</p></section><section class="guide-sec"><h3>Plug lead leaks before buying ads</h3><p>Check the last three months of inquiries and quotes. Unanswered or slow replies are your fastest source of new customers and cost nothing to fix. Make sure your phone gets answered and your forms reach you.</p><p>Only pay for ads after the basics work and you can tell which calls came from where. Ask every new customer how they found you and write it down.</p></section>`,
+    sections: [
+      { h2: "Who are you trying to reach?", body: "<p>Define your ideal customer in one sentence. Include need, location, and why they would choose you. Every message you write after this gets shorter and clearer.</p><p>Start with people who already bought from you. Go through last year's bookings or invoices and contact those who have not been back. A short, personal message works better than a newsletter. If you try to serve everyone, your message fits no one. A narrow focus feels risky but usually brings more customers, not fewer.</p>" },
+      { h2: "Where do your customers already look?", body: "<p>Find the one or two places your ideal customer already searches or spends time: Google search, Google Maps, a local Facebook group, Instagram, or a trade directory. Show up there well instead of everywhere poorly.</p><p>Claim and complete your Google Business Profile if you serve a local area. It is free and often the first thing people see. Check your hours, category, photos, and phone number. Ask for reviews and reply to them. Do this before you pay for ads.</p>" },
+      { h2: "What is your simplest offer?", body: "<p>Make your offer easy to understand in one line: what you do, for whom, and the result. Avoid long lists of services. People buy clarity.</p><p>Your website must answer three questions on a phone screen: do you do this, are you near me, and how do I get it. Give each service its own page with a photo, a price or range, and a button that calls you. Give one clear next step: call, book, or request a quote.</p>" },
+      { h2: "How do you turn interest into a sale?", body: "<p>Reply fast, ask what they need, and propose the smallest useful next step. A short call or a quick visit often beats a long proposal. Plug lead leaks first: check the last three months of inquiries and quotes. Unanswered or slow replies are your fastest source of new customers.</p><p>Follow up once or twice if they go quiet. Many people need a reminder, not a new pitch. Ask every new customer how they found you and write it down.</p>" },
+      { h2: "How do you get customers to come back?", body: "<p>After the sale, follow up to check they are happy. Ask for feedback. Offer a reason to return: a maintenance plan, a seasonal check, or a referral thank-you. Ask for referrals at a good moment, when the customer is pleased.</p><p>Keeping a customer costs less than finding a new one. A small gesture after the sale often earns repeat business. Referrals are often the top source of new customers for small businesses.</p>" },
+      { h2: "How do you measure customer growth?", body: "<p>Track new leads, new customers, and revenue each week. Note where each new customer came from. Over time, the channels that bring paying customers become clear.</p><p>Drop channels that bring attention but not customers. Keep the ones that bring both.</p>" },
+      { h2: "What is the first thing to do this week?", body: "<p>Win back past customers first, then plug lead leaks, then improve your Google Business Profile and website. Ask happy customers for reviews and referrals. Pay for ads only after the basics work.</p><p>Take the free 7-question check to see where your growth process is weakest.</p>" }
+    ],
+    table: { caption: "Customer growth checklist", headers: ["Step", "Action"], rows: [
+      ["1", "Write your one-sentence ideal customer"],
+      ["2", "Show up well in one or two channels"],
+      ["3", "Make your offer clear in one line"],
+      ["4", "Reply to every lead the same day"],
+      ["5", "Follow up after the sale"],
+      ["6", "Track leads, customers, and revenue weekly"]
+    ]},
+    internalLinks: [
+      { href: "/test", text: "Take the free 7-question check" },
+      { href: "/plan", text: "See the $49 plan" },
+      { href: "/guides/how-to-grow-a-small-business", text: "How to grow a small business" },
+      { href: "/guides/how-to-get-more-google-reviews-for-small-business", text: "How to get more Google reviews" }
+    ],
+    cta: "Score your growth readiness and find your first fix in one minute."
+  });
+}
+
+function guideCalls() {
+  return guidePage({
+    slug: "/guides/missed-calls-after-hours",
+    title: "How to Stop Missing Customer Calls After Hours",
+    metaDescription: "Capture every call with a clear after-hours plan, a specific voicemail, and a callback rule. Simple steps for small businesses.",
+    h1: "How to Stop Missing Customer Calls After Hours",
+    directAnswer: "Capture every call with a clear after-hours plan, a specific voicemail, and a callback rule. Track missed calls weekly and fix the biggest gap.",
+    intro: "Many small businesses lose customers not from bad service, but from unanswered calls. Calls are usually missed for five ordinary reasons: you are on a job, with a customer, on another call, closed, or the call is routed wrong. This guide covers simple, low-cost ways to handle calls after hours and on busy days.",
+    extra: `<section class="guide-sec"><h3>Low-cost tools worth trying first</h3><p>Start with a better voicemail and a short callback form. These cost little and fix most gaps. If calls are frequent and urgent, consider a text-back service or an answering service that takes messages and forwards them.</p><p>Test each option for a month before deciding. Measure missed calls before and after. Keep only what reduces missed calls at a cost you can afford.</p></section><section class="guide-sec"><h3>Handling busy periods during the day</h3><p>Missed calls are not only an after-hours problem. Lunch breaks and peak hours also cause losses. Consider call forwarding to a second phone or a short-term answering service during known busy windows. Even a clear voicemail that promises a callback within an hour helps.</p></section><section class="guide-sec"><h3>Measuring the impact</h3><p>Track missed calls and new customers from calls each week. If missed calls drop and new customers rise, your plan works. If not, adjust the voicemail, the callback time, or the tool you use. Small changes, measured weekly, lead to a reliable system.</p><p>Share the numbers with your team. When everyone sees the link between answering calls and new customers, the habit sticks.</p></section><section class="guide-sec"><h3>A 90-day call plan</h3><p>Week one: rewrite your voicemail and add a callback form. Week two: set a rule to return every message the next business day. Month one: check missed calls each morning and note patterns. Month two: add coverage for busy windows if needed. Month three: review the count and the new customers from calls. By the end of 90 days, you will have a simple system that captures most opportunities.</p><p>Keep the plan visible and review it monthly. Small, steady improvements protect revenue you already earned.</p></section><section class="guide-sec"><h3>Common mistakes to avoid</h3><p>Leaving a generic voicemail that says only your name wastes the opportunity. Tell callers when you will call back and what to do. Another mistake is promising a callback and not doing it. Reliability matters more than speed.</p><p>Do not ignore busy periods during the day. Missed calls at lunch or peak hours also cost customers. Finally, do not buy an expensive tool before you have fixed your voicemail and callback habit. Start simple and upgrade only if needed.</p></section><section class="guide-sec"><h3>Find your missed-call pattern first</h3><p>Pull two to four weeks of your call log before you buy anything. Note the date and time, whether the caller left a voicemail or text, whether anyone called back, and how long it took. Most missed calls cluster at predictable times, such as early mornings, lunch, or after hours.</p><p>Fix the cheapest gaps first. A specific voicemail, a callback rule, and conditional call forwarding often solve most of the problem.</p></section><section class="guide-sec"><h3>When outside help makes sense</h3><p>If calls still ring out after the simple fixes, an answering service or AI voice agent can pick up every call. Compare the cost with the value of the calls you capture. Upgrade only when the numbers support it.</p><p>Keep measuring missed calls and new customers from calls each week. A falling missed-call count means your plan works.</p></section>`,
+    sections: [
+      { h2: "Why do missed calls cost a small business?", body: "<p>When a caller reaches voicemail with no clear next step, many hang up and call someone else. A missed call is often a missed customer, especially for urgent services like repairs, health, or home care.</p><p>Estimate the cost with your own numbers: missed calls times the share from new customers times booking rate times average job value. You do not need to answer every call yourself. You need a clear path for the caller when you cannot pick up.</p>" },
+      { h2: "What happens to calls after hours?", body: "<p>After hours, callers expect one of three things: a voicemail that tells them when you will call back, a way to leave details, or a live person. If none of these is clear, they leave. Many calls also arrive outside weekday hours, so an after-hours plan matters even if you answer well during the day.</p><p>Decide what you want callers to do, then set it up and test it on your own phone.</p>" },
+      { h2: "What are your options for answering after hours?", body: "<p>Simple options: a friendly, specific voicemail; a callback form on your site; a text-back service; a ring group or call forwarding to a second phone; or an answering service or AI voice agent that takes messages. Choose based on call volume and budget.</p><p>Start with the cheapest option that gives callers a clear next step. Free phone settings, such as conditional call forwarding, often catch daytime calls. Upgrade only if missed calls stay high.</p>" },
+      { h2: "How do you write a good voicemail?", body: "<p>Say who you are, that you are closed, when you will call back, and what to do in an emergency. Ask callers to leave name, number, and a short message. Keep it under 20 seconds.</p><p>Example: \"You reached [business]. We are closed now and will call back tomorrow by 9 am. Leave your name, number, and a short message. For urgent issues, text this number.\"</p>" },
+      { h2: "How do you make sure callers leave details?", body: "<p>Ask one clear question in the voicemail and on your site: what do you need? A short form with name, number, and reason is enough. The less effort, the more messages you receive.</p><p>Reply to every message the next business day, as promised. Reliability builds trust.</p>" },
+      { h2: "How do you track missed calls?", body: "<p>Check your missed-call log and voicemail each morning. Count how many, and note the time of day. Pull two to four weeks of data to see patterns: calls may cluster at lunch, early morning, or after hours. Note whether the caller left a voicemail or text, whether anyone called back, and how long it took.</p><p>Set a callback rule and name one person to own it. Check missed calls at set times each day. Review the count weekly. A falling number means your plan works. Most missed calls get no callback within two days, so a simple rule beats good intentions.</p>" },
+      { h2: "What is the first step this week?", body: "<p>Rewrite your voicemail to be specific and under 20 seconds. Add a short callback form to your site. Set a rule to return every message the next business day.</p><p>Fix routing first: make sure the phone rings somewhere a person answers. Take the free 7-question check to see how follow-up speed and other growth habits score for your business.</p>" }
+    ],
+    checklist: { title: "After-hours call plan checklist", items: [
+      "Rewrite voicemail to be specific and under 20 seconds",
+      "Add a short callback form to your site",
+      "Set a rule to return every message the next business day",
+      "Check missed-call log each morning",
+      "Count missed calls weekly and look for patterns",
+      "Upgrade only if missed calls stay high"
+    ]},
+    internalLinks: [
+      { href: "/test", text: "Take the free 7-question check" },
+      { href: "/plan", text: "See the $49 plan" },
+      { href: "/guides/how-to-grow-a-small-business", text: "How to grow a small business" },
+      { href: "/guides/how-to-get-more-customers-for-small-business", text: "How to get more customers" }
+    ],
+    cta: "Find your weakest growth habit in one minute and get your first fix."
+  });
+}
+
+const NICHES = [
+  { slug: "local-service-businesses", title: "Growth Check for Local Service Businesses", meta: "Score your local service business in 1 minute. Find weak spots in leads, follow-up, and reviews. Free 7-question check.", h1: "Growth readiness for local service businesses", sub: "For plumbers, cleaners, salons, and other local services. Score your growth habits in one minute and see the first fix.", bottlenecks: ["Missed calls and slow replies cost you jobs.", "Reviews are few or stale, so you lose trust in local search.", "No steady lead channel beyond word of mouth."] },
+  { slug: "dental-and-medical-clinics", title: "Growth Check for Dental and Medical Clinics", meta: "Score your clinic's growth readiness in 1 minute. Spot gaps in booking, follow-up, and patient retention. Free check.", h1: "Growth readiness for dental and medical clinics", sub: "For clinics that want a fuller schedule and happier patients. Seven questions, one clear score.", bottlenecks: ["New patients wait too long for a reply.", "Recall and follow-up are manual or missed.", "No clear view of which channels bring patients."] },
+  { slug: "contractors-and-trades", title: "Growth Check for Contractors and Trades", meta: "Score your trade business in 1 minute. Find gaps in leads, quotes, and follow-up. Free check.", h1: "Growth readiness for contractors and trades", sub: "For builders, electricians, roofers, and other trades. Score your growth habits and get your first fix.", bottlenecks: ["Quotes go out but follow-up stops.", "Calls missed on the job site.", "No simple system to ask for reviews."] },
+  { slug: "marketing-agencies", title: "Growth Check for Marketing Agencies", meta: "Score your agency's growth readiness in 1 minute. Spot gaps in pipeline, retention, and reporting. Free check.", h1: "Growth readiness for marketing agencies", sub: "For agencies that want steadier revenue and clearer results. Seven questions, one score.", bottlenecks: ["New business depends on founder hustle.", "Client reporting takes time but shows little.", "No clear link between effort and revenue."] },
+  { slug: "saas-startups", title: "Early-Stage SaaS Growth Readiness Score (Free 1-Minute Check)", meta: "Score your SaaS go-to-market readiness in 1 minute. Find gaps in trials, demo follow-up, and attribution. Free check.", h1: "Is Your SaaS Go-To-Market Engine Ready to Scale?", sub: "For founders building repeatable growth. Seven questions, one score, one first fix.", bottlenecks: ["Unqualified trial signups waste sales time.", "Slow demo and inbound follow-up loses deals.", "Broken funnel attribution hides what works."] }
+];
+
+function nichePage(slug) {
+  const n = NICHES.find(x => x.slug === slug);
+  if (!n) return null;
+  const others = NICHES.filter(x => x.slug !== slug);
+  const cross = others.map(x => `<a href="/for/${x.slug}">${escapeHtml(x.h1)}</a>`).join(" · ");
+  const bn = n.bottlenecks.map(b => `<li>${escapeHtml(b)}</li>`).join("");
+  const body = `
+    ${nav()}
+    <section class="page-head">
+      <span class="eyebrow">Niche check</span>
+      <h1>${escapeHtml(n.h1)}</h1>
+      <p class="lead">${escapeHtml(n.sub)}</p>
+    </section>
+    <section class="section">
+      <h2>Three common bottlenecks</h2>
+      <ul style="list-style:none;padding:0;margin:12px 0;display:flex;flex-direction:column;gap:8px">
+        ${n.bottlenecks.map(b => `<li style="padding:10px 12px;border-radius:13px;background:#FFF8F2;border:1px solid #F1E4D7">${escapeHtml(b)}</li>`).join("")}
+      </ul>
+    </section>
+    <section class="cta-band">
+      <div class="cta-copy">
+        <h2>Take the free 7-question check</h2>
+        <p>Score your growth readiness in one minute. No account needed.</p>
+        <div class="cta-actions"><a class="btn" href="/test?niche=${n.slug}">Start free check</a><a class="btn secondary" href="/plan">See the $49 plan</a></div>
+      </div>
+    </section>
+    <div class="guide-links"><p>Other niches: ${cross}</p></div>
+    ${footer()}`;
+  const head = `
+    <meta name="description" content="${n.meta}">
+    <link rel="canonical" href="https://growyourbusiness.store/for/${n.slug}">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="${n.title}">
+    <meta property="og:description" content="${n.meta}">
+    <meta property="og:url" content="https://growyourbusiness.store/for/${n.slug}">
+    <meta property="og:image" content="https://growyourbusiness.store/og-scorecard.png">
+    <meta name="twitter:card" content="summary_large_image">
+  `;
+  return pageShell(n.title, body, head, "", n.meta, "");
+}
+
+function contactPage() {
+  const body = `
+    ${nav()}
+    <section class="page-head"><span class="eyebrow">Contact</span><h1>Contact us</h1><p class="lead">Email us at <a href="mailto:support@growyourbusiness.store">support@growyourbusiness.store</a>. We reply within one business day.</p></section>
+    ${footer()}`;
+  return pageShell("Contact | Business Growth Check", body, `<meta name="description" content="Contact Business Growth Check. Email support@growyourbusiness.store."><link rel="canonical" href="https://growyourbusiness.store/contact">`, "", "Contact Business Growth Check. Email support@growyourbusiness.store.", "");
+}
+
+function guideLeadResponse() {
+  return guidePage({
+    slug: "/guides/5-minute-lead-response-rule",
+    title: "5-Minute Lead Response Rule for Small Business",
+    metaDescription: "Reply to new leads within five minutes. Why fast replies win jobs, how to set a simple rule, and how to track it. Free check.",
+    h1: "The 5-Minute Lead Response Rule",
+    directAnswer: "Reply to every new lead within five minutes when you can, and always the same day. Speed beats a perfect message: a fast, clear reply wins more jobs than a slow, polished one.",
+    intro: "This guide is for owners who already get some inquiries but lose them to slow replies. It covers why speed matters, how to set a simple rule, and how to track it without extra tools. No invented statistics, no fake case studies.",
+    extra: `<section class="guide-sec"><h3>The 5-minute rule in practice</h3><p>Set a timer or a phone reminder for new messages. If you cannot reply in five minutes, send a short holding message: who you are, that you received the message, and when you will call back. Then follow up as promised. Consistency builds trust.</p><p>Share the rule with anyone who answers the phone or inbox. When the whole team knows the standard, gaps shrink fast. Review missed replies each week and fix the cause, not the person.</p></section><section class="guide-sec"><h3>Low-cost ways to speed up</h3><p>Use saved replies for common questions. Turn on notifications for your main channels. Add a short form to your site so callers can leave details. Route calls to a second phone during busy hours. None of these needs a big budget.</p><p>Test one change at a time for two weeks. Keep what reduces wait time. Drop what adds work without results.</p></section><section class="guide-sec"><h3>Tracking and reviewing</h3><p>Count new leads, replies within five minutes, and jobs won each week. If replies are fast but jobs are low, your offer or price may need work. If replies are slow, fix routing or coverage first.</p><p>Share the numbers with your team. When everyone sees the link between fast replies and new jobs, the habit sticks.</p></section><section class="guide-sec"><h3>A 30-day plan</h3><p>Week one: write the five-minute rule and tell the team. Week two: add saved replies and turn on notifications. Week three: add a callback form to your site. Week four: review the numbers and adjust. By the end of the month, fast replies become normal, not heroic.</p></section>`,
+    sections: [
+      { h2: "Why does response speed matter?", body: "<p>When someone asks for a service, they often contact more than one business. The first clear reply often wins the job, even if it is not the cheapest. A slow reply can look like poor service before any work begins.</p><p>Speed is also a signal of care. A fast reply tells the customer you are organized and easy to work with. That feeling carries into the job itself.</p>" },
+      { h2: "What is the 5-minute lead response rule?", body: "<p>The rule is simple: reply to every new lead within five minutes when you can. If you cannot, send a short holding message and call back the same day. The goal is not perfection; it is a clear, fast next step.</p><p>Write the rule in one sentence and put it where you work. Make it a habit, not a heroic effort.</p>" },
+      { h2: "How do you reply fast without being always on?", body: "<p>You do not need to answer every message yourself. Use saved replies, auto-replies with a callback time, and call forwarding during busy hours. A short form on your site captures details when you cannot talk.</p><p>Set office hours and tell callers when to expect a reply. Reliability beats availability.</p>" },
+      { h2: "What should a fast reply say?", body: "<p>Keep it short: who you are, that you received the message, one question about their need, and a proposed next step. Avoid long quotes or forms in the first message.</p><p>Example: \"Hi, thanks for reaching out. I can help with that. Are you free for a quick call tomorrow morning, or would you prefer a quote by email?\"</p>" },
+      { h2: "How do you handle after-hours inquiries?", body: "<p>After hours, set a clear expectation. A specific voicemail and a callback form work well. Tell callers when you will reply and give an emergency option if needed.</p><p>Do not promise instant replies you cannot deliver. A clear callback time builds more trust than silence.</p>" },
+      { h2: "How do you measure response speed?", body: "<p>Track three numbers weekly: new leads, replies within five minutes, and jobs won. Write them in one place. If speed is high but wins are low, review your offer and price. If speed is low, fix routing and coverage.</p><p>Review the numbers every Friday for ten minutes. Small, regular reviews beat big plans that no one reads.</p>" },
+      { h2: "What is the first step this week?", body: "<p>Write the five-minute rule and share it. Add one saved reply for your most common question. Turn on notifications for your main channel. Then check your missed-call log each morning.</p><p>Take the free 7-question check to see how follow-up speed and other growth habits score for your business.</p>" }
+    ],
+    table: { caption: "Fast reply checklist", headers: ["Step", "Action"], rows: [
+      ["1", "Write the five-minute rule in one sentence"],
+      ["2", "Share it with everyone who answers"],
+      ["3", "Add one saved reply for common questions"],
+      ["4", "Turn on notifications for main channels"],
+      ["5", "Add a callback form to your site"],
+      ["6", "Track leads, fast replies, and jobs weekly"]
+    ]},
+    internalLinks: [
+      { href: "/test", text: "Take the free 7-question check" },
+      { href: "/plan", text: "See the $49 plan" },
+      { href: "/guides/missed-calls-after-hours", text: "How to stop missing customer calls after hours" },
+      { href: "/guides/how-to-get-more-customers-for-small-business", text: "How to get more customers for a small business" }
+    ],
+    cta: "Score your growth readiness in one minute and find your first fix."
+  });
+}
+
+function guidesIndex() {
+  const body = `
+    ${nav()}
+    <section class="page-head"><span class="eyebrow">Guides</span><h1>Business growth guides</h1><p>Plain, honest guides for small business owners.</p></section>
+    <ul style="list-style:none;padding:0;margin:24px 0;display:flex;flex-direction:column;gap:12px">
+      <li><a href="/guides/how-to-grow-a-small-business"><strong>How to grow a small business</strong></a></li>
+      <li><a href="/guides/how-to-get-more-google-reviews-for-small-business"><strong>How to get more Google reviews for small business</strong></a></li>
+      <li><a href="/guides/how-to-get-more-customers-for-small-business"><strong>How to get more customers for small business</strong></a></li>
+      <li><a href="/guides/missed-calls-after-hours"><strong>How to stop missing customer calls after hours</strong></a></li>
+      <li><a href="/guides/5-minute-lead-response-rule"><strong>The 5-minute lead response rule</strong></a></li>
+    </ul>
+    ${footer()}`;
+  return pageShell("Business Growth Guides", body, "", "", "Plain, honest guides for small business owners.");
 }
 
 function homePage() {
-  return pageShell("Home", `
+  return pageShell("Free Business Growth Readiness Check (1-Minute Assessment) | Business Growth Check", `
     ${nav()}
     <section class="hero">
       <div class="hero-bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="blob b4"></span></div>
@@ -543,19 +919,6 @@ function homePage() {
       </div>
     </section>
 
-    <section class="section" aria-labelledby="stats-h">
-      <div class="sec-head reveal">
-        <span class="eyebrow">The cost of small gaps</span>
-        <h2 id="stats-h">Small gaps add up.</h2>
-      </div>
-      <div class="stats">
-        <div class="stat reveal"><span class="stat-ico">${ICON.star}</span><span class="stat-num"><span data-count="47">47</span>%</span><span class="stat-txt">ignore a business with fewer than 20 reviews</span></div>
-        <div class="stat reveal"><span class="stat-ico">${ICON.clock}</span><span class="stat-num"><span data-count="62">62</span>%</span><span class="stat-txt">of after-hours requests wait until the next day</span></div>
-        <div class="stat reveal"><span class="stat-ico">${ICON.repeat}</span><span class="stat-num"><span data-count="48">48</span>%</span><span class="stat-txt">do not follow up with new leads</span></div>
-        <div class="stat reveal"><span class="stat-ico">${ICON.wand}</span><span class="stat-num"><span data-count="28">28</span>%</span><span class="stat-txt">find marketing too complex to run</span></div>
-      </div>
-      <p class="trust-src">Source: market data. These figures describe general market behavior, not our customers or our sales.</p>
-    </section>
 
     <section class="band band-navy" id="result" aria-labelledby="result-h">
       <div class="sec-head reveal">
@@ -680,6 +1043,21 @@ function homePage() {
       </div>
     </section>
 
+    <section class="section" aria-labelledby="niches-h">
+      <div class="sec-head reveal">
+        <span class="eyebrow">Programs by niche</span>
+        <h2 id="niches-h">Growth checks for your type of business.</h2>
+        <p>Short, focused pages for common business types. Each links to the free check.</p>
+      </div>
+      <div class="points">
+        <div class="point reveal"><span class="point-ico">${ICON.target}</span><div><h3><a href="/for/local-service-businesses">Local service businesses</a></h3><p>Plumbers, cleaners, salons, and other local services.</p></div></div>
+        <div class="point reveal"><span class="point-ico">${ICON.target}</span><div><h3><a href="/for/dental-and-medical-clinics">Dental and medical clinics</a></h3><p>Clinics that want a fuller schedule.</p></div></div>
+        <div class="point reveal"><span class="point-ico">${ICON.target}</span><div><h3><a href="/for/contractors-and-trades">Contractors and trades</a></h3><p>Builders, electricians, roofers, and other trades.</p></div></div>
+        <div class="point reveal"><span class="point-ico">${ICON.target}</span><div><h3><a href="/for/marketing-agencies">Marketing agencies</a></h3><p>Agencies that want steadier revenue.</p></div></div>
+        <div class="point reveal"><span class="point-ico">${ICON.target}</span><div><h3><a href="/for/saas-startups">SaaS startups</a></h3><p>Founders building repeatable growth.</p></div></div>
+      </div>
+    </section>
+
     <section class="band band-lime" aria-labelledby="cta-h">
       <div class="cta-band">
         <div class="cta-copy">
@@ -701,10 +1079,21 @@ function homePage() {
       <a class="btn" href="/test">Start free${ICON.arrow}</a>
     </div>
     ${footer()}
-  `, `<link rel="preload" as="image" href="/assets/hero.webp" type="image/webp" fetchpriority="high">`, "home");
+  `, `<link rel="preload" as="image" href="/assets/hero.webp" type="image/webp" fetchpriority="high">
+    <link rel="canonical" href="https://growyourbusiness.store/">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Free Business Growth Readiness Check (1-Minute Assessment) | Business Growth Check">
+    <meta property="og:description" content="Score your business growth readiness in 1 minute. 7 questions. See your score out of 21, your level, and the first fix to make this week.">
+    <meta property="og:url" content="https://growyourbusiness.store/">
+    <meta property="og:image" content="https://growyourbusiness.store/og-scorecard.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Free Business Growth Readiness Check (1-Minute Assessment) | Business Growth Check">
+    <meta name="twitter:description" content="Score your business growth readiness in 1 minute. 7 questions. See your score out of 21, your level, and the first fix to make this week.">
+    <meta name="twitter:image" content="https://growyourbusiness.store/og-scorecard.png">
+    <script type="application/ld+json">${JSON.stringify({"@context":"https://schema.org","@graph":[{"@type":"WebApplication","name":"Business Growth Check","url":"https://growyourbusiness.store/","applicationCategory":"BusinessApplication","operatingSystem":"Web","description":"Score your business growth readiness in 1 minute with 7 questions. See your score out of 21, your growth level, and your first fix.","offers":[{"@type":"Offer","name":"Free 7-question check","price":"0","priceCurrency":"USD"},{"@type":"Offer","name":"$49 growth plan","price":"49","priceCurrency":"USD"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How long does the check take?","acceptedAnswer":{"@type":"Answer","text":"About one minute. There are 7 questions, each with a simple choice, and no account is needed."}},{"@type":"Question","name":"Is my data stored?","acceptedAnswer":{"@type":"Answer","text":"We store your answers, score and level only to build your result link. No account and no email needed."}},{"@type":"Question","name":"What is the $49 plan?","acceptedAnswer":{"@type":"Answer","text":"A one-time payment for a personalized growth roadmap, priority email support, and growth templates. No auto-renew."}},{"@type":"Question","name":"Do I need an account or a card to start?","acceptedAnswer":{"@type":"Answer","text":"No. The check is free and open. You only pay if you choose the $49 plan."}}]}]})}</script>`, "home", "Score your business growth readiness in 1 minute. 7 questions. See your score out of 21, your level, and the first fix to make this week.", "");
 }
 
-function testPage() {
+function testPage(niche) {
   const qs = QUESTIONS.map(q => `
     <div class="qcard"><h3><span class="qnum">${q.id}</span><span>${q.text}</span></h3>
     ${q.opts.map((o, i) => `<label class="opt"><input type="radio" name="q${q.id}" value="${i}"> <span>${o}</span></label>`).join("")}
@@ -715,6 +1104,7 @@ function testPage() {
       <span class="eyebrow">Growth check</span>
       <h1>7-Question <span class="hl">Growth Check</span></h1>
       <p>Answer all 7 questions. Pick the choice that fits your business best: yes, partly, or no. It takes about a minute.</p>
+      ${niche ? `<p class="muted" style="margin-top:6px">Context: ${escapeHtml(nicheLabel(niche))}.</p>` : ""}
     </section>
     <section class="form-shell">
       <form id="check-form" novalidate>
@@ -743,7 +1133,8 @@ function testPage() {
         cnt.textContent = n + ' of 7 answered';
         form.querySelectorAll('.opt').forEach(function(l){ l.classList.toggle('picked', !!l.querySelector('input:checked')); });
       }
-      form.addEventListener('change', update);
+      var started = false;
+      form.addEventListener('change', function(){ update(); if (!started) { started = true; try { if (typeof gtag === 'function') gtag('event', 'quiz_start', { page_path: location.pathname + location.search }); } catch (e) {} } });
       form.addEventListener('submit', async function(e){
         e.preventDefault();
         var fd = new FormData(form), answers = [];
@@ -767,7 +1158,11 @@ function testPage() {
         try {
           var res = await fetch('/api/submit', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({answers: answers}) });
           var data = await res.json();
-          if (data.id) { window.location.href = '/result?id=' + data.id; return; }
+          if (data.id) {
+            try { if (typeof gtag === 'function') gtag('event', 'quiz_complete', { score: data.score, level: data.level, event_callback: function(){ window.location.href = '/result?id=' + data.id; } }); } catch (e) {}
+            setTimeout(function(){ window.location.href = '/result?id=' + data.id; }, 300);
+            return;
+          }
           msg.textContent = data.error || 'Something went wrong. Please try again.';
         } catch (err) {
           msg.textContent = 'Connection problem. Please try again.';
@@ -779,8 +1174,30 @@ function testPage() {
   `);
 }
 
-function resultPage() {
-  return pageShell("Result", `
+async function resultPage(env, id) {
+  let score = null, level = null;
+  if (id && env && env.DB) {
+    try {
+      const row = await withSchema(env, () => env.DB.prepare("SELECT score, level FROM results WHERE id=?").bind(id).first());
+      if (row) { score = Number(row.score); level = String(row.level); }
+    } catch (e) { /* ignore */ }
+  }
+  const labels = {starting:"Starting out", growing:"Growing", scaling:"Scaling"};
+  const lvlLabel = labels[level] || "Starting out";
+  const title = score !== null ? `My Business Growth Check: ${score}/21 (${lvlLabel})` : "Business Growth Check Result";
+  const desc = score !== null ? `I scored ${score} out of 21 (${lvlLabel}) on the Business Growth Check. See your own score in one minute.` : "See your Business Growth Check result: score out of 21 and growth level.";
+  const head = `
+    <link rel="canonical" href="https://growyourbusiness.store/result${id ? '/' + encodeURIComponent(id) : ''}">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="${title}">
+    <meta property="og:description" content="${desc}">
+    <meta property="og:url" content="https://growyourbusiness.store/result${id ? '/' + encodeURIComponent(id) : ''}">
+    <meta property="og:image" content="https://growyourbusiness.store/og-scorecard.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="${title}">
+    <meta name="twitter:description" content="${desc}">
+  `;
+  return pageShell(title, `
     ${nav()}
     <section>
       <div id="wrap"><p class="muted" style="padding:48px 0;text-align:center">Loading your result…</p></div>
@@ -830,9 +1247,11 @@ function resultPage() {
             '<div class="level-pill ' + esc(lvl) + '">' + esc(labels[lvl] || lvl) + '</div>' +
             '<p>' + esc(descs[lvl] || '') + '</p>' +
             weakHtml(r.answers) +
-            '<div class="btn-row">' +
+            '<div class="share-card" style="margin-top:12px"><h2>The 5-Minute Lead Response Rule</h2><p>Fast replies win jobs. When a new inquiry arrives, the first clear reply often wins, even if it is not the cheapest. Aim to reply within five minutes when you can, or send a short holding message and call back the same day.</p></div>' +
+            '<div class="share-card" style="margin-top:12px"><h2>Free Score Summary &amp; Top 3 Quick Wins</h2><p>Get your score and your top 3 fixes by email. Optional. No account needed.</p><div class="btn-row" style="margin-top:10px"><input id="email-input" type="email" placeholder="you@example.com" style="flex:1;min-width:180px;padding:12px 14px;border-radius:14px;border:1.5px solid #E8DACB"><button class="btn" id="email-btn" type="button">Send summary</button></div><p id="email-msg" class="muted" style="margin-top:8px;font-size:13px"></p></div>' +
+            '<div class="btn-row" style="margin-top:12px">' +
               '<button class="btn" id="share-btn" type="button">Share result</button>' +
-              '<a class="btn secondary" href="/plan">See the $49 plan</a>' +
+              '<a class="btn" href="/plan">Get the full roadmap &amp; templates — $49</a>' +
             '</div>' +
           '</div>' +
           '<div class="share-card">' +
@@ -852,12 +1271,27 @@ function resultPage() {
           else { linkEl.select(); try { document.execCommand('copy'); done(); } catch (e) {} }
         }
         if (copyBtn) copyBtn.addEventListener('click', copy);
+        var emailBtn = document.getElementById('email-btn'), emailInput = document.getElementById('email-input'), emailMsg = document.getElementById('email-msg');
+        if (emailBtn) emailBtn.addEventListener('click', async function(){
+          try { if (typeof gtag === 'function') gtag('event', 'lead_submit', { page_path: location.pathname + location.search }); } catch (e) {}
+          var val = (emailInput.value || '').trim();
+          emailMsg.textContent = '';
+          emailBtn.disabled = true; emailBtn.textContent = 'Sending…';
+          try {
+            var res = await fetch('/api/email-summary', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({email: val, id: (new URLSearchParams(location.search)).get('id'), score: s, level: lvl, answers: r.answers})});
+            var d = await res.json();
+            if (d && d.ok) { emailMsg.textContent = 'Sent. Check your inbox.'; emailInput.value = ''; }
+            else { emailMsg.textContent = (d && (d.error === 'email_not_configured' ? 'Email sending is not configured yet.' : (d.detail || d.error || 'Something went wrong.'))) || 'Something went wrong.'; }
+          } catch (e) { emailMsg.textContent = 'Connection problem. Please try again.'; }
+          emailBtn.disabled = false; emailBtn.textContent = 'Send summary';
+        });
         if (shareBtn) shareBtn.addEventListener('click', async function(){
           var text = 'I scored ' + s + '/21 (' + (labels[lvl] || lvl) + ') on the Business Growth Check';
           if (navigator.share) { try { await navigator.share({title:'My Business Growth Check', text:text, url:location.href}); } catch (e) {} }
           else { copy(); }
         });
         if (window.__countUp) window.__countUp(wrap);
+        try { if (typeof gtag === 'function') gtag('event', 'result_view', { score: s, level: lvl, page_path: location.pathname + location.search }); } catch (e) {}
       }
       if (id) {
         fetch('/api/result/' + encodeURIComponent(id)).then(function(r){ return r.json(); }).then(function(d){
@@ -871,7 +1305,7 @@ function resultPage() {
       }
     })();
     </script>
-  `);
+  `, head, "", desc, "");
 }
 
 function planPage(env) {
@@ -1004,6 +1438,57 @@ async function handleApi(request, env, url) {
     return json({orders, results});
   }
 
+  if (path === "/api/email-summary" && method === "POST") {
+    let body; try { body = await request.json(); } catch { return json({error:"bad_json"},400); }
+    const email = String(body.email || "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({error:"invalid_email"},400);
+    let score = body.score, level = body.level, answers = body.answers;
+    const id = body.id;
+    if (id) {
+      try {
+        const row = await withSchema(env, () => env.DB.prepare("SELECT score, level, answers FROM results WHERE id=?").bind(id).first());
+        if (row) { score = Number(row.score); level = row.level; try { answers = JSON.parse(row.answers); } catch {} }
+      } catch (e) { /* ignore */ }
+    }
+    const lvlLabel = ({starting:"Starting out", growing:"Growing", scaling:"Scaling"})[level] || "Starting out";
+    const TIPS = [
+      {short:"Ideal customer", tip:"Write one sentence that describes your best customer, and use it in your next post."},
+      {short:"Lead generation", tip:"Pick one simple way to get leads every week, and put it on your calendar."},
+      {short:"Personalization", tip:"Add one personal line to your next 10 outreach messages."},
+      {short:"Pipeline tracking", tip:"List every open lead in one place and update it once a week."},
+      {short:"Follow-up speed", tip:"Reply to every new lead the same day, even with a short message."},
+      {short:"Sales–marketing alignment", tip:"Hold a 15-minute weekly talk between sales and marketing."},
+      {short:"ROI tracking", tip:"Ask each new customer how they found you, and write it down for 30 days."}
+    ];
+    let weak = "";
+    if (Array.isArray(answers) && answers.length === 7) {
+      const idx = answers.map((v, i) => ({i, v: Number(v) || 0})).sort((a, b) => (a.v - b.v) || (a.i - b.i)).slice(0, 3);
+      weak = idx.map((o, k) => `${k + 1}. ${TIPS[o.i].short}: ${TIPS[o.i].tip}`).join("\n");
+    }
+    const apiKey = env.RESEND_API_KEY || env.EMAIL_API_KEY;
+    const from = env.EMAIL_FROM || env.RESEND_FROM || "support@growyourbusiness.store";
+    if (!apiKey) return json({error:"email_not_configured"},503);
+    try {
+      const resp = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {"Authorization": `Bearer ${apiKey}`, "content-type": "application/json"},
+        body: JSON.stringify({
+          from,
+          to: [email],
+          subject: `Your Business Growth Check: ${score}/21 (${lvlLabel})`,
+          text: `You scored ${score} out of 21 (${lvlLabel}).\n\nTop 3 quick wins:\n${weak || "Take the check again to see your weak spots."}\n\nStart the full check: https://growyourbusiness.store/test\nSee the $49 plan: https://growyourbusiness.store/plan\n\nBusiness Growth Check team`
+        })
+      });
+      if (!resp.ok) {
+        const t = await resp.text();
+        return json({error:"send_failed", detail: t}, 502);
+      }
+      return json({ok: true});
+    } catch (e) {
+      return json({error:"send_failed", detail: String(e && e.message ? e.message : e)}, 502);
+    }
+  }
+
   } catch (e) {
     return json({error: "handleApi_exception", detail: String(e && e.message ? e.message : e), stack: String(e && e.stack ? e.stack : "")}, 500);
   }
@@ -1039,7 +1524,24 @@ async function withSchema(env, op) {
   }
 }
 
-const NOT_FOUND = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#FFF3E8"><title>404 — Business Growth Check</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#FFF3E8;color:#141A2E;font-family:"Bricolage Grotesque",system-ui,sans-serif;text-align:center;padding:24px}a{display:inline-block;margin-top:10px;background:#2B4BFF;color:#fff;padding:14px 24px;border-radius:16px;text-decoration:none;font-weight:600}</style></head><body><div><h1 style="font-size:56px;margin:0 0 8px">404</h1><p style="color:#5B6478;margin:0">This page does not exist.</p><a href="/">Back home</a></div></body></html>`;
+const NOT_FOUND = `<!doctype html><html lang="en"><head><script async src="https://www.googletagmanager.com/gtag/js?id=G-4Y3SHJNMMT"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-4Y3SHJNMMT');</script><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#FFF3E8"><title>404 — Business Growth Check</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#FFF3E8;color:#141A2E;font-family:"Bricolage Grotesque",system-ui,sans-serif;text-align:center;padding:24px}a{display:inline-block;margin-top:10px;background:#2B4BFF;color:#fff;padding:14px 24px;border-radius:16px;text-decoration:none;font-weight:600}</style></head><body><div><h1 style="font-size:56px;margin:0 0 8px">404</h1><p style="color:#5B6478;margin:0">This page does not exist.</p><a href="/">Back home</a></div></body></html>`;
+
+function sitemapXml() {
+  const nicheUrls = NICHES.map(n => `https://growyourbusiness.store/for/${n.slug}`);
+  const urls = [
+    "https://growyourbusiness.store/",
+    "https://growyourbusiness.store/test",
+    "https://growyourbusiness.store/plan",
+    "https://growyourbusiness.store/contact",
+    "https://growyourbusiness.store/guides",
+    "https://growyourbusiness.store/guides/how-to-grow-a-small-business",
+    "https://growyourbusiness.store/guides/how-to-get-more-google-reviews-for-small-business",
+    "https://growyourbusiness.store/guides/how-to-get-more-customers-for-small-business",
+    "https://growyourbusiness.store/guides/missed-calls-after-hours",
+    "https://growyourbusiness.store/guides/5-minute-lead-response-rule"
+  ].concat(nicheUrls);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(u=>`  <url><loc>${u}</loc></url>`).join("\n")}\n</urlset>`;
+}
 
 export default {
   async fetch(request, env) {
@@ -1050,12 +1552,38 @@ export default {
 
     if (path.startsWith("/api/")) return handleApi(request, env, url);
     if (path.startsWith("/assets/")) return asset(path.slice(8));
+    if (path === "/favicon.svg" || path === "/favicon.ico") return favicon();
 
+    if (url.protocol === "http:") {
+      const u = new URL(request.url); u.protocol = "https:"; return Response.redirect(u.toString(), 301);
+    }
+    if (path === "/check") {
+      const u = new URL(request.url); u.pathname = "/test"; return Response.redirect(u.toString(), 301);
+    }
+    if (path === "/blog" || path.startsWith("/blog/")) {
+      return Response.redirect("https://growyourbusiness.store/guides", 301);
+    }
+    if (path === "/og-scorecard.png") return ogImage();
     if (path === "/") return html(homePage());
-    if (path === "/test") return html(testPage());
-    if (path === "/result") return html(resultPage());
+    if (path === "/test") return html(testPage(url.searchParams.get("niche")));
+    const resultMatch = path.match(/^\/result(?:\/(.+))?$/);
+    if (resultMatch) return html(await resultPage(env, resultMatch[1] ? decodeURIComponent(resultMatch[1]) : url.searchParams.get("id")));
     if (path === "/plan") return html(planPage(env));
     if (path === "/admin") return html(adminPage());
+    if (path === "/contact") return html(contactPage());
+    if (path === "/guides") return html(guidesIndex());
+    const forMatch = path.match(/^\/for\/(.+)$/);
+    if (forMatch) {
+      const page = nichePage(decodeURIComponent(forMatch[1]));
+      if (page) return html(page);
+    }
+    if (path === "/guides/how-to-grow-a-small-business") return html(guideGrow());
+    if (path === "/guides/how-to-get-more-google-reviews-for-small-business") return html(guideReviews());
+    if (path === "/guides/how-to-get-more-customers-for-small-business") return html(guideCustomers());
+    if (path === "/guides/missed-calls-after-hours") return html(guideCalls());
+    if (path === "/guides/5-minute-lead-response-rule") return html(guideLeadResponse());
+    if (path === "/sitemap.xml") return new Response(sitemapXml(), { status: 200, headers: { "content-type": "application/xml; charset=utf-8" } });
+    if (path === "/robots.txt") return new Response("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: https://growyourbusiness.store/sitemap.xml\n", { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } });
     return html(NOT_FOUND, 404);
     } catch (e) {
       return json({error: "worker_exception", detail: String(e && e.message ? e.message : e), stack: String(e && e.stack ? e.stack : "")}, 500);
