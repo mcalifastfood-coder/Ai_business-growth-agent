@@ -1392,6 +1392,8 @@ function adminPage() {
   `);
 }
 
+let POLAR_CACHE = null;
+
 async function handleApi(request, env, url) {
   try {
   const path = url.pathname;
@@ -1436,6 +1438,86 @@ async function handleApi(request, env, url) {
     let results = [];
     try { const r = await withSchema(env, () => env.DB.prepare("SELECT id,score,level,created_at FROM results ORDER BY created_at DESC LIMIT 100").all()); results = r.results||[]; } catch (e) { results = []; }
     return json({orders, results});
+  }
+
+  if (path === "/api/admin/polar" && method === "GET") {
+    const key = request.headers.get("x-admin-key") || "";
+    if (!env.ADMIN_PASSWORD || key !== env.ADMIN_PASSWORD) return json({error:"unauthorized"},401);
+    const u = new URL(request.url);
+    const checkoutId = (u.searchParams.get("checkout_id") || "").trim();
+    if (!checkoutId) return json({error:"checkout_id_required"},400);
+    const token = env.POLAR_API_KEY;
+    if (!token) return json({error:"polar_not_configured"},503);
+    const now = Date.now();
+    const cacheKey = "polar:" + checkoutId;
+    if (POLAR_CACHE && POLAR_CACHE.key === cacheKey && now - POLAR_CACHE.at < 45000) {
+      return json(POLAR_CACHE.payload);
+    }
+    let checkout = null;
+    try {
+      const cr = await fetch("https://api.polar.sh/v1/checkouts/" + encodeURIComponent(checkoutId), { headers: { "Authorization": "Bearer " + token } });
+      if (cr.ok) checkout = await cr.json();
+    } catch (e) { /* ignore */ }
+    let orders = [];
+    try {
+      const or = await fetch("https://api.polar.sh/v1/orders?limit=10", { headers: { "Authorization": "Bearer " + token } });
+      if (or.ok) { const d = await or.json(); orders = Array.isArray(d.items) ? d.items : []; }
+    } catch (e) { /* ignore */ }
+    const payload = {
+      checkout: checkout ? {
+        id: checkout.id,
+        status: checkout.status,
+        amount: checkout.amount,
+        currency: checkout.currency,
+        product_id: checkout.product_id,
+        customer_email: checkout.customer_email,
+        created_at: checkout.created_at,
+        expires_at: checkout.expires_at
+      } : null,
+      orders: orders.map((o) => ({
+        id: o.id,
+        amount: o.amount,
+        status: o.status,
+        product_id: o.product_id,
+        customer_email: o.customer_email,
+        created_at: o.created_at
+      })),
+      cached_at: new Date().toISOString()
+    };
+    POLAR_CACHE = { key: cacheKey, at: now, payload };
+    return json(payload);
+  }
+
+  if (path === "/api/polar-webhook" && method === "POST") {
+    let body = null;
+    try { body = await request.json(); } catch { body = null; }
+    const eventType = String((body && (body.type || body.event)) || "").toLowerCase();
+    const data = (body && (body.data || body)) || {};
+    const status = String(data.status || "").toLowerCase();
+    const paid = data.paid === true || status === "paid" || eventType.includes("paid");
+    if (paid) {
+      try {
+        const apiKey = env.RESEND_API_KEY || env.EMAIL_API_KEY;
+        const from = env.EMAIL_FROM || "support@growyourbusiness.store";
+        if (apiKey) {
+          const productName = data.product_name || data.product?.name || "Business Growth Check - $49 one-time";
+          const amount = (typeof data.amount === "number" ? data.amount : 4900) / 100;
+          const customerEmail = data.customer_email || data.customer?.email || "(unknown)";
+          const when = data.created_at || new Date().toISOString();
+          await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: { "Authorization": "Bearer " + apiKey, "content-type": "application/json" },
+            body: JSON.stringify({
+              from,
+              to: ["mcali.fastfood1@gmail.com"],
+              subject: "New $49 payment received",
+              text: "Product: " + productName + "\nAmount: $" + amount.toFixed(2) + "\nCustomer: " + customerEmail + "\nTime: " + when
+            })
+          });
+        }
+      } catch (e) { /* never break webhook */ }
+    }
+    return json({ok: true});
   }
 
   if (path === "/api/email-summary" && method === "POST") {
